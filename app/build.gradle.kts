@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -10,7 +11,8 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "il.family.hub"
+        // Must match the package name registered in Firebase (typed with a capital I on the phone).
+        applicationId = "Il.family.hub"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -49,6 +51,12 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     implementation("androidx.glance:glance-appwidget:1.1.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-auth")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
 }

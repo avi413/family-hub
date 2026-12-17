@@ -1,0 +1,323 @@
+package il.family.hub
+
+import android.content.Context
+import android.os.Build
+import androidx.glance.appwidget.updateAll
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentChange
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import il.family.hub.data.AppDb
+import il.family.hub.data.Coupon
+import il.family.hub.data.CouponUse
+import il.family.hub.data.Delivery
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun Map<String, Any?>.str(k: String) = this[k] as? String
+private fun Map<String, Any?>.lng(k: String) = (this[k] as? Number)?.toLong()
+private fun Map<String, Any?>.dbl(k: String) = (this[k] as? Number)?.toDouble()
+private fun Map<String, Any?>.flag(k: String) = (this[k] as? Boolean) ?: false
+
+/**
+ * Family sharing through Firestore. Data lives under families/{code}/coupons|deliveries, one document per
+ * message (document id = hash of the message text, so the same message never appears twice).
+ * Room stays the local cache; changes flow Room -> Firestore on every action and Firestore -> Room via listeners.
+ * Deletes are soft (deleted=true) so that other devices learn about them. Conflicts: last writer wins (updatedAt).
+ */
+object Sync {
+    private const val PREFS = "hub"
+    private var regs: List<ListenerRegistration> = emptyList()
+    private var listenScope: CoroutineScope? = null
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun familyCode(ctx: Context): String? = prefs(ctx).getString("family", null)
+
+    fun setFamily(ctx: Context, code: String?) {
+        val e = prefs(ctx).edit()
+        if (code == null) e.remove("family") else e.putString("family", code.trim().uppercase())
+        e.apply()
+    }
+
+    fun deviceName(ctx: Context): String {
+        val saved = prefs(ctx).getString("device", null)
+        if (!saved.isNullOrBlank()) return saved
+        val generated = Build.MODEL + "-" + SecureRandom().nextInt(9000).plus(1000)
+        prefs(ctx).edit().putString("device", generated).apply()
+        return generated
+    }
+
+    fun setDeviceName(ctx: Context, name: String) {
+        prefs(ctx).edit().putString("device", name.trim()).apply()
+    }
+
+    fun status(ctx: Context): String = prefs(ctx).getString("status", null) ?: "עדיין לא סונכרן"
+
+    private fun setStatus(ctx: Context, s: String) {
+        prefs(ctx).edit().putString("status", s).apply()
+    }
+
+    private fun stamp(): String = SimpleDateFormat("HH:mm dd/MM", Locale.US).format(Date())
+
+    fun newCode(): String {
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val r = SecureRandom()
+        return (1..10).map { alphabet[r.nextInt(alphabet.length)] }.joinToString("")
+    }
+
+    private fun family(ctx: Context): DocumentReference? {
+        val code = familyCode(ctx) ?: return null
+        return FirebaseFirestore.getInstance().collection("families").document(code)
+    }
+
+    private suspend fun ensureAuth(): Boolean {
+        val auth = FirebaseAuth.getInstance()
+        if (auth.currentUser != null) return true
+        return withTimeoutOrNull(10_000) { auth.signInAnonymously().await() } != null
+    }
+
+    // ------------------------------------------------------------------ push (local -> cloud)
+
+    suspend fun pushCoupon(ctx: Context, c: Coupon, deleted: Boolean = false) {
+        val fam = family(ctx) ?: return
+        try {
+            if (!ensureAuth()) {
+                setStatus(ctx, "שגיאה: אין התחברות (בדוק חיבור ושהתחברות אנונימית פעילה ב-Firebase)")
+                return
+            }
+            val uses = AppDb.get(ctx).coupons().usesFor(c.id)
+            val data = hashMapOf<String, Any?>(
+                "store" to c.store, "code" to c.code, "initialAmount" to c.initialAmount,
+                "remaining" to c.remaining, "expiry" to c.expiry, "rawText" to c.rawText,
+                "createdAt" to c.createdAt, "used" to c.used, "owner" to c.owner,
+                "updatedAt" to c.updatedAt, "deleted" to deleted,
+                "uses" to uses.map { mapOf("amount" to it.amount, "usedAt" to it.usedAt, "who" to it.who) }
+            )
+            fam.collection("coupons").document(c.hash).set(data)
+                .addOnFailureListener { setStatus(ctx, "שגיאת שליחה: ${it.message}") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            setStatus(ctx, "שגיאה: ${e.message}")
+        }
+    }
+
+    suspend fun pushDelivery(ctx: Context, d: Delivery, deleted: Boolean = false) {
+        val fam = family(ctx) ?: return
+        try {
+            if (!ensureAuth()) {
+                setStatus(ctx, "שגיאה: אין התחברות (בדוק חיבור ושהתחברות אנונימית פעילה ב-Firebase)")
+                return
+            }
+            val data = hashMapOf<String, Any?>(
+                "carrier" to d.carrier, "pickupPoint" to d.pickupPoint, "pickupCode" to d.pickupCode,
+                "deadline" to d.deadline, "rawText" to d.rawText, "createdAt" to d.createdAt,
+                "collected" to d.collected, "collectedAt" to d.collectedAt, "collectedBy" to d.collectedBy,
+                "owner" to d.owner, "updatedAt" to d.updatedAt, "deleted" to deleted
+            )
+            fam.collection("deliveries").document(d.hash).set(data)
+                .addOnFailureListener { setStatus(ctx, "שגיאת שליחה: ${it.message}") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            setStatus(ctx, "שגיאה: ${e.message}")
+        }
+    }
+
+    /** Uploads everything that is stored locally (used right after joining a family). */
+    suspend fun pushAllLocal(ctx: Context) {
+        val db = AppDb.get(ctx)
+        db.coupons().everything().forEach { pushCoupon(ctx, it) }
+        db.deliveries().everything().forEach { pushDelivery(ctx, it) }
+    }
+
+    // ------------------------------------------------------------------ pull (cloud -> local)
+
+    private suspend fun applyCoupon(ctx: Context, hash: String, m: Map<String, Any?>, notifyNew: Boolean) {
+        val dao = AppDb.get(ctx).coupons()
+        val local = dao.byHash(hash)
+        if (m.flag("deleted")) {
+            if (local != null) {
+                dao.deleteUses(local.id)
+                dao.delete(local)
+            }
+            return
+        }
+        val remoteUpdated = m.lng("updatedAt") ?: 0L
+        if (local != null && local.updatedAt >= remoteUpdated) return
+        val c = Coupon(
+            id = local?.id ?: 0,
+            store = m.str("store") ?: "לא זוהה",
+            code = m.str("code"),
+            initialAmount = m.dbl("initialAmount"),
+            remaining = m.dbl("remaining"),
+            expiry = m.lng("expiry"),
+            rawText = m.str("rawText") ?: "",
+            hash = hash,
+            createdAt = m.lng("createdAt") ?: System.currentTimeMillis(),
+            used = m.flag("used"),
+            lastNotified = local?.lastNotified ?: 0L,
+            updatedAt = remoteUpdated,
+            owner = m.str("owner") ?: ""
+        )
+        val id: Long
+        if (local == null) {
+            id = dao.insert(c)
+            if (id == -1L) return
+        } else {
+            dao.update(c)
+            id = local.id
+        }
+        dao.deleteUses(id)
+        (m["uses"] as? List<*>)?.forEach { u ->
+            @Suppress("UNCHECKED_CAST")
+            val um = u as? Map<String, Any?> ?: return@forEach
+            dao.insertUse(
+                CouponUse(
+                    couponId = id, amount = um.dbl("amount") ?: 0.0,
+                    usedAt = um.lng("usedAt") ?: 0L, who = um.str("who") ?: ""
+                )
+            )
+        }
+        if (local == null && notifyNew && c.owner != deviceName(ctx)) {
+            val amount = c.initialAmount?.let { " בסך ${fmtMoney(it)}" } ?: ""
+            Notifier.show(ctx, 10_000 + id.toInt(), "קופון חדש מ${c.owner}: ${c.store}", "נקלט קופון$amount")
+        }
+    }
+
+    private suspend fun applyDelivery(ctx: Context, hash: String, m: Map<String, Any?>, notifyNew: Boolean) {
+        val dao = AppDb.get(ctx).deliveries()
+        val local = dao.byHash(hash)
+        if (m.flag("deleted")) {
+            if (local != null) dao.delete(local)
+            return
+        }
+        val remoteUpdated = m.lng("updatedAt") ?: 0L
+        if (local != null && local.updatedAt >= remoteUpdated) return
+        val d = Delivery(
+            id = local?.id ?: 0,
+            carrier = m.str("carrier") ?: "לא זוהה",
+            pickupPoint = m.str("pickupPoint"),
+            pickupCode = m.str("pickupCode"),
+            deadline = m.lng("deadline"),
+            rawText = m.str("rawText") ?: "",
+            hash = hash,
+            createdAt = m.lng("createdAt") ?: System.currentTimeMillis(),
+            collected = m.flag("collected"),
+            collectedAt = m.lng("collectedAt") ?: 0L,
+            lastNotified = local?.lastNotified ?: 0L,
+            updatedAt = remoteUpdated,
+            owner = m.str("owner") ?: "",
+            collectedBy = m.str("collectedBy") ?: ""
+        )
+        val id: Long
+        if (local == null) {
+            id = dao.insert(d)
+            if (id == -1L) return
+        } else {
+            dao.update(d)
+            id = local.id
+        }
+        if (local == null && notifyNew && !d.collected && d.owner != deviceName(ctx)) {
+            val where = d.pickupPoint?.let { " ב$it" } ?: ""
+            Notifier.show(ctx, 20_000 + id.toInt(), "משלוח חדש מ${d.owner}: ${d.carrier}", "חבילה מחכה$where")
+        }
+    }
+
+    /** One-off pull (used by the background worker and right after joining). */
+    suspend fun pullOnce(ctx: Context, notifyNew: Boolean) {
+        val fam = family(ctx) ?: return
+        try {
+            if (!ensureAuth()) {
+                setStatus(ctx, "שגיאה: אין התחברות (בדוק חיבור ושהתחברות אנונימית פעילה ב-Firebase)")
+                return
+            }
+            for (d in fam.collection("coupons").get().await().documents) {
+                applyCoupon(ctx, d.id, d.data ?: continue, notifyNew)
+            }
+            for (d in fam.collection("deliveries").get().await().documents) {
+                applyDelivery(ctx, d.id, d.data ?: continue, notifyNew)
+            }
+            FamilyWidget().updateAll(ctx)
+            setStatus(ctx, "מסונכרן ${stamp()}")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            setStatus(ctx, "שגיאה: ${e.message}")
+        }
+    }
+
+    // ------------------------------------------------------------------ live listeners (app in foreground)
+
+    suspend fun start(ctx: Context) {
+        stop()
+        val fam = family(ctx) ?: return
+        val appCtx = ctx.applicationContext
+        try {
+            if (!ensureAuth()) {
+                setStatus(appCtx, "שגיאה: אין התחברות (בדוק חיבור ושהתחברות אנונימית פעילה ב-Firebase)")
+                return
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            setStatus(appCtx, "שגיאת התחברות: ${e.message}")
+            return
+        }
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        listenScope = scope
+        regs = listOf(
+            fam.collection("coupons").addSnapshotListener { snap, err ->
+                if (err != null) {
+                    setStatus(appCtx, "שגיאת האזנה: ${err.message}")
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+                scope.launch {
+                    snap.documentChanges.forEach { ch ->
+                        if (ch.type != DocumentChange.Type.REMOVED) {
+                            applyCoupon(appCtx, ch.document.id, ch.document.data, false)
+                        }
+                    }
+                    FamilyWidget().updateAll(appCtx)
+                    setStatus(appCtx, "מסונכרן ${stamp()}")
+                }
+            },
+            fam.collection("deliveries").addSnapshotListener { snap, err ->
+                if (err != null) {
+                    setStatus(appCtx, "שגיאת האזנה: ${err.message}")
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+                scope.launch {
+                    snap.documentChanges.forEach { ch ->
+                        if (ch.type != DocumentChange.Type.REMOVED) {
+                            applyDelivery(appCtx, ch.document.id, ch.document.data, false)
+                        }
+                    }
+                    FamilyWidget().updateAll(appCtx)
+                    setStatus(appCtx, "מסונכרן ${stamp()}")
+                }
+            }
+        )
+    }
+
+    fun stop() {
+        regs.forEach { it.remove() }
+        regs = emptyList()
+        listenScope?.cancel()
+        listenScope = null
+    }
+}
