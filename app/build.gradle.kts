@@ -34,6 +34,20 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    // "full" reads SMS automatically; "lite" has no SMS permissions (installable where Play Protect blocks "full").
+    flavorDimensions += "mode"
+    productFlavors {
+        create("full") {
+            dimension = "mode"
+            buildConfigField("boolean", "HAS_SMS", "true")
+        }
+        create("lite") {
+            dimension = "mode"
+            buildConfigField("boolean", "HAS_SMS", "false")
+        }
     }
 }
 
