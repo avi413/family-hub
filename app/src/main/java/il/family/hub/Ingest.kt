@@ -1,0 +1,147 @@
+package il.family.hub
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Telephony
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.glance.appwidget.updateAll
+import il.family.hub.data.AppDb
+import il.family.hub.data.Coupon
+import il.family.hub.data.Delivery
+import il.family.hub.parse.SmsParser
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+const val DAY_MS = 86_400_000L
+
+fun fmtDate(ms: Long): String = SimpleDateFormat("dd/MM/yyyy", Locale("he", "IL")).format(Date(ms))
+
+fun fmtMoney(v: Double): String =
+    if (v % 1.0 == 0.0) "₪${v.toLong()}" else "₪" + String.format(Locale.US, "%.2f", v)
+
+object Notifier {
+    private const val CHANNEL = "hub"
+
+    fun ensureChannel(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "התראות משפחה", NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+    }
+
+    fun show(ctx: Context, id: Int, title: String, text: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        ensureChannel(ctx)
+        val pi = PendingIntent.getActivity(
+            ctx, 0, Intent(ctx, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(ctx).notify(id, n)
+    }
+}
+
+object Ingest {
+    enum class Result { COUPON, DELIVERY, DUPLICATE, IGNORED }
+
+    /**
+     * Parses one message and stores it. [force] may be "coupon" or "delivery" to skip auto-detection
+     * (used by the manual "paste a message" dialog).
+     */
+    suspend fun handle(
+        ctx: Context,
+        sender: String,
+        body: String,
+        at: Long = System.currentTimeMillis(),
+        notify: Boolean = true,
+        force: String? = null
+    ): Result {
+        val db = AppDb.get(ctx)
+        val type = force ?: SmsParser.classify(body) ?: return Result.IGNORED
+        val hash = SmsParser.hash(body)
+        val text = body.trim()
+
+        val result: Result
+        if (type == "coupon") {
+            val p = SmsParser.parseCoupon(sender, body, at)
+            val id = db.coupons().insert(
+                Coupon(
+                    store = p.store, code = p.code, initialAmount = p.amount, remaining = p.amount,
+                    expiry = p.expiry, rawText = text, hash = hash, createdAt = at
+                )
+            )
+            if (id == -1L) return Result.DUPLICATE
+            if (notify) {
+                val amount = p.amount?.let { " בסך ${fmtMoney(it)}" } ?: ""
+                val exp = p.expiry?.let { " (בתוקף עד ${fmtDate(it)})" } ?: ""
+                Notifier.show(ctx, 10_000 + id.toInt(), "קופון חדש: ${p.store}", "נקלט קופון$amount$exp")
+            }
+            result = Result.COUPON
+        } else {
+            val p = SmsParser.parseDelivery(sender, body, at)
+            val old = at < System.currentTimeMillis() - 7 * DAY_MS
+            val id = db.deliveries().insert(
+                Delivery(
+                    carrier = p.carrier, pickupPoint = p.pickupPoint, pickupCode = p.code, deadline = p.deadline,
+                    rawText = text, hash = hash, createdAt = at,
+                    collected = old, collectedAt = if (old) at else 0
+                )
+            )
+            if (id == -1L) return Result.DUPLICATE
+            if (notify) {
+                val where = p.pickupPoint?.let { " ב$it" } ?: ""
+                val code = p.code?.let { ", קוד $it" } ?: ""
+                Notifier.show(ctx, 20_000 + id.toInt(), "משלוח לאיסוף: ${p.carrier}", "חבילה מחכה$where$code")
+            }
+            result = Result.DELIVERY
+        }
+        FamilyWidget().updateAll(ctx)
+        return result
+    }
+}
+
+object InboxScan {
+    /** Imports old SMS from the inbox. Returns number of new items, or -1 when SMS permission is missing. */
+    suspend fun run(ctx: Context, days: Int = 90): Int {
+        val since = System.currentTimeMillis() - days * DAY_MS
+        var n = 0
+        try {
+            ctx.contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                "${Telephony.Sms.DATE} > ?",
+                arrayOf(since.toString()),
+                "${Telephony.Sms.DATE} DESC"
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val r = Ingest.handle(
+                        ctx, c.getString(0) ?: "", c.getString(1) ?: "", c.getLong(2), notify = false
+                    )
+                    if (r == Ingest.Result.COUPON || r == Ingest.Result.DELIVERY) n++
+                }
+            }
+        } catch (e: SecurityException) {
+            return -1
+        }
+        return n
+    }
+}
