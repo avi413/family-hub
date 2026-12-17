@@ -77,8 +77,10 @@ fun HubApp() {
     ) { }
     LaunchedEffect(Unit) {
         val wanted = buildList {
-            add(Manifest.permission.RECEIVE_SMS)
-            add(Manifest.permission.READ_SMS)
+            if (BuildConfig.HAS_SMS) {
+                add(Manifest.permission.RECEIVE_SMS)
+                add(Manifest.permission.READ_SMS)
+            }
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filter { ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED }
         if (wanted.isNotEmpty()) permissionLauncher.launch(wanted.toTypedArray())
@@ -388,18 +390,22 @@ fun SettingsScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Header("הגדרות")
-        Text("האפליקציה קוראת הודעות SMS נכנסות באופן אוטומטי ושומרת רק הודעות שנראות כקופון או כמשלוח.")
-        Button(
-            enabled = !busy,
-            onClick = {
-                busy = true
-                scope.launch {
-                    val n = withContext(Dispatchers.IO) { InboxScan.run(ctx) }
-                    busy = false
-                    toast(ctx, if (n < 0) "חסרה הרשאת SMS" else "נקלטו $n פריטים חדשים")
+        if (BuildConfig.HAS_SMS) {
+            Text("האפליקציה קוראת הודעות SMS נכנסות באופן אוטומטי ושומרת רק הודעות שנראות כקופון או כמשלוח.")
+            Button(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        val n = withContext(Dispatchers.IO) { InboxScan.run(ctx) }
+                        busy = false
+                        toast(ctx, if (n < 0) "חסרה הרשאת SMS" else "נקלטו $n פריטים חדשים")
+                    }
                 }
-            }
-        ) { Text("סרוק הודעות מ-90 הימים האחרונים") }
+            ) { Text("סרוק הודעות מ-90 הימים האחרונים") }
+        } else {
+            Text("בגרסה הזו אין קריאת SMS אוטומטית. כדי להוסיף הודעה: באפליקציית ההודעות לחצו ארוכות על ההודעה ← שתף ← משפחה. אפשר גם להדביק הודעה בכפתור +.")
+        }
         Text("טיפ: הוסיפו את האפליקציה לרשימת האפליקציות שאינן מוגבלות בסוללה, כדי שהתראות התזכורת יגיעו בזמן.")
         Text("ווידג'ט: לחיצה ארוכה על מסך הבית ← ווידג'טים ← משפחה.")
         FamilySection()

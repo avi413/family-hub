@@ -26,19 +26,22 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload APK as workflow artifact
+      - name: Upload APKs as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: family-hub-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: family-hub-apks
+          path: |
+            app/build/outputs/apk/full/debug/app-full-debug.apk
+            app/build/outputs/apk/lite/debug/app-lite-debug.apk
 
-      - name: Publish APK to the "latest" release (easy download from the phone)
+      - name: Publish APKs to the "latest" release (easy download from the phone)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk family-hub.apk
+          cp app/build/outputs/apk/full/debug/app-full-debug.apk family-hub.apk
+          cp app/build/outputs/apk/lite/debug/app-lite-debug.apk family-hub-lite.apk
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest family-hub.apk --title "Latest build" --notes "Debug build from commit ${GITHUB_SHA::7}"
+          gh release create latest family-hub.apk family-hub-lite.apk --title "Latest build" --notes "family-hub.apk = reads SMS automatically. family-hub-lite.apk = no SMS permissions (share messages to the app). Commit ${GITHUB_SHA::7}"
 
       - name: Unit tests
         run: gradle testDebugUnitTest --no-daemon
