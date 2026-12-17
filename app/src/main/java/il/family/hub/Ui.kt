@@ -2,6 +2,7 @@ package il.family.hub
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -129,13 +132,20 @@ fun DeliveriesScreen() {
                 DeliveryCard(
                     d,
                     onCollected = {
-                        scope.launch {
-                            db.deliveries().update(d.copy(collected = true, collectedAt = System.currentTimeMillis()))
+                        scope.launch(Dispatchers.IO) {
+                            val now = System.currentTimeMillis()
+                            val upd = d.copy(
+                                collected = true, collectedAt = now,
+                                collectedBy = Sync.deviceName(ctx), updatedAt = now
+                            )
+                            db.deliveries().update(upd)
+                            Sync.pushDelivery(ctx, upd)
                             FamilyWidget().updateAll(ctx)
                         }
                     },
                     onDelete = {
-                        scope.launch {
+                        scope.launch(Dispatchers.IO) {
+                            Sync.pushDelivery(ctx, d.copy(updatedAt = System.currentTimeMillis()), deleted = true)
                             db.deliveries().delete(d)
                             FamilyWidget().updateAll(ctx)
                         }
@@ -166,9 +176,14 @@ fun DeliveryCard(d: Delivery, onCollected: () -> Unit, onDelete: () -> Unit) {
                 }
             }
             d.deadline?.let { Text("לאסוף עד ${fmtDate(it)}", color = if (urgent) Red else Color.Unspecified) }
-            Text("התקבל ${fmtDate(d.createdAt)}", fontSize = 12.sp)
+            Text(
+                "התקבל ${fmtDate(d.createdAt)}" + if (d.owner.isNotBlank()) " · אצל ${d.owner}" else "",
+                fontSize = 12.sp
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (d.collected) Text("נאסף ✓ ${fmtDate(d.collectedAt)}")
+                if (d.collected) Text(
+                    "נאסף ✓ ${fmtDate(d.collectedAt)}" + if (d.collectedBy.isNotBlank()) " · ${d.collectedBy}" else ""
+                )
                 else Button(onClick = onCollected) { Text("נאסף ✓") }
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = onDelete) { Text("מחק") }
@@ -179,13 +194,18 @@ fun DeliveryCard(d: Delivery, onCollected: () -> Unit, onDelete: () -> Unit) {
 
 // ------------------------------------------------------------------ coupons
 
-suspend fun useCoupon(db: AppDb, c: Coupon, amount: Double?) {
+suspend fun useCoupon(ctx: Context, db: AppDb, c: Coupon, amount: Double?) {
+    val now = System.currentTimeMillis()
     val rem = c.remaining
     val spent = amount ?: rem ?: 0.0
     val newRem = if (rem != null) maxOf(0.0, rem - spent) else null
     val full = amount == null || (newRem != null && newRem <= 0.0)
-    if (spent > 0) db.coupons().insertUse(CouponUse(couponId = c.id, amount = spent, usedAt = System.currentTimeMillis()))
-    db.coupons().update(c.copy(remaining = newRem, used = full))
+    if (spent > 0) {
+        db.coupons().insertUse(CouponUse(couponId = c.id, amount = spent, usedAt = now, who = Sync.deviceName(ctx)))
+    }
+    val updated = c.copy(remaining = newRem, used = full, updatedAt = now)
+    db.coupons().update(updated)
+    Sync.pushCoupon(ctx, updated)
 }
 
 @Composable
@@ -207,7 +227,9 @@ fun CouponsScreen() {
                     uses.filter { it.couponId == c.id },
                     onUse = { using = c },
                     onDelete = {
-                        scope.launch {
+                        scope.launch(Dispatchers.IO) {
+                            Sync.pushCoupon(ctx, c.copy(updatedAt = System.currentTimeMillis()), deleted = true)
+                            db.coupons().deleteUses(c.id)
                             db.coupons().delete(c)
                             FamilyWidget().updateAll(ctx)
                         }
@@ -223,8 +245,8 @@ fun CouponsScreen() {
             onDismiss = { using = null },
             onConfirm = { amount ->
                 using = null
-                scope.launch {
-                    useCoupon(db, c, amount)
+                scope.launch(Dispatchers.IO) {
+                    useCoupon(ctx, db, c, amount)
                     FamilyWidget().updateAll(ctx)
                 }
             }
@@ -266,7 +288,9 @@ fun CouponCard(c: Coupon, uses: List<CouponUse>, onUse: () -> Unit, onDelete: ()
             }
             if (uses.isNotEmpty()) {
                 Text(
-                    "שימושים: " + uses.joinToString(" · ") { "${fmtMoney(it.amount)} (${fmtDate(it.usedAt)})" },
+                    "שימושים: " + uses.joinToString(" · ") {
+                        fmtMoney(it.amount) + " (" + fmtDate(it.usedAt) + (if (it.who.isNotBlank()) " · " + it.who else "") + ")"
+                    },
                     fontSize = 12.sp
                 )
             }
@@ -359,7 +383,10 @@ fun SettingsScreen() {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Header("הגדרות")
         Text("האפליקציה קוראת הודעות SMS נכנסות באופן אוטומטי ושומרת רק הודעות שנראות כקופון או כמשלוח.")
         Button(
@@ -375,7 +402,81 @@ fun SettingsScreen() {
         ) { Text("סרוק הודעות מ-90 הימים האחרונים") }
         Text("טיפ: הוסיפו את האפליקציה לרשימת האפליקציות שאינן מוגבלות בסוללה, כדי שהתראות התזכורת יגיעו בזמן.")
         Text("ווידג'ט: לחיצה ארוכה על מסך הבית ← ווידג'טים ← משפחה.")
-        Text("סנכרון בין הטלפון שלך לטלפון של אשתך יתווסף בשלב הבא.", color = Color.Gray)
+        FamilySection()
+    }
+}
+
+@Composable
+fun FamilySection() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf(Sync.familyCode(ctx)) }
+    var name by remember { mutableStateOf(Sync.deviceName(ctx)) }
+    var joinCode by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(Sync.status(ctx)) }
+
+    fun join(c: String) {
+        val clean = c.trim().uppercase()
+        if (clean.length < 6) {
+            toast(ctx, "קוד קצר מדי")
+            return
+        }
+        Sync.setFamily(ctx, clean)
+        code = clean
+        scope.launch(Dispatchers.IO) {
+            Sync.start(ctx)
+            Sync.pushAllLocal(ctx)
+            Sync.pullOnce(ctx, notifyNew = false)
+            status = Sync.status(ctx)
+        }
+    }
+
+    Text("שיתוף משפחתי", style = MaterialTheme.typography.titleLarge)
+    OutlinedTextField(
+        value = name,
+        onValueChange = {
+            name = it
+            Sync.setDeviceName(ctx, it)
+        },
+        label = { Text("השם שלך (מוצג לשאר המשפחה)") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    val current = code
+    if (current == null) {
+        Text("כל קופון ומשלוח שנקלט אצל אחד מכם יופיע אצל כולם.")
+        Button(onClick = { join(Sync.newCode()) }) { Text("יצירת משפחה חדשה") }
+        OutlinedTextField(
+            value = joinCode,
+            onValueChange = { joinCode = it },
+            label = { Text("או הצטרפות עם קוד מבן משפחה") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedButton(onClick = { join(joinCode) }, enabled = joinCode.isNotBlank()) { Text("הצטרף") }
+    } else {
+        Text("קוד המשפחה: $current", fontWeight = FontWeight.Bold)
+        Text("סטטוס סנכרון: $status")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "הצטרפו למשפחה באפליקציית משפחה. קוד: $current")
+                }
+                ctx.startActivity(Intent.createChooser(send, null))
+            }) { Text("שתף קוד") }
+            OutlinedButton(onClick = {
+                scope.launch(Dispatchers.IO) {
+                    Sync.pullOnce(ctx, notifyNew = false)
+                    status = Sync.status(ctx)
+                }
+            }) { Text("סנכרן עכשיו") }
+            TextButton(onClick = {
+                Sync.stop()
+                Sync.setFamily(ctx, null)
+                code = null
+            }) { Text("עזוב") }
+        }
     }
 }
 

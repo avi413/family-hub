@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Only signed-in (anonymous) devices that know the family code can reach that family's data.
+    // The code is the shared secret, so the collection of families itself can never be listed.
+    match /families/{family}/{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

@@ -83,13 +83,14 @@ object Ingest {
         val result: Result
         if (type == "coupon") {
             val p = SmsParser.parseCoupon(sender, body, at)
-            val id = db.coupons().insert(
-                Coupon(
-                    store = p.store, code = p.code, initialAmount = p.amount, remaining = p.amount,
-                    expiry = p.expiry, rawText = text, hash = hash, createdAt = at
-                )
+            val coupon = Coupon(
+                store = p.store, code = p.code, initialAmount = p.amount, remaining = p.amount,
+                expiry = p.expiry, rawText = text, hash = hash, createdAt = at,
+                updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx)
             )
+            val id = db.coupons().insert(coupon)
             if (id == -1L) return Result.DUPLICATE
+            Sync.pushCoupon(ctx, coupon.copy(id = id))
             if (notify) {
                 val amount = p.amount?.let { " בסך ${fmtMoney(it)}" } ?: ""
                 val exp = p.expiry?.let { " (בתוקף עד ${fmtDate(it)})" } ?: ""
@@ -99,14 +100,15 @@ object Ingest {
         } else {
             val p = SmsParser.parseDelivery(sender, body, at)
             val old = at < System.currentTimeMillis() - 7 * DAY_MS
-            val id = db.deliveries().insert(
-                Delivery(
-                    carrier = p.carrier, pickupPoint = p.pickupPoint, pickupCode = p.code, deadline = p.deadline,
-                    rawText = text, hash = hash, createdAt = at,
-                    collected = old, collectedAt = if (old) at else 0
-                )
+            val delivery = Delivery(
+                carrier = p.carrier, pickupPoint = p.pickupPoint, pickupCode = p.code, deadline = p.deadline,
+                rawText = text, hash = hash, createdAt = at,
+                collected = old, collectedAt = if (old) at else 0,
+                updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx)
             )
+            val id = db.deliveries().insert(delivery)
             if (id == -1L) return Result.DUPLICATE
+            Sync.pushDelivery(ctx, delivery.copy(id = id))
             if (notify) {
                 val where = p.pickupPoint?.let { " ב$it" } ?: ""
                 val code = p.code?.let { ", קוד $it" } ?: ""
