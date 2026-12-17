@@ -1,12 +1,14 @@
 package il.family.hub
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalContext
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -55,7 +57,7 @@ private fun WidgetContent(dCount: Int, dLines: List<String>, cCount: Int, cLines
             .fillMaxSize()
             .background(ColorProvider(Color.White))
             .padding(12.dp)
-            .clickable(actionStartActivity<MainActivity>())
+            .clickable(actionStartActivity(Intent(LocalContext.current, MainActivity::class.java)))
     ) {
         Text(
             "📦 משלוחים לאיסוף: $dCount",
