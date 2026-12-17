@@ -44,4 +44,4 @@ jobs:
           gh release create latest family-hub.apk family-hub-lite.apk --title "Latest build" --notes "family-hub.apk = reads SMS automatically. family-hub-lite.apk = no SMS permissions (share messages to the app). Commit ${GITHUB_SHA::7}"
 
       - name: Unit tests
-        run: gradle testDebugUnitTest --no-daemon
+        run: gradle testFullDebugUnitTest --no-daemon
