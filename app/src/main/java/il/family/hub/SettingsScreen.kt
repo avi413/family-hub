@@ -317,7 +317,7 @@ private fun PushCard() {
         if (last != null && report.isBlank()) Text("שליחה אחרונה: $last", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             "📣 קריאות מגיעות לטלפון הזה בשם: " + Intercom.myNames(ctx).joinToString(" / ") +
-                ". אם השם שלכם ברשימת המשפחה שונה, סמנו את עצמכם ב"בני המשפחה" למעלה.",
+                ". אם השם שלכם ברשימת המשפחה שונה, סמנו את עצמכם ב״בני המשפחה״ למעלה.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
