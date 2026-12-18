@@ -219,6 +219,8 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
     val scope = rememberCoroutineScope()
     val checked = remember { mutableStateListOf<Boolean>().apply { addAll(r.lessons.map { true }) } }
     var bagTask by remember { mutableStateOf(true) }
+    val old = remember(existing, who) { existing.filter { it.kind == SCHOOL && it.who.trim().equals(who, true) } }
+    var replaceOld by remember { mutableStateOf(old.isNotEmpty()) }
     val chosen = checked.count { it }
     val byDay = remember(r) { r.lessons.withIndex().groupBy { it.value.day }.toSortedMap() }
     val needsBells = r.lessons.any { it.start < 0 }
@@ -236,11 +238,13 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
             scope.launch(Dispatchers.IO) {
                 var added = 0
                 val days = mutableSetOf<Int>()
+                val keep = if (replaceOld) emptyList() else existing
+                if (replaceOld) old.forEach { ScheduleActions.deleteActivity(ctx, it) }
                 if (needsBells) Bells.set(ctx, bells.chunked(2).map { it[0] to it[1] })
                 r.lessons.forEachIndexed { i, l ->
                     if (!checked[i]) return@forEachIndexed
                     days += l.day
-                    val dup = existing.any {
+                    val dup = keep.any {
                         it.kind == SCHOOL && it.who.trim().equals(who, true) && it.weekday == l.day &&
                             it.startMin == st(l) && it.name.trim() == l.subject
                     }
@@ -284,6 +288,15 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
                     "🔔 תגיע התראה לפני השיעור הראשון ולפני האחרון (אפשר לשנות בהגדרות).",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
+            }
+        }
+        if (old.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().clickable { replaceOld = !replaceOld }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = replaceOld, onCheckedChange = { replaceOld = it })
+                Column {
+                    Text("🔄 להחליף את המערכת הקיימת של $who", fontSize = 14.sp)
+                    Text("${old.size} שיעורים שמורים יימחקו ובמקומם ייכנסו אלה", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         Row(Modifier.fillMaxWidth().clickable { bagTask = !bagTask }, verticalAlignment = Alignment.CenterVertically) {

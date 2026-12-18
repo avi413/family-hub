@@ -87,11 +87,11 @@ fun involves(o: Occ, meName: String?, meRole: String?): Boolean {
 /** School bell schedule: start/end minute of each period, used when a timetable shows period numbers instead of times. */
 object Bells {
     private val DEFAULT = listOf(
-        480 to 530, 530 to 580, 615 to 660, 660 to 705, 720 to 765, 765 to 810, 825 to 870, 870 to 915, 915 to 960, 960 to 1005
+        495 to 540, 540 to 580, 610 to 655, 655 to 700, 720 to 765, 765 to 810, 820 to 865, 865 to 910, 910 to 955, 955 to 1000
     )
 
     fun get(ctx: Context): List<Pair<Int, Int>> {
-        val raw = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE).getString("bells", null) ?: return DEFAULT
+        val raw = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE).getString("bells_v2", null) ?: return DEFAULT
         val parsed = raw.split(",").mapNotNull { part ->
             val ab = part.split("-").mapNotNull { it.trim().toIntOrNull() }
             if (ab.size == 2) ab[0] to ab[1] else null
@@ -100,5 +100,5 @@ object Bells {
     }
 
     fun set(ctx: Context, v: List<Pair<Int, Int>>) =
-        ctx.getSharedPreferences("hub", Context.MODE_PRIVATE).edit().putString("bells", v.joinToString(",") { "${it.first}-${it.second}" }).apply()
+        ctx.getSharedPreferences("hub", Context.MODE_PRIVATE).edit().putString("bells_v2", v.joinToString(",") { "${it.first}-${it.second}" }).apply()
 }
