@@ -30,6 +30,14 @@
 
 
         <receiver
+            android:name=".IngestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="il.family.hub.INGEST" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".FamilyWidgetReceiver"
             android:exported="true">
             <intent-filter>
