@@ -210,6 +210,14 @@ fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit, onUndo:
                     if (onUndo != null) Button(onClick = onUndo) { Text("↩ ביטול שימוש") }
                     OutlinedButton(onClick = onBarcode) { Text(if (c.barcode != null) "▦ הצגת ברקוד" else "➕ ברקוד") }
                 }
+                val link = Regex("""https?://[^\s]+""").find(c.rawText)?.value?.trimEnd('.', ',', ')', ';')
+                if (link != null) {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = {
+                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }) { Text("🔗 פתיחת השובר באתר") }
+                }
                 if (c.owner.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text("התקבל אצל ${c.owner}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
