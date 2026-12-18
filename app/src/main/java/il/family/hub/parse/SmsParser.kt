@@ -21,7 +21,7 @@ object SmsParser {
     private val weakDelivery = listOf("משלוח", "delivery", "שליח")
     private val strongCoupon = listOf(
         "קופון", "שובר", "גיפט", "כרטיס מתנה", "תו קנייה", "תו הקנייה", "תו קניה",
-        "voucher", "gift card", "coupon"
+        "voucher", "gift card", "coupon", "הטבה", "בשווי"
     )
 
     private val knownNames = listOf(

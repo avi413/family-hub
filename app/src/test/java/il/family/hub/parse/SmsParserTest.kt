@@ -89,4 +89,14 @@ class SmsParserTest {
         assertEquals("1667963098343", p.code)
         assertEquals(200.0, p.amount!!, 0.001)
     }
+
+    @Test
+    fun voucher_mentioning_pickup_is_still_a_coupon() {
+        val text = "איזה כיף שרכשת הטבה בלאומי בונוס. הקוד למימוש ההטבה שובר בשווי 100 ₪ לרשת אצה הינו: 167112865-2965. על מנת לממש את ההטבה באיסוף עצמי/ישיבה במסעדה יש להציג את הקוד בבית העסק. למימוש במשלוח יש להתקשר. תוקף למימוש ההטבה: 28-11-2031"
+        assertEquals("coupon", SmsParser.classify(text))
+        val p = SmsParser.parseCoupon("בובה", text, now)
+        assertEquals("אצה", p.store)
+        assertEquals("167112865-2965", p.code)
+        assertEquals(100.0, p.amount!!, 0.001)
+    }
 }
