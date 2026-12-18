@@ -145,6 +145,10 @@ class PushService : FirebaseMessagingService() {
 
     override fun onMessageReceived(msg: RemoteMessage) {
         val d = msg.data
+        // Remember the last push for the settings screen (shows that pushes reach this phone).
+        applicationContext.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).edit()
+            .putString("push_received", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " · " + (d["sender"] ?: d["from"] ?: "") + ": " + (d["text"] ?: "").take(40))
+            .apply()
         if (d["type"] != "chat") return
         val m = FamilyChat.parse(
             d["id"] ?: return,
