@@ -83,6 +83,7 @@ fun SettingsScreen() {
         if (!Access.secure(LocalContext.current)) FamilyCard()
         MembersCard()
         AlertsCard()
+        WakeCard()
         PushCard()
         if (Access.role.collectAsState().value.canEdit()) TvCard()
         AppCheckCard()
@@ -314,6 +315,37 @@ private fun PushCard() {
         Text("התראה אחרונה שהגיעה לטלפון הזה: " + (got ?: "עוד לא הגיעה"), fontSize = 13.sp, color = if (got != null) Palette.Teal else MaterialTheme.colorScheme.error)
         val last = ctx.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).getString("push_last", null)
         if (last != null && report.isBlank()) Text("שליחה אחרונה: $last", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "📣 קריאות מגיעות לטלפון הזה בשם: " + Intercom.myNames(ctx).joinToString(" / ") +
+                ". אם השם שלכם ברשימת המשפחה שונה, סמנו את עצמכם ב"בני המשפחה" למעלה.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** Phone alarms from the school timetable: easy to find here, not only in the timetable screen. */
+@Composable
+private fun WakeCard() {
+    val ctx = LocalContext.current
+    val db = remember { il.family.hub.data.AppDb.get(ctx) }
+    val activities by db.activities().all().collectAsState(initial = emptyList())
+    val members by db.members().all().collectAsState(initial = emptyList())
+    val kids = remember(members, activities) {
+        (members.filter { it.role == "child" }.map { it.name } + activities.filter { it.kind == il.family.hub.sched.SCHOOL }.map { it.who })
+            .filter { it.isNotBlank() }.distinct()
+    }
+    var open by remember { mutableStateOf(false) }
+    SectionCard("שעון מעורר לפי מערכת השעות", "⏰") {
+        Text(
+            "מכוון שעונים מעוררים בטלפון הזה לפי שעת ההתחלה של כל יום בבית הספר. מתאים לטלפון של הילד.",
+            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (kids.isEmpty()) Text("קודם מוסיפים מערכת שעות (לוז ← מערכת שעות).", fontSize = 14.sp)
+        else Button(onClick = { open = true }) { Text("⏰ הגדרת שעון מעורר") }
+    }
+    if (open) {
+        val me = ctx.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).getString("me_name", null).orEmpty()
+        WakeDialog(kids, if (me in kids) me else "", activities) { open = false }
     }
 }
 

@@ -189,7 +189,7 @@ object FamilyChat {
         if (m.from.trim().equals(me.trim(), true) || m.kind == "system") return
         if (m.kind == "call") {
             // A call rings only on the phones of the people it is for, even while the app is open.
-            if (m.to.any { it.trim().equals(me.trim(), true) } && firstTime(ctx, m.id)) Intercom.ring(ctx, m)
+            if (Intercom.isForMe(ctx, m.to) && firstTime(ctx, m.id)) Intercom.ring(ctx, m)
             return
         }
         if (chatOpen && Live.visible) return

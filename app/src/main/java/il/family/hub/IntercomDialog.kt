@@ -42,10 +42,8 @@ fun IntercomDialog(members: List<Member>, onDismiss: () -> Unit) {
         status = "שולח…"
         val to = who.toList()
         bgScope.launch {
-            val ok = Intercom.call(ctx, to, text.ifBlank { "🎙 הודעה קולית" }, withVoice)
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                toast(ctx, if (ok) "הקריאה נשלחה ל" + to.joinToString(", ") else "הקריאה לא נשלחה. בדקו חיבור")
-            }
+            val result = Intercom.call(ctx, to, text.ifBlank { "🎙 הודעה קולית" }, withVoice)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { toast(ctx, result) }
         }
         onDismiss()
     }
