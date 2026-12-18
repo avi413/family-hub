@@ -49,8 +49,16 @@ jobs:
           cp app/build/outputs/apk/lite/debug/app-lite-debug.apk family-hub-lite.apk
           cp app/build/outputs/apk/lite/tv/app-lite-tv.apk family-hub-tv.apk
           echo "${{ github.run_number }}" > version.txt
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest family-hub.apk family-hub-lite.apk family-hub-tv.apk version.txt --title "Latest build" --notes "family-hub.apk = reads SMS automatically. family-hub-lite.apk = no SMS permissions (share messages to the app). family-hub-tv.apk = small build for TV boxes. Commit ${GITHUB_SHA::7}"
+          NOTES="family-hub.apk = reads SMS automatically. family-hub-lite.apk = no SMS permissions (share messages to the app). family-hub-tv.apk = small build for TV boxes. Commit ${GITHUB_SHA::7}"
+          # Replace the files in place (the release never disappears while phones and TVs download from it),
+          # and the version number last, so nobody is told about a version before its files are there.
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest family-hub.apk family-hub-lite.apk family-hub-tv.apk --clobber
+            gh release upload latest version.txt --clobber
+            gh release edit latest --notes "$NOTES"
+          else
+            gh release create latest family-hub.apk family-hub-lite.apk family-hub-tv.apk version.txt --title "Latest build" --notes "$NOTES"
+          fi
 
       - name: Unit tests
         run: gradle testFullDebugUnitTest --no-daemon
