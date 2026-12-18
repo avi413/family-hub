@@ -263,7 +263,7 @@ private fun PersonCard(name: String, color: Color, slots: List<Slot>, nowMin: In
                 val isNow = s === current
                 Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        hm(s.start) + "–" + hm(s.end), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        hm(s.start) + "-" + hm(s.end), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         color = when { isNow -> color; past -> Tv.ink3; else -> Tv.ink2 }
                     )
                     Spacer(Modifier.width(8.dp))

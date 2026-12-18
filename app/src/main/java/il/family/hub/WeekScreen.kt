@@ -266,7 +266,7 @@ private fun OccCard(o: Occ, today: Long, onClick: () -> Unit) {
                     textDecoration = if (o.cancelled) TextDecoration.LineThrough else null
                 )
                 val where = if (a.place.isNotBlank()) " · ${a.place}" else ""
-                Text("${hm(o.startMin)}–${hm(o.endMin)}$where", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${hm(o.startMin)}-${hm(o.endMin)}$where", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (o.cancelled) Pill("בוטל", Palette.SoonBg, Palette.SoonFg)
                     else {
@@ -384,7 +384,7 @@ private fun LessonCard(l: Activity, onClick: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(l.name, fontWeight = FontWeight.Bold)
                 val room = if (l.place.isNotBlank()) " · ${l.place}" else ""
-                Text("${hm(l.startMin)}–${hm(l.endMin)}$room", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${hm(l.startMin)}-${hm(l.endMin)}$room", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (l.note.isNotBlank()) Pill("🎒 ${l.note}", Palette.SoonBg, Palette.SoonFg)
             }
         }

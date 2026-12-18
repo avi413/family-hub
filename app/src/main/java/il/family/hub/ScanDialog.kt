@@ -318,7 +318,7 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
                 byDay.forEach { (d, list) ->
                     val ls = list.map { it.value }
                     Text(
-                        "יום ${DAY_NAMES[d]}: ${hm(ls.minOf { st(it) })}–${hm(ls.maxOf { en(it) })} · ${ls.size} שיעורים",
+                        "יום ${DAY_NAMES[d]}: ${hm(ls.minOf { st(it) })}-${hm(ls.maxOf { en(it) })} · ${ls.size} שיעורים",
                         fontSize = 14.sp, color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }

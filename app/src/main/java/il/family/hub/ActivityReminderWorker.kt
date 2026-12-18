@@ -70,7 +70,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 Notifier.show(
                     c, 40_000 + (o.key.hashCode() and 0xFFFF),
                     "${o.activity.name} · ${o.activity.who} $whenText",
-                    parts.joinToString(" · ").ifBlank { "${hm(o.startMin)}–${hm(o.endMin)}" }
+                    parts.joinToString(" · ").ifBlank { "${hm(o.startMin)}-${hm(o.endMin)}" }
                 )
             }
         }
@@ -111,7 +111,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                         val mins = ((startMs - now) / 60_000L).toInt()
                         Notifier.show(
                             c, 90_000 + (("l$who").hashCode() and 0xFFFF), "🏁 $who: השיעור האחרון ${inText(mins)}",
-                            "${last.name} ${hm(last.startMin)}–${hm(last.endMin)} · היום מסתיים ב-${hm(dayEnd)}"
+                            "${last.name} ${hm(last.startMin)}-${hm(last.endMin)} · היום מסתיים ב-${hm(dayEnd)}"
                         )
                     }
                 }
