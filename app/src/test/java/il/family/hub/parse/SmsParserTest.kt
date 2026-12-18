@@ -163,4 +163,10 @@ class SmsParserTest {
         assertEquals("מתנה מ-Deloitte", p.note)
         assertNotNull(p.expiry)
     }
+
+    @Test
+    fun post_reminder_waiting_at_unit() {
+        val text = "להזכירך - משלוח LX117716163NL עדיין ממתין לך ביחידת הדואר הקולה (שוסטר) (בית עסק) כתובת: אבא אחימאיר 33 תל אביב-יפו. למידע נוסף: https://sop1.biz/t/BvadW34m לתשומת ליבך, ליחידות הדואר נדרש לזמן תור מראש לאחר קבלת המשלוח יש ללחוץ https://sop1.biz/t/hS2M1Wh0 תודה, דואר ישראל"
+        assertEquals("delivery", SmsParser.classify(text))
+    }
 }

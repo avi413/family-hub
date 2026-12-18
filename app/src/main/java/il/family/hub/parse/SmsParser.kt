@@ -12,7 +12,8 @@ object SmsParser {
 
     private val strongDelivery = listOf(
         "חבילה", "חבילתך", "איסוף", "לוקר", "פיקאפ", "ממתינה לך",
-        "parcel", "package", "locker", "pickup", "pick-up", "pick up", "ממתין ב", "ממתין לאיסוף"
+        "parcel", "package", "locker", "pickup", "pick-up", "pick up", "ממתין ב", "ממתין לאיסוף",
+        "ממתין לך", "ממתין עבורך", "ביחידת הדואר", "יחידת הדואר"
     )
     /** Texts that merely confirm a purchase or announce a later notice; the actionable SMS arrives separately. */
     private val notActionable = listOf(
