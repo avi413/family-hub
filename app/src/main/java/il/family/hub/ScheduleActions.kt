@@ -1,0 +1,81 @@
+package il.family.hub
+
+import android.content.Context
+import androidx.glance.appwidget.updateAll
+import il.family.hub.data.Activity
+import il.family.hub.data.AppDb
+import il.family.hub.data.Session
+import il.family.hub.sched.FIXED
+import il.family.hub.sched.FLEX
+import java.util.UUID
+
+/** Activity and session changes: local database first, then the family. Call from a background dispatcher. */
+object ScheduleActions {
+    suspend fun saveActivity(ctx: Context, a: Activity): Activity {
+        val dao = AppDb.get(ctx).activities()
+        val existing = dao.byKey(a.key)
+        val upd = a.copy(id = existing?.id ?: 0, updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx))
+        if (existing == null) dao.insert(upd) else dao.update(upd)
+        Sync.pushActivity(ctx, upd)
+        FamilyWidget().updateAll(ctx)
+        return upd
+    }
+
+    suspend fun saveSession(ctx: Context, s: Session) {
+        val dao = AppDb.get(ctx).sessions()
+        val existing = dao.byKey(s.key)
+        val upd = s.copy(id = existing?.id ?: 0, updatedAt = System.currentTimeMillis())
+        if (existing == null) dao.insert(upd) else dao.update(upd)
+        Sync.pushSession(ctx, upd)
+        FamilyWidget().updateAll(ctx)
+    }
+
+    suspend fun deleteSession(ctx: Context, s: Session) {
+        Sync.pushSession(ctx, s.copy(updatedAt = System.currentTimeMillis()), deleted = true)
+        AppDb.get(ctx).sessions().delete(s)
+        FamilyWidget().updateAll(ctx)
+    }
+
+    suspend fun deleteActivity(ctx: Context, a: Activity) {
+        val db = AppDb.get(ctx)
+        db.sessions().forActivity(a.key).forEach { Sync.pushSession(ctx, it.copy(updatedAt = System.currentTimeMillis()), deleted = true) }
+        db.sessions().deleteForActivity(a.key)
+        Sync.pushActivity(ctx, a.copy(updatedAt = System.currentTimeMillis()), deleted = true)
+        db.activities().delete(a)
+        FamilyWidget().updateAll(ctx)
+    }
+
+    /**
+     * New fixed activity, or a new session of a flexible one. A flexible activity with the same name and person
+     * is reused so that every occurrence lands under one activity.
+     */
+    suspend fun addNew(
+        ctx: Context, name: String, who: String, kind: Int, weekday: Int, start: Int, end: Int,
+        place: String, drop: String, pickup: String, date: Long
+    ) {
+        val db = AppDb.get(ctx)
+        val match = if (kind == FLEX) {
+            db.activities().everything().firstOrNull {
+                it.kind == FLEX && it.name.trim().equals(name.trim(), true) && it.who.trim().equals(who.trim(), true)
+            }
+        } else null
+        val base = match ?: Activity(
+            key = UUID.randomUUID().toString(), name = name.trim(), who = who.trim(), kind = kind, weekday = weekday,
+            startMin = start, endMin = end, place = place.trim(), defDrop = drop, defPickup = pickup
+        )
+        // Flexible activities remember the latest times and transport as defaults for the next session.
+        val act = saveActivity(
+            ctx,
+            if (match != null) base.copy(startMin = start, endMin = end, defDrop = drop, defPickup = pickup) else base
+        )
+        if (kind == FLEX) {
+            saveSession(
+                ctx,
+                Session(
+                    key = UUID.randomUUID().toString(), activityKey = act.key, date = date,
+                    startMin = start, endMin = end, dropoff = drop, pickup = pickup
+                )
+            )
+        }
+    }
+}
