@@ -77,7 +77,7 @@ fun SettingsScreen() {
         ScreenTitle("הגדרות", "משפחה, הודעות והתאמות")
         FamilyCard()
         MessagesCard()
-        SourcesCard()
+        if (BuildConfig.HAS_SMS) SourcesCard()
         SectionCard("טיפים", "💡") {
             Text("ווידג'ט: לחיצה ארוכה על מסך הבית ← ווידג'טים ← משפחה.", fontSize = 14.sp)
             Text(
