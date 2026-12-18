@@ -103,6 +103,18 @@ object Sync {
         return withTimeoutOrNull(10_000) { auth.signInAnonymously().await() } != null
     }
 
+    /** The family's document once signed in, for features that talk to the cloud directly (the chat). */
+    suspend fun familyRef(ctx: Context): DocumentReference? {
+        val fam = family(ctx) ?: return null
+        return try {
+            if (ensureAuth()) fam else null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     // ------------------------------------------------------------------ push (local -> cloud)
 
     suspend fun pushCoupon(ctx: Context, c: Coupon, deleted: Boolean = false) {

@@ -1,0 +1,119 @@
+package il.family.hub.sched
+
+import il.family.hub.data.Activity
+import il.family.hub.data.Session
+
+/** Something a person is busy with on a day: the school day as one block, or an activity. */
+data class Slot(
+    val who: String,
+    val title: String,
+    val place: String,
+    val start: Int,
+    val end: Int,
+    val school: Boolean,
+    val occ: Occ? = null
+)
+
+/** One leg of transport: bringing someone to an activity or collecting them from it. */
+data class Ride(
+    val occ: Occ,
+    val pickup: Boolean,
+    val time: Int,
+    val who: String,
+    val title: String,
+    val place: String,
+    /** "" = nobody yet, [ALONE], or a person's name */
+    val driver: String
+) {
+    val key: String get() = occ.key + if (pickup) "#p" else "#d"
+    val open: Boolean get() = driver.isBlank()
+}
+
+/** Everything the family needs to know about one day. */
+data class DayBoard(
+    val day: Long,
+    val people: List<String>,
+    val slots: Map<String, List<Slot>>,
+    val rides: List<Ride>,
+    /** Warnings such as a driver needed in two places at once (Hebrew, ready to show). */
+    val clashes: List<String>
+)
+
+const val EVERYONE = "כל המשפחה"
+
+private fun same(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
+
+/**
+ * Builds the day of the family. [members] are (name, role) pairs with role "parent" or "child";
+ * children come first. Rides are only for children (a parent drives themselves).
+ */
+fun buildDay(day: Long, activities: List<Activity>, sessions: List<Session>, members: List<Pair<String, String>>): DayBoard {
+    val wd = weekdayOf(day)
+    val parents = members.filter { it.second == "parent" }.map { it.first }
+    val ordered = members.sortedBy { if (it.second == "child") 0 else 1 }.map { it.first }
+    val occs = occurrences(activities, sessions, day, day).filter { !it.cancelled }
+    val extra = (occs.map { it.activity.who } + activities.filter { it.kind == SCHOOL && it.weekday == wd }.map { it.who })
+        .map { it.trim() }.filter { it.isNotBlank() && it != EVERYONE && ordered.none { m -> same(m, it) } }.distinct()
+    val people = ordered + extra
+
+    val slots = people.associateWith { p ->
+        val out = mutableListOf<Slot>()
+        val lessons = activities.filter { it.kind == SCHOOL && it.weekday == wd && same(it.who, p) && it.startMin >= 0 && it.endMin > it.startMin }
+        if (lessons.isNotEmpty()) out += Slot(p, "בית ספר", "", lessons.minOf { it.startMin }, lessons.maxOf { it.endMin }, school = true)
+        for (o in occs) {
+            val w = o.activity.who.trim()
+            if (same(w, p) || w == EVERYONE) out += Slot(p, o.activity.name, o.activity.place, o.startMin, o.endMin, school = false, occ = o)
+        }
+        out.sortedBy { it.start }
+    }
+
+    val rides = mutableListOf<Ride>()
+    for (o in occs) {
+        val w = o.activity.who.trim()
+        if (w == EVERYONE || parents.any { same(it, w) }) continue
+        if (o.dropoff != NONE) rides += Ride(o, false, o.startMin, w, o.activity.name, o.activity.place, o.dropoff)
+        if (o.pickup != NONE) rides += Ride(o, true, o.endMin, w, o.activity.name, o.activity.place, o.pickup)
+    }
+    rides.sortBy { it.time }
+
+    val clashes = mutableListOf<String>()
+    val driven = rides.filter { it.driver.isNotBlank() && it.driver != ALONE }
+    for ((driver, list) in driven.groupBy { it.driver.trim() }) {
+        for (i in list.indices) for (j in i + 1 until list.size) {
+            val a = list[i]; val b = list[j]
+            if (a.occ.key != b.occ.key && kotlin.math.abs(a.time - b.time) < 20 && !same(a.place, b.place)) {
+                clashes += "$driver צריך להיות בשני מקומות ב-${hm(minOf(a.time, b.time))}"
+            }
+        }
+        // The driver has an activity of their own at that time.
+        val own = slots.entries.firstOrNull { same(it.key, driver) }?.value.orEmpty().filter { !it.school }
+        for (r in list) own.firstOrNull { r.time in it.start..it.end && it.occ?.key != r.occ.key }?.let {
+            clashes += "$driver ב${it.title} בזמן ש${if (r.pickup) "צריך לאסוף" else "צריך להביא"} את ${r.who} (${hm(r.time)})"
+        }
+    }
+    return DayBoard(day, people, slots, rides, clashes.distinct())
+}
+
+/** What a person is doing now and what comes next on that day. */
+fun nowAndNext(slots: List<Slot>, nowMin: Int): Pair<Slot?, Slot?> {
+    val now = slots.firstOrNull { nowMin >= it.start && nowMin < it.end }
+    val next = slots.firstOrNull { it.start > nowMin && it !== now }
+    return now to next
+}
+
+/** Short Hebrew status of a person at [nowMin], for cards and the widget. */
+fun statusText(slots: List<Slot>, nowMin: Int, today: Boolean): Pair<String, String> {
+    if (!today) {
+        if (slots.isEmpty()) return "אין לוז" to ""
+        return slots.joinToString(" · ") { (if (it.school) "בית ספר" else it.title) + " " + hm(it.start) } to ""
+    }
+    val (now, next) = nowAndNext(slots, nowMin)
+    val first = when {
+        now != null -> "${now.title} עד ${hm(now.end)}"
+        slots.isEmpty() -> "אין לוז היום"
+        next == null -> "סיים להיום"
+        else -> "פנוי עכשיו"
+    }
+    val second = next?.let { "אחר כך: ${it.title} ב-${hm(it.start)}" } ?: ""
+    return first to second
+}

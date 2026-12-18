@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Settings
@@ -77,9 +79,16 @@ fun HubApp() {
     val role by Access.role.collectAsState()
     val money = role.canSeeMoney()
     val editor = role.canEdit()
+    // Tabs: 0 today, 1 schedule, 2 chat, 3 vouchers, 4 deliveries, 5 settings (opened from the gear on the today screen).
     var tab by remember { mutableIntStateOf(0) }
-    // A child or viewer has no vouchers or deliveries: send them back to the home tab if one was selected.
-    if (!money && (tab == 1 || tab == 2)) tab = 0
+    LaunchedEffect(Nav.tab) { Nav.tab?.let { tab = it; Nav.tab = null } }
+    // A viewer has no vouchers or deliveries: send them back to the today tab if one was selected.
+    if (!money && (tab == 3 || tab == 4)) tab = 0
+    BackHandler(enabled = tab != 0) { tab = 0 }
+    val chatMsgs by FamilyChat.messages.collectAsState()
+    val chatRead by FamilyChat.readAt.collectAsState()
+    val meName = Sync.deviceName(ctx)
+    val unread = chatMsgs.count { it.at > chatRead && it.kind != "system" && !it.from.trim().equals(meName.trim(), true) }
     var showAdd by remember { mutableStateOf(false) }
     var showAddActivity by remember { mutableStateOf(false) }
 
@@ -115,11 +124,28 @@ fun HubApp() {
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 NavigationBarItem(
-                    selected = tab == 0, onClick = { tab = 0 }, colors = navColors,
-                    icon = { Icon(Icons.Rounded.Home, contentDescription = null) }, label = { Text("בית") }
+                    selected = tab == 0 || tab == 5, onClick = { tab = 0 }, colors = navColors,
+                    icon = { Icon(Icons.Rounded.Home, contentDescription = null) }, label = { Text("היום") }
+                )
+                NavigationBarItem(
+                    selected = tab == 1, onClick = { tab = 1 }, colors = navColors,
+                    icon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null) }, label = { Text("לוז") }
+                )
+                NavigationBarItem(
+                    selected = tab == 2, onClick = { tab = 2 }, colors = navColors,
+                    icon = {
+                        BadgedBox(badge = { if (unread > 0 && tab != 2) Badge { Text("$unread") } }) {
+                            Icon(Icons.Rounded.Forum, contentDescription = null)
+                        }
+                    },
+                    label = { Text("צ'אט") }
                 )
                 if (money) NavigationBarItem(
-                    selected = tab == 1, onClick = { tab = 1 }, colors = navColors,
+                    selected = tab == 3, onClick = { tab = 3 }, colors = navColors,
+                    icon = { Icon(Icons.Rounded.ConfirmationNumber, contentDescription = null) }, label = { Text("שוברים") }
+                )
+                if (money) NavigationBarItem(
+                    selected = tab == 4, onClick = { tab = 4 }, colors = navColors,
                     icon = {
                         BadgedBox(badge = { if (waitingCount > 0) Badge { Text("$waitingCount") } }) {
                             Icon(Icons.Rounded.LocalShipping, contentDescription = null)
@@ -127,28 +153,16 @@ fun HubApp() {
                     },
                     label = { Text("משלוחים") }
                 )
-                if (money) NavigationBarItem(
-                    selected = tab == 2, onClick = { tab = 2 }, colors = navColors,
-                    icon = { Icon(Icons.Rounded.ConfirmationNumber, contentDescription = null) }, label = { Text("קופונים") }
-                )
-                NavigationBarItem(
-                    selected = tab == 3, onClick = { tab = 3 }, colors = navColors,
-                    icon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null) }, label = { Text("שבוע") }
-                )
-                NavigationBarItem(
-                    selected = tab == 4, onClick = { tab = 4 }, colors = navColors,
-                    icon = { Icon(Icons.Rounded.Settings, contentDescription = null) }, label = { Text("הגדרות") }
-                )
             }
         },
         floatingActionButton = {
-            if (tab < 4 && editor) {
+            if (editor && (tab == 1 || tab == 3 || tab == 4)) {
                 ExtendedFloatingActionButton(
-                    onClick = { if (tab == 3) showAddActivity = true else showAdd = true },
+                    onClick = { if (tab == 1) showAddActivity = true else showAdd = true },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text(if (tab == 3) when (weekMode) { 0 -> "חוג חדש"; 1 -> "שיעור חדש"; 2 -> "מטלה חדשה"; else -> "יום הולדת" } else "הוסף הודעה") }
+                    text = { Text(if (tab == 1) when (weekMode) { 0 -> "חוג חדש"; 1 -> "שיעור חדש"; 2 -> "מטלה חדשה"; else -> "יום הולדת" } else "הוסף הודעה") }
                 )
             }
         }
@@ -157,17 +171,16 @@ fun HubApp() {
             Crossfade(targetState = tab, label = "tab") { t ->
                 when (t) {
                     0 -> HomeScreen(
-                        deliveries, coupons,
+                        deliveries, coupons, activities, sessions, members, chores, choreItems,
+                        money = money, canEdit = editor,
                         goTo = { tab = it },
+                        onBoard = { ctx.startActivity(android.content.Intent(ctx, BoardActivity::class.java)) },
                         onCollected = { d -> inBackground { Actions.collect(ctx, d) } },
                         onUse = { c -> inBackground { Actions.useCoupon(ctx, c, null) } }
                     )
-                    1 -> DeliveriesScreen(
-                        deliveries,
-                        onCollected = { d -> inBackground { Actions.collect(ctx, d) } },
-                        onDelete = { d -> inBackground { Actions.deleteDelivery(ctx, d) } }
-                    )
-                    2 -> CouponsScreen(
+                    1 -> WeekScreen(activities, sessions, members, chores, choreItems, birthdays, weekMode, { weekMode = it }, { showScan = true }, showAddActivity) { showAddActivity = false }
+                    2 -> ChatScreen(members)
+                    3 -> CouponsScreen(
                         coupons, uses,
                         onUse = { c, amount -> inBackground { Actions.useCoupon(ctx, c, amount) } },
                         onDelete = { c -> inBackground { Actions.deleteCoupon(ctx, c) } },
@@ -175,7 +188,11 @@ fun HubApp() {
                         onBarcode = { c, text, format -> inBackground { Actions.setBarcode(ctx, c, text, format) } },
                         onScanVoucher = { scanVoucher = true; showScan = true }
                     )
-                    3 -> WeekScreen(activities, sessions, members, chores, choreItems, birthdays, weekMode, { weekMode = it }, { showScan = true }, showAddActivity) { showAddActivity = false }
+                    4 -> DeliveriesScreen(
+                        deliveries,
+                        onCollected = { d -> inBackground { Actions.collect(ctx, d) } },
+                        onDelete = { d -> inBackground { Actions.deleteDelivery(ctx, d) } }
+                    )
                     else -> SettingsScreen()
                 }
             }

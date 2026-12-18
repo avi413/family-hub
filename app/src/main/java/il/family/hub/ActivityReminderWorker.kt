@@ -1,6 +1,7 @@
 package il.family.hub
 
 import android.content.Context
+import androidx.glance.appwidget.updateAll
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import il.family.hub.data.AppDb
@@ -166,6 +167,8 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 }
             }
         }
+        // The widget's "who is where now" changes with the clock.
+        try { FamilyWidget().updateAll(c) } catch (_: Exception) { }
         return Result.success()
     }
 }
