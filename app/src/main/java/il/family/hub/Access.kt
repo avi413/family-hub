@@ -118,21 +118,30 @@ object Access {
         val family = Sync.familyCode(ctx) ?: return "קודם מחברים את המשפחה"
         Sync.familyRef(ctx) ?: return "אין חיבור"
         return try {
-            val ref = pairingRef(clean)
-            // Read from the server itself (never a cached answer), a few times in case the TV just wrote it.
+            // Read from the server itself (never a cached answer). TVs on an older version showed the two halves of
+            // the code swapped ("123 456" as "456 123"), so the swapped code is tried too.
+            val swapped = clean.substring(3) + clean.substring(0, 3)
+            var ref = pairingRef(clean)
             var snap = ref.get(com.google.firebase.firestore.Source.SERVER).await()
+            if (!snap.exists()) {
+                val alt = pairingRef(swapped).get(com.google.firebase.firestore.Source.SERVER).await()
+                if (alt.exists()) { ref = alt.reference; snap = alt }
+            }
             var tries = 0
-            while (!snap.exists() && tries < 3) {
+            while (!snap.exists() && tries < 2) {
                 kotlinx.coroutines.delay(2000)
                 snap = ref.get(com.google.firebase.firestore.Source.SERVER).await()
                 tries++
             }
+            // Codes are for a few minutes of pairing, not forever.
+            val age = System.currentTimeMillis() - (snap.getLong("createdAt") ?: 0L)
+            if (snap.exists() && age > 2 * 60 * 60_000L) return "הקוד ישן. בטלוויזיה לוחצים OK לקוד חדש"
             if (!snap.exists()) {
                 val project = com.google.firebase.FirebaseApp.getInstance().options.projectId
                 val u = FirebaseAuth.getInstance().currentUser
                 val who = (u?.providerData?.lastOrNull()?.providerId ?: "none") + " " + (u?.uid?.take(5) ?: "-")
-                return "הקוד לא נמצא בשרת. בדקו שהקוד זהה למסך. אם כן: בטלוויזיה לוחצים OK לקוד חדש ומנסים שוב.\n" +
-                    "פרטים: $project · ${ref.path} · $who · cache=${snap.metadata.isFromCache}"
+                return "הקוד לא נמצא. בדקו שהקוד זהה למסך. אם כן: בטלוויזיה לוחצים OK לקוד חדש ומנסים שוב.\n" +
+                    "פרטים: $project · $who"
             }
             val uid = snap.getString("uid") ?: return "הקוד לא תקין"
             if (secure(ctx)) {
