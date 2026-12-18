@@ -49,6 +49,8 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".CallReplyReceiver" android:exported="false" />
+
         <service
             android:name=".CallRingService"
             android:exported="false"

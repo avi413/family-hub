@@ -80,7 +80,7 @@ private fun CallScreen(id: String, from: String, text: String, onPlay: (File) ->
     LaunchedEffect(id) {
         voice = withContext(Dispatchers.IO) { Intercom.voiceFile(ctx, id) }
         loading = false
-        if (id !in Intercom.played) voice?.let { delay(1500); onPlay(it) }
+        // The recording plays only when the person chooses to hear it.
     }
     fun answer(reply: String) {
         bgScope.launch { FamilyChat.send(ctx, reply) }
@@ -97,7 +97,7 @@ private fun CallScreen(id: String, from: String, text: String, onPlay: (File) ->
         Spacer(Modifier.height(16.dp))
         when {
             loading -> Text("טוען הודעה קולית…", color = Palette.SoonFg)
-            voice != null -> OutlinedButton(onClick = { voice?.let(onPlay) }) { Text("▶ להשמיע שוב") }
+            voice != null -> Button(onClick = { voice?.let(onPlay) }, modifier = Modifier.fillMaxWidth().height(64.dp)) { Text("▶ להשמיע את ההקלטה", fontSize = 22.sp) }
         }
         Spacer(Modifier.height(32.dp))
         Button(onClick = { answer("✓ אני בא/ה") }, modifier = Modifier.fillMaxWidth().height(64.dp)) { Text("✓ אני בא/ה", fontSize = 22.sp) }
