@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import androidx.glance.appwidget.updateAll
 import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldPath
@@ -75,7 +76,36 @@ object FamilyChat {
             .addSnapshotListener { snap, err ->
                 if (err != null || snap == null) return@addSnapshotListener
                 messages.value = snap.documents.mapNotNull { d -> d.data?.let { parse(d.id, it) } }.sortedBy { it.at }
+                cacheTasks(app, messages.value)
             }
+    }
+
+    /** Keeps the open tasks on the phone so the home-screen widget can show them without the app running. */
+    fun cacheTasks(ctx: Context, msgs: List<ChatMsg>) {
+        val open = msgs.filter { it.kind == "task" && !it.done }
+            .sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }.take(10)
+        val arr = org.json.JSONArray()
+        open.forEach {
+            arr.put(org.json.JSONObject().put("text", it.text).put("owner", it.owner).put("open", it.open).put("due", it.dueAt).put("from", it.from))
+        }
+        val json = arr.toString()
+        val p = prefs(ctx)
+        if (p.getString("open_tasks", "") != json) {
+            p.edit().putString("open_tasks", json).apply()
+            bgScope.launch { try { FamilyWidget().updateAll(ctx) } catch (_: Exception) { } }
+        }
+    }
+
+    /** Background refresh of the open tasks (from the periodic sync and when a task arrives by push). */
+    suspend fun refreshTasks(ctx: Context) {
+        val fam = Sync.familyRef(ctx) ?: return
+        try {
+            val list = fam.collection("chat").whereEqualTo("kind", "task").limit(100).get().await()
+                .documents.mapNotNull { d -> d.data?.let { parse(d.id, it) } }
+            cacheTasks(ctx, list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { }
     }
 
     fun stop() {

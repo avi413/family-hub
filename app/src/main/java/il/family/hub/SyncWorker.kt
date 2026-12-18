@@ -9,6 +9,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result {
         Sync.pullOnce(applicationContext, notifyNew = true)
         FamilyChat.checkNew(applicationContext)
+        FamilyChat.refreshTasks(applicationContext)
         return Result.success()
     }
 }

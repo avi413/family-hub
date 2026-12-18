@@ -61,6 +61,7 @@ private val White = ColorProvider(Color.White)
 
 private data class WPerson(val name: String, val status: String, val color: Color, val busy: Boolean)
 private data class WRide(val time: String, val text: String, val driver: String, val open: Boolean)
+private data class WTask(val text: String, val who: String, val open: Boolean, val due: String)
 
 /** What the widget shows, prepared once per update. */
 private data class WidgetData(
@@ -72,7 +73,8 @@ private data class WidgetData(
     val extras: List<String>,
     val waiting: Int,
     val coupons: Int,
-    val chores: Int
+    val chores: Int,
+    val tasks: List<WTask> = emptyList()
 )
 
 class FamilyWidget : GlanceAppWidget() {
@@ -108,10 +110,21 @@ class FamilyWidget : GlanceAppWidget() {
             board.clashes.forEach { add("⚠ $it") }
             coupons.filter { it.expiry != null && it.expiry - now < 7 * DAY_MS }.take(2).forEach { c -> add("🎟 ${c.store} פג ב-${fmtDate(c.expiry!!)}") }
         }
+        val tasks = try {
+            val arr = org.json.JSONArray(context.getSharedPreferences("hub", Context.MODE_PRIVATE).getString("open_tasks", "[]"))
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val due = o.optLong("due", 0L)
+                WTask(
+                    o.optString("text"), o.optString("owner"), o.optBoolean("open"),
+                    if (due > 0) "עד " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(due)) else ""
+                )
+            }
+        } catch (_: Exception) { emptyList() }
         val d = LocalDate.now()
         val data = WidgetData(
             "יום ${DAY_NAMES[weekdayOf(today)]} ${d.dayOfMonth}/${d.monthValue}", hm(nowMin), people, rides,
-            upcoming.count { it.open }, extras, deliveries.size, coupons.size, openChores
+            upcoming.count { it.open }, extras, deliveries.size, coupons.size, openChores, tasks
         )
         provideContent { WidgetContent(data) }
     }
@@ -150,7 +163,9 @@ private fun Header(d: WidgetData, ctx: Context) {
             T("היום במשפחה", White, 15, bold = true)
             T(d.date + " · " + d.time, White, 11)
         }
+        val claimable = d.tasks.count { it.open }
         if (d.openRides > 0) PillW("⚠ ${d.openRides} בלי נהג", ColorProvider(Color.White), ColorProvider(Color(0xFFB4361B)))
+        else if (claimable > 0) PillW("📌 $claimable מחכות", ColorProvider(Color.White), ColorProvider(Color(0xFFB4361B)))
         else PillW("✓ הכול מסודר", ColorProvider(Color.White), ColorProvider(Color(0xFF0B7A74)))
         Spacer(GlanceModifier.width(8.dp))
         Box(
@@ -170,6 +185,21 @@ private fun RideRow(r: WRide) {
         T(r.time, Ink, 14, bold = true, modifier = GlanceModifier.width(48.dp))
         T(r.text, Ink, 12, modifier = GlanceModifier.defaultWeight())
         if (r.open) PillW(r.driver, OpenBg, OpenFg) else PillW(r.driver, DrvBg, DrvFg)
+    }
+}
+
+@Composable
+private fun TaskRow(t: WTask) {
+    Row(
+        GlanceModifier.fillMaxWidth().background(CardC).cornerRadius(12.dp).padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        T("📌", Ink, 13, modifier = GlanceModifier.width(24.dp))
+        Column(GlanceModifier.defaultWeight()) {
+            T(t.text, Ink, 12, bold = true)
+            if (t.due.isNotBlank()) T(t.due, Muted, 10)
+        }
+        if (t.open) PillW("מי לוקח?", OpenBg, OpenFg) else PillW(t.who.ifBlank { "פתוח" }, DrvBg, DrvFg)
     }
 }
 
@@ -199,6 +229,11 @@ private fun WidgetContent(d: WidgetData) {
                 T(next.text, Ink, 12, lines = 2)
                 Spacer(GlanceModifier.height(4.dp))
                 if (next.open) PillW(next.driver, OpenBg, OpenFg) else PillW(next.driver, DrvBg, DrvFg)
+            } else if (d.tasks.isNotEmpty()) {
+                val t = d.tasks.first()
+                T(if (t.open) "📌 מי לוקח?" else "📌 משימה", if (t.open) OpenFg else Muted, 11, bold = true)
+                T(t.text, Ink, 16, bold = true, lines = 2)
+                T(listOf(t.who.takeIf { !t.open }, t.due).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "), Muted, 12)
             } else {
                 T(d.date, Muted, 11)
                 T("🎉 אין הסעות", Ink, 16, bold = true)
@@ -239,8 +274,9 @@ private fun WidgetContent(d: WidgetData) {
                 }
             }
             Spacer(GlanceModifier.height(8.dp))
-            if (d.rides.isEmpty()) T("🎉 אין עוד הסעות היום", Muted, 12)
-            d.rides.take(2).forEach { RideRow(it); Spacer(GlanceModifier.height(4.dp)) }
+            if (d.rides.isEmpty() && d.tasks.isEmpty()) T("🎉 אין עוד הסעות היום", Muted, 12)
+            d.rides.take(if (d.tasks.isEmpty()) 2 else 1).forEach { RideRow(it); Spacer(GlanceModifier.height(4.dp)) }
+            d.tasks.take(if (d.rides.isEmpty()) 2 else 1).forEach { TaskRow(it); Spacer(GlanceModifier.height(4.dp)) }
             return@Column
         }
         // Large: people list, rides, and what else is going on
@@ -255,8 +291,9 @@ private fun WidgetContent(d: WidgetData) {
             }
         }
         Spacer(GlanceModifier.height(8.dp))
-        if (d.rides.isEmpty()) T("🎉 אין עוד הסעות היום", Muted, 12)
-        d.rides.take(if (size.height > 400.dp) 4 else 2).forEach { RideRow(it); Spacer(GlanceModifier.height(4.dp)) }
+        if (d.rides.isEmpty() && d.tasks.isEmpty()) T("🎉 אין עוד הסעות היום", Muted, 12)
+        d.rides.take(if (size.height > 400.dp) 3 else 2).forEach { RideRow(it); Spacer(GlanceModifier.height(4.dp)) }
+        d.tasks.take(if (size.height > 400.dp) 3 else 2).forEach { TaskRow(it); Spacer(GlanceModifier.height(4.dp)) }
         d.extras.take(2).forEach { T(it, Muted, 11) }
         Spacer(GlanceModifier.defaultWeight())
         Footer(d)
