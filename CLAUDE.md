@@ -1,0 +1,103 @@
+# Family Hub (משפחה): context for Claude
+
+A family Android app (Kotlin + Jetpack Compose, RTL Hebrew UI) that runs a household: vouchers and deliveries
+read from SMS/shared messages, the family schedule (school, classes, kindergarten, rides, holidays), a family chat
+with tasks, calling a family member, a home-screen widget, a full-screen board and a Google TV screen.
+The owner is the family's admin. He is not a developer: he installs builds on the phones and reports what he sees.
+
+## Working with the owner
+- Reply in **Hebrew, short and plain**. Steps as short numbered lists. No English walls of text.
+- Think like a product designer (UX first) and like production: generic, secure, store-ready.
+- He tests on real devices and sends screenshots/photos. Ask for the exact message on screen when something fails.
+- Never ask for or accept passwords, keys or codes in chat.
+- Never publish Firestore rules or change Firebase/Google Cloud settings yourself; give him the file and the steps.
+- The repo is **public**: never commit family names, the push-script URL, tokens or other personal data.
+
+## Build, release, update
+- Push to `main` → GitHub Actions (`.github/workflows/build.yml`) builds and publishes the release tag `latest`:
+  - `family-hub.apk`: "full" flavor, reads SMS automatically.
+  - `family-hub-lite.apk`: "lite" flavor, no SMS permissions (what the phones use; messages come by sharing/MacroDroid).
+  - `family-hub-tv.apk`: build type `tv` of lite: R8-shrunk, not debuggable (27 MB instead of 50 MB). Needed for
+    weak TV boxes (the family TV is a Xiaomi Mi Box 3, Android 9; the 50 MB debug APK failed to install there).
+  - `version.txt` = GitHub run number = `versionCode`.
+- In-app updater (`Updater.kt`) downloads from `latest`; the TV build downloads `family-hub-tv.apk`.
+  The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
+- Check CI: `curl -s "https://api.github.com/repos/avi413/family-hub/actions/runs?per_page=1"`.
+  Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`.
+- Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`.
+- Signing: fixed `app/debug.keystore` (public; see Security below). `applicationId` is `Il.family.hub` (capital I,
+  must match Firebase). Kotlin package is `il.family.hub`. minSdk 26, target/compile 35.
+
+## Firebase (free Spark plan, no billing)
+- Project `family-hub-9c084`. Firestore, Auth (anonymous + Google via Credential Manager), Firebase AI Logic
+  (Gemini free tier), Messaging (FCM), App Check debug provider.
+- Do **not** move to Blaze: linking billing ends the free Gemini tier. `functions/` (Cloud Function `chatPush`) is
+  an unused Blaze alternative.
+- **Instant push without Blaze**: a Google Apps Script web app (`push-script/Code.gs`, deployed by the owner from
+  his Google account). The app POSTs `{idToken, fam, id}` after writing a chat doc; the script reads
+  `chat/{id}` via the Firestore REST API, delivers only fresh messages (≤10 min) to all tokens in
+  `families/{fam}/devices`, via FCM v1, and answers `devices N, to send N, sent N | first error …`.
+  The script URL is stored in Firestore `families/{code}/config/push {url}` (Settings → push card), not in code.
+  FCM data key `from` is reserved: the sender is sent as `sender`.
+
+## Data model (Firestore `families/{code}/…`, mirrored to Room v7)
+- `access/{uid}` {role, name, joinedAt, device?}: roles `admin | parent | child | viewer` (`Role` in `Access.kt`).
+  canEdit = admin|parent; canSeeMoney = admin|parent|child. `invites/{code}`: one-time, 7 days.
+- `coupons`, `deliveries`: from `SmsParser`/AI; coupon `log` = tab-separated `time\twho\twhat` lines (history).
+  Children can see vouchers/deliveries and mark use/pickup only.
+- `activities` (kinds FIXED=0, FLEX=1, SCHOOL=2, VACATION=3), `sessions` (one-day overrides: driver, no rides),
+  `members`, `chores`, `choreItems`, `birthdays`.
+  - VACATION: `startMin/endMin` hold epoch days; `who` "" = everyone or comma-separated names; `note` flags
+    "frames" (kindergarten closed too) / "activities" (classes off too).
+  - Kindergarten/after-school "frames" are FIXED activities with key `frame-<group>-<weekday>`.
+  - `Activity.remote()` (zoom/online/מהבית/place "בבית") → no rides. Ride constants: ALONE, NONE, EVERYONE.
+- `chat` docs: kinds `msg`, `task` (to, claimedBy, doneBy, dueAt), `call` (to, voiceId), `remind` (legacy), `system`.
+- `voice/{id}`: base64 AAC clip (≤15 s) of a call. `devices/{uid}`: FCM token. `config/push`: script URL.
+- `families/_pairing/codes/{6 digits}`: TV pairing (TV writes {uid, createdAt}; an admin's phone adds
+  {family, secure, by} and creates `access/{tvUid}` as a viewer named "📺 מסך משפחתי").
+
+## Security state (important)
+- `firestore.rules` in the repo is the intended secure version (members only, by role). The owner publishes it
+  manually in the Firebase console, and only after every family member joined the "secure family" (Settings →
+  people). Publishing earlier locks out phones still on the legacy family code.
+- Whenever the rules change, remind him to publish the new file again.
+- Open: the repo is public with `app/google-services.json` and `app/debug.keystore`. Proposed (not done): move to a
+  private repo + new signing key. Per-item "private" vouchers: not built.
+
+## Code map (`app/src/main/java/il/family/hub/`)
+- Entry: `MainActivity` (phone UI; on a TV it redirects to `TvActivity`), `App.kt`, `Ui.kt` (tabs: 0 היום,
+  1 לוז, 2 צ'אט, 3 שוברים, 4 משלוחים, 5 הגדרות via ⚙️; FAB modes; `Nav.tab` from notifications).
+- Messages in: `SmsReceiver`, `IngestReceiver` (MacroDroid), `NotifyListener`, share intents → `Ingest.kt`
+  (dedupe by hash/code, re-paste updates details, `Notifier`). Parsing: `parse/SmsParser.kt` (Hebrew/WhatsApp
+  formats, bidi cleanup), `parse/AiParse.kt` + `MessageAi.kt` (Gemini backup; codes/amounts must appear in the
+  source), `parse/ChatImport.kt`.
+- Vouchers/deliveries UI: `CouponsScreen.kt` (search, group by store, history, edit + "fill from message"),
+  `DeliveriesScreen.kt`, `Actions.kt`, `ScanDialog.kt`/`Barcodes.kt`/`Vision.kt`.
+- Schedule: `sched/Schedule.kt` (occurrences, holidays), `sched/Board.kt` (`buildDay`: who is where, rides,
+  clashes, status), `sched/Chores.kt`, `sched/ScanParse.kt` (timetable from photo); screens `HomeScreen.kt`
+  ("היום": who-where, rides with "אני לוקח", tasks, 📣), `WeekScreen.kt`, `FramesScreen.kt`, `VacationsScreen.kt`,
+  `ChoresScreen.kt`, `WakeAlarms.kt` (phone alarms from first school start per weekday).
+- Chat/tasks/calls: `FamilyChat.kt` (send/listen/notify/dedupe via `notified_ids`, task cache for the widget),
+  `ChatScreen.kt`, `Push.kt` (token registration, delivery to the script, `PushService`), `Intercom.kt`
+  (alarm-like full-screen ring, voice upload/playback, `VoiceRecorder`), `IntercomDialog.kt` (hold to talk),
+  `CallActivity.kt` (over lock screen: play, "אני בא", "עוד 5 דקות").
+- Board/TV: `BoardActivity.kt` (`Live` ref-counted listeners; `Board(tv)` timeline + side panel; narrow layout
+  per person), `TvActivity.kt` (pairing screen, chat pop-ups, screensaver `Ambient` after 4 min or ▼: rotating
+  cards, moving position against burn-in, darker at night; ▲/Menu opens music; ⏯ toggles), `TvMusic.kt`
+  (Media3 ExoPlayer internet radio from the Radio Browser directory, https streams only, favorites, shortcuts to
+  installed Spotify/YouTube Music apps).
+- Accounts: `Access.kt`, `AccessUi.kt` (sign-in, secure family, invites, roles, TV pairing card in Settings),
+  `MembersSettings.kt`, `SettingsScreen.kt`.
+- Background: `SyncWorker`, `ReminderWorker` (also update notice), `ActivityReminderWorker` (school alerts, widget
+  refresh every 15 min), `FamilyWidget.kt` (Glance, responsive sizes, tasks and rides).
+- `data/Db.kt`: Room entities/DAOs (version 7, destructive migration: Firestore is the source of truth).
+
+## Known issues / next steps
+- TV pairing showed `PERMISSION_DENIED` on `families/_pairing/codes/…`: the published rules are older than the
+  pairing rules. Fix = publish the current `firestore.rules` (only once everyone is in the secure family).
+- Not yet verified on real devices: calls (intercom), TV screensaver/music, wake alarms, holidays, widget tasks,
+  the shrunk TV build (R8). Push notifications are verified working.
+- Music: Spotify's developer mode now needs Premium and allows 5 users, so the TV uses internet radio; a direct
+  Spotify integration would need the owner to register an app.
+- Ideas raised but not built: private vouchers, special school days, private repo split.
