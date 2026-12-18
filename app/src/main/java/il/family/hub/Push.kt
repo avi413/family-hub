@@ -163,5 +163,6 @@ class PushService : FirebaseMessagingService() {
             )
         ) ?: return
         FamilyChat.notify(applicationContext, m)
+        if (m.kind == "task") bgScope.launch { FamilyChat.refreshTasks(applicationContext) }
     }
 }
