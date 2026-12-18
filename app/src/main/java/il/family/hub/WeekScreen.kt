@@ -131,7 +131,14 @@ private fun OccDialog(
         title = { Text("${o.activity.name} · ${o.activity.who}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(dayLabel(o.date), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Changing the name, the day or the usual hours is for the activity itself; the rest is this day only.
+                OutlinedButton(onClick = onEditActivity, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (o.activity.kind == FIXED) "✏️ שם, יום קבוע, שעות ומקום (לכל השבועות)" else "✏️ שם, שעות ומקום")
+                }
+                Text(
+                    "שינוי ל${dayLabel(o.date)} בלבד:", fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
                 TimeRow(start, end, { start = it }, { end = it })
                 PersonPicker("מי מביא", drop, known, parents) { drop = it }
                 PersonPicker("מי אוסף", pickup, known, parents) { pickup = it }
@@ -144,7 +151,6 @@ private fun OccDialog(
                     Text("המופע בוטל")
                 }
                 Row {
-                    TextButton(onClick = onEditActivity) { Text("עריכת החוג") }
                     if (o.activity.kind == FLEX || o.session != null) {
                         TextButton(onClick = { onRemove(o.session) }) {
                             Text(if (o.activity.kind == FLEX) "מחק מופע" else "החזר לברירת מחדל")
@@ -191,11 +197,11 @@ private fun ActivityDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
-        title = { Text(if (editing) "עריכת חוג" else "חוג חדש") },
+        title = { Text(if (editing) "עריכת פעילות" else "פעילות או אירוע חדש") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    value = name, onValueChange = { name = it }, label = { Text("שם החוג / הפעילות") },
+                    value = name, onValueChange = { name = it }, label = { Text("שם (חוג, אירוע, יום הולדת…)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
                 )
                 if (!editing && names.isNotEmpty()) Chips(names.map { it to it }, name) { name = it }
@@ -222,7 +228,7 @@ private fun ActivityDialog(
                 PersonPicker(if (kind == FIXED) "מי אוסף (ברירת מחדל)" else "מי אוסף", pickup, known, parents) { pickup = it }
                 if (editing) {
                     TextButton(onClick = { onDelete(initial!!) }) {
-                        Text("מחיקת החוג וכל המופעים", color = MaterialTheme.colorScheme.error)
+                        Text("מחיקת הפעילות וכל המופעים שלה", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -250,7 +256,7 @@ private fun ActivityDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OccCard(o: Occ, today: Long, onClick: () -> Unit) {
+private fun OccCard(o: Occ, today: Long, editable: Boolean = true, onClick: () -> Unit) {
     val a = o.activity
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
@@ -290,7 +296,10 @@ private fun OccCard(o: Occ, today: Long, onClick: () -> Unit) {
                     if (o.note.isNotBlank()) Pill(o.note, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(hm(o.startMin), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(hm(o.startMin), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
+                if (editable) Text("✏️ עריכה", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -439,7 +448,7 @@ fun WeekScreen(
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        FilterChip(selected = mode == 0, onClick = { onMode(0) }, label = { Text("חוגים ופעילויות") })
+        FilterChip(selected = mode == 0, onClick = { onMode(0) }, label = { Text("פעילויות ואירועים") })
         FilterChip(selected = mode == 1, onClick = { onMode(1) }, label = { Text("מערכת שעות") })
         FilterChip(selected = mode == 4, onClick = { onMode(4) }, label = { Text("גן וצהרון") })
         FilterChip(selected = mode == 5, onClick = { onMode(5) }, label = { Text("חופשות") })
@@ -472,7 +481,7 @@ fun WeekScreen(
                 }
             }
             if (activities.none { it.kind != SCHOOL && it.kind != VACATION && !it.key.startsWith("frame-") }) {
-                item { EmptyState("📅", "עוד אין חוגים", "לחצו על \"חוג חדש\" כדי להוסיף חוג קבוע או מופע משתנה") }
+                item { EmptyState("📅", "עוד אין פעילויות", "לחצו על \"פעילות חדשה\" כדי להוסיף חוג קבוע, אירוע או פעילות חד-פעמית") }
             }
             for (i in 0..6) {
                 val day = weekStart + i
@@ -486,7 +495,7 @@ fun WeekScreen(
                     )
                     if (list.isEmpty()) Text("—", color = MaterialTheme.colorScheme.outline)
                 }
-                items(list, key = { "o${it.key}" }) { o -> OccCard(o, today) { editing = o } }
+                items(list, key = { "o${it.key}" }) { o -> OccCard(o, today, canEdit) { editing = o } }
             }
         } else {
             item { ScreenTitle("מערכת שעות", "בית ספר, לפי ילד") }
