@@ -82,9 +82,11 @@ class TvActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (paired()) startLive()
+        TvMusic.onStart()
     }
 
     override fun onStop() {
+        TvMusic.onStop()
         if (live) {
             live = false
             Live.release()
@@ -104,6 +106,8 @@ private fun TvRoot(onPaired: () -> Unit) {
     // Screensaver: after a few minutes without the remote (or the Down key), a calm rotating display that keeps moving.
     var lastInput by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var ambient by remember { mutableStateOf(false) }
+    var music by remember { mutableStateOf(false) }
+    val playing by TvMusic.now.collectAsState()
     LaunchedEffect(Unit) {
         while (true) {
             delay(10_000)
@@ -115,16 +119,27 @@ private fun TvRoot(onPaired: () -> Unit) {
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             lastInput = System.currentTimeMillis()
             when {
+                e.key == Key.MediaPlayPause || e.key == Key.MediaPlay || e.key == Key.MediaPause || e.key == Key.MediaStop -> {
+                    if (e.key == Key.MediaPlay && TvMusic.isPlaying()) Unit
+                    else if (e.key == Key.MediaStop) TvMusic.stop() else TvMusic.toggle(ctx)
+                    true
+                }
                 ambient -> { ambient = false; true }
                 e.key == Key.DirectionDown -> { ambient = true; true }
+                e.key == Key.DirectionUp || e.key == Key.Menu -> { music = true; true }
                 else -> false
             }
         }
     ) {
         Board(onClose = null, tv = true)
         if (ambient) Ambient()
+        else if (playing != null) Text(
+            "🎵 ${playing!!.name} · ▲ לשינוי", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.BottomStart).padding(20.dp)
+        )
         ChatPopup(Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
     }
+    if (music) MusicPanel { music = false; lastInput = System.currentTimeMillis() }
 }
 
 private const val AMBIENT_AFTER_MS = 4 * 60_000L
@@ -153,6 +168,7 @@ private fun Ambient() {
     val today = remember(nowMin) { LocalDate.now().toEpochDay() }
     val board = remember(today, activities, sessions, members) { buildDay(today, activities, sessions, peopleOf(members)) }
     val night = nowMin < 6 * 60 || nowMin >= 22 * 60
+    val playingNow by TvMusic.now.collectAsState()
 
     val cards = remember(board, chat, nowMin, birthdays) {
         buildList {
@@ -209,6 +225,7 @@ private fun Ambient() {
         ) {
             Text(hm(nowMin), fontSize = 120.sp, fontWeight = FontWeight.Light, color = ink)
             Text(dayLabel(today), fontSize = 28.sp, color = ink.copy(alpha = 0.8f))
+            playingNow?.let { Text("🎵 ${it.name}", fontSize = 20.sp, color = ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = 6.dp)) }
         }
         Crossfade(
             targetState = card, animationSpec = tween(1200), label = "card",
