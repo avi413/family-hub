@@ -84,6 +84,7 @@ fun HubApp() {
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { }
+    LaunchedEffect(Unit) { UpdateState.refresh() }
     LaunchedEffect(Unit) {
         val wanted = buildList {
             if (BuildConfig.HAS_SMS) {

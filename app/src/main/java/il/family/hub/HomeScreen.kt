@@ -64,6 +64,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { UpdateCard(full = false) }
         item {
             Column(Modifier.padding(top = 12.dp)) {
                 Text("${greeting()}, ${Sync.deviceName(ctx)} 👋", style = MaterialTheme.typography.headlineSmall)

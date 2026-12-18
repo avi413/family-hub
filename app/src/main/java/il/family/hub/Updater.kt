@@ -1,0 +1,208 @@
+package il.family.hub
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Self-update from the "latest" GitHub release: the build number is the GitHub run number (= versionCode). */
+object Updater {
+    private const val BASE = "https://github.com/avi413/family-hub/releases/download/latest/"
+    val current: Int get() = BuildConfig.VERSION_CODE
+
+    private fun open(url: String): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+        }
+
+    /** The newest published build number, or null when it can't be reached. */
+    suspend fun latestBuild(): Int? = withContext(Dispatchers.IO) {
+        try {
+            val c = open(BASE + "version.txt")
+            try { c.inputStream.bufferedReader().use { it.readText().trim().toIntOrNull() } } finally { c.disconnect() }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private suspend fun download(ctx: Context, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
+        val dir = File(ctx.cacheDir, "updates").also { it.mkdirs() }
+        val f = File(dir, "update.apk")
+        val c = open(BASE + "family-hub-lite.apk")
+        try {
+            val total = c.contentLengthLong
+            var done = 0L
+            var last = -1
+            c.inputStream.use { inp ->
+                f.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        if (total > 0) {
+                            val p = (done * 100 / total).toInt()
+                            if (p != last) { last = p; onProgress(p) }
+                        }
+                    }
+                }
+            }
+        } finally {
+            c.disconnect()
+        }
+        f
+    }
+
+    private fun install(ctx: Context, apk: File) {
+        val pi = ctx.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        // From the second self-update on, Android 12+ can install without asking again.
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        val id = pi.createSession(params)
+        pi.openSession(id).use { s ->
+            apk.inputStream().use { inp ->
+                s.openWrite("update", 0, apk.length()).use { out ->
+                    inp.copyTo(out)
+                    s.fsync(out)
+                }
+            }
+            val intent = Intent(ctx, UpdateReceiver::class.java).setAction("il.family.hub.UPDATE_STATUS")
+            val pending = PendingIntent.getBroadcast(ctx, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            s.commit(pending.intentSender)
+        }
+    }
+
+    /** Downloads and installs the newest build. Returns a message to show when something needs the person's attention. */
+    suspend fun updateNow(ctx: Context, onProgress: (Int) -> Unit): String? {
+        if (!ctx.packageManager.canRequestPackageInstalls()) {
+            ctx.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return "אשרו לאפליקציה \"התקנת אפליקציות\" במסך שנפתח, חזרו לכאן ולחצו עדכון שוב."
+        }
+        return try {
+            val apk = download(ctx, onProgress)
+            withContext(Dispatchers.IO) { install(ctx, apk) }
+            null
+        } catch (e: Exception) {
+            "העדכון נכשל (${e.javaClass.simpleName}). בדקו חיבור ונסו שוב."
+        }
+    }
+}
+
+/** Receives the installer's progress; asks the person to confirm when Android needs that. */
+class UpdateReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        when (i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                if (confirm != null) c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            PackageInstaller.STATUS_SUCCESS -> {}
+            else -> Notifier.show(c, 99_001, "העדכון לא הושלם", i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "אפשר להוריד ידנית מהקישור שנשלח")
+        }
+    }
+}
+
+/** Newest build seen on GitHub when it is newer than this install (Compose state, so the cards update by themselves). */
+object UpdateState {
+    var available by mutableStateOf<Int?>(null)
+
+    suspend fun refresh() {
+        val l = Updater.latestBuild() ?: return
+        available = if (l > Updater.current) l else null
+    }
+}
+
+/** [full] = the settings version (always visible, with a check button); otherwise a banner shown only when an update exists. */
+@Composable
+fun UpdateCard(full: Boolean) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val avail = UpdateState.available
+    var progress by remember { mutableIntStateOf(-1) }
+    var msg by remember { mutableStateOf("") }
+    if (!full && avail == null) return
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = if (avail != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (avail != null) "🎁 יש גרסה חדשה" else "📲 עדכון האפליקציה",
+                fontSize = 17.sp, fontWeight = FontWeight.Bold
+            )
+            Text(
+                if (avail != null) "הגרסה שלכם ${Updater.current}, החדשה ${avail}. העדכון לוקח כמה שניות ושומר את כל המידע."
+                else "הגרסה שלכם ${Updater.current}." + if (msg.isNotBlank()) " $msg" else "",
+                fontSize = 14.sp
+            )
+            if (progress >= 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.padding(2.dp))
+                    Text(if (progress >= 100) "מתקין..." else "מוריד... $progress%", fontSize = 14.sp)
+                }
+            } else if (avail != null) {
+                Button(onClick = {
+                    msg = ""
+                    scope.launch {
+                        progress = 0
+                        val problem = Updater.updateNow(ctx) { progress = it }
+                        progress = -1
+                        if (problem != null) toast(ctx, problem)
+                    }
+                }) { Text("עדכון עכשיו") }
+            }
+            if (full && progress < 0) {
+                OutlinedButton(onClick = {
+                    msg = "בודק..."
+                    scope.launch {
+                        val l = Updater.latestBuild()
+                        if (l == null) msg = "אין חיבור כרגע."
+                        else { UpdateState.available = if (l > Updater.current) l else null; msg = if (l > Updater.current) "" else "זו הגרסה האחרונה." }
+                    }
+                }) { Text("בדיקת עדכון") }
+            }
+        }
+    }
+}

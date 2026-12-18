@@ -15,6 +15,13 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         val db = AppDb.get(applicationContext)
         val now = System.currentTimeMillis()
 
+        val latest = Updater.latestBuild()
+        val up = applicationContext.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE)
+        if (latest != null && latest > Updater.current && up.getInt("upd_notified", 0) < latest) {
+            up.edit().putInt("upd_notified", latest).apply()
+            Notifier.show(applicationContext, 99_000, "🎁 יש גרסה חדשה של אפליקציית המשפחה", "פתחו את האפליקציה ולחצו עדכון עכשיו.")
+        }
+
         for (c in db.coupons().active()) {
             val exp = c.expiry ?: continue
             if (exp < now) continue
