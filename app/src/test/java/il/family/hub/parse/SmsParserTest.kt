@@ -181,4 +181,13 @@ class SmsParserTest {
         assertNotNull(p.expiry)
         assert(p.expiry!! > now + 4 * 365 * 86_400_000L)
     }
+
+    @Test
+    fun repeated_sentence_two_vouchers() {
+        val text = "איזה כיף שרכשת הטבה בלאומי בונוס.\nהקוד למימוש ההטבה\nמשקה ברשת LARGE - REBAR\nהינו 160572390-7213\nהקוד למימוש ההטבה\nמשקה ברשת LARGE - REBAR\nהינו 160572391-6271\nעל מנת לממש את ההטבה יש להציג את הקוד בבית העסק.\nתוקף למימוש: 31-12-2027.\nבכפוף לתקנון התוכנית ופרטי ההטבה"
+        val p = SmsParser.parseCoupon("", text, now)
+        assertEquals(listOf("160572390-7213", "160572391-6271"), p.codes)
+        assertEquals("LARGE - REBAR", p.store)
+        assertNotNull(p.expiry)
+    }
 }

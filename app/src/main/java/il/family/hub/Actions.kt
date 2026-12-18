@@ -98,4 +98,41 @@ object Actions {
         db.coupons().delete(c)
         FamilyWidget().updateAll(ctx)
     }
+
+    /**
+     * The same voucher number saved twice (for example pasted from a longer and a shorter message) becomes one voucher
+     * that keeps the most complete details. Vouchers that were already used are left alone.
+     */
+    suspend fun mergeDuplicates(ctx: Context): Int {
+        val db = AppDb.get(ctx)
+        var removed = 0
+        val groups = db.coupons().everything().filter { !it.code.isNullOrBlank() }.groupBy { it.code }.filter { it.value.size > 1 }
+        for ((_, list) in groups) {
+            if (list.any { it.used || it.remaining != it.initialAmount || db.coupons().usesFor(it.id).isNotEmpty() }) continue
+            fun score(c: Coupon) = (if (c.expiry != null) 4 else 0) + (if (c.initialAmount != null) 2 else 0) +
+                (if (c.store != "לא זוהה" && c.store != "ידני") 2 else 0) + (if (c.barcode != null) 1 else 0)
+            val keep = list.sortedWith(compareByDescending<Coupon> { score(it) }.thenBy { it.createdAt }).first()
+            val merged = keep.copy(
+                expiry = keep.expiry ?: list.firstNotNullOfOrNull { it.expiry },
+                initialAmount = keep.initialAmount ?: list.firstNotNullOfOrNull { it.initialAmount },
+                remaining = keep.remaining ?: list.firstNotNullOfOrNull { it.initialAmount },
+                barcode = keep.barcode ?: list.firstNotNullOfOrNull { it.barcode },
+                barcodeFormat = keep.barcodeFormat ?: list.firstNotNullOfOrNull { it.barcodeFormat },
+                note = keep.note.ifBlank { list.firstOrNull { it.note.isNotBlank() }?.note.orEmpty() },
+                updatedAt = System.currentTimeMillis()
+            )
+            if (merged != keep) {
+                db.coupons().update(merged)
+                Sync.pushCoupon(ctx, merged)
+            }
+            for (c in list) if (c.id != keep.id) {
+                Sync.pushCoupon(ctx, c.copy(updatedAt = System.currentTimeMillis()), deleted = true)
+                db.coupons().deleteUses(c.id)
+                db.coupons().delete(c)
+                removed++
+            }
+        }
+        if (removed > 0) FamilyWidget().updateAll(ctx)
+        return removed
+    }
 }

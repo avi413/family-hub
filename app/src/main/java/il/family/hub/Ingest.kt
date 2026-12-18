@@ -95,11 +95,12 @@ object Ingest {
                     hash = if (codes.size > 1) SmsParser.hash(body + "#" + code) else hash,
                     createdAt = at, updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx), note = p.note
                 ).logged(Sync.deviceName(ctx), "נקלט מהודעה" + (p.amount?.let { " (${fmtMoney(it)})" } ?: ""))
-                val id = db.coupons().insert(coupon)
+                // The same voucher number is the same voucher, however the message around it was worded.
+                val existing = code?.takeIf { it.isNotBlank() }?.let { c -> db.coupons().everything().firstOrNull { it.code == c } }
+                val id = if (existing != null) -1L else db.coupons().insert(coupon)
                 if (id == -1L) {
                     // Already stored (for example added by hand with poor details): fill in what the full message knows.
-                    val old = db.coupons().byHash(coupon.hash)
-                        ?: code?.let { c -> db.coupons().everything().firstOrNull { it.code == c } }
+                    val old = existing ?: db.coupons().byHash(coupon.hash)
                     if (old != null) {
                         val unused = old.remaining == old.initialAmount
                         val fixed = old.copy(
