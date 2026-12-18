@@ -323,6 +323,7 @@ private fun TvCard() {
     val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf("") }
     SectionCard("מסך משפחתי (טלוויזיה)", "📺") {
         Text(
             "מתקינים את האפליקציה בגוגל TV, פותחים אותה, ומופיע קוד בן 6 ספרות. מקלידים אותו כאן, " +
@@ -337,11 +338,17 @@ private fun TvCard() {
         Button(enabled = !busy && code.length == 6, onClick = {
             busy = true
             scope.launch {
+                result = ""
                 val err = withContext(Dispatchers.IO) { Access.pairDisplay(ctx, code) }
                 busy = false
-                toast(ctx, err ?: "המסך חובר")
+                result = err ?: "✓ המסך חובר"
                 if (err == null) code = ""
             }
         }) { Text(if (busy) "מחבר…" else "חיבור המסך") }
+        // The full answer stays on screen (a toast cuts long messages).
+        if (result.isNotBlank()) Text(
+            result, fontSize = 13.sp,
+            color = if (result.startsWith("✓")) Palette.OkFg else MaterialTheme.colorScheme.error
+        )
     }
 }
