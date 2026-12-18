@@ -10,6 +10,16 @@ android {
     namespace = "il.family.hub"
     compileSdk = 35
 
+    // A fixed debug key (not a secret) so every build is signed the same and can update the previous install.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     defaultConfig {
         // Must match the package name registered in Firebase (typed with a capital I on the phone).
         applicationId = "Il.family.hub"
