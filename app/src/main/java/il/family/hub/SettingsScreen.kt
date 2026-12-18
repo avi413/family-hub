@@ -84,6 +84,7 @@ fun SettingsScreen() {
         MembersCard()
         AlertsCard()
         PushCard()
+        if (Access.role.collectAsState().value.canEdit()) TvCard()
         AppCheckCard()
         MessagesCard()
         if (BuildConfig.HAS_SMS) SourcesCard()
@@ -313,5 +314,34 @@ private fun PushCard() {
         Text("התראה אחרונה שהגיעה לטלפון הזה: " + (got ?: "עוד לא הגיעה"), fontSize = 13.sp, color = if (got != null) Palette.Teal else MaterialTheme.colorScheme.error)
         val last = ctx.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).getString("push_last", null)
         if (last != null && report.isBlank()) Text("שליחה אחרונה: $last", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun TvCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    SectionCard("מסך משפחתי (טלוויזיה)", "📺") {
+        Text(
+            "מתקינים את האפליקציה בגוגל TV, פותחים אותה, ומופיע קוד בן 6 ספרות. מקלידים אותו כאן, " +
+                "והטלוויזיה תציג את הלוז, ההסעות, המשימות והודעות הצ'אט של כל המשפחה (בלי שוברים).",
+            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = code, onValueChange = { code = it.filter { c -> c.isDigit() }.take(6) }, singleLine = true,
+            label = { Text("הקוד שעל המסך") }, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+        )
+        Button(enabled = !busy && code.length == 6, onClick = {
+            busy = true
+            scope.launch {
+                val err = withContext(Dispatchers.IO) { Access.pairDisplay(ctx, code) }
+                busy = false
+                toast(ctx, err ?: "המסך חובר")
+                if (err == null) code = ""
+            }
+        }) { Text(if (busy) "מחבר…" else "חיבור המסך") }
     }
 }

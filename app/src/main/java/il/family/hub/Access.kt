@@ -105,6 +105,37 @@ object Access {
     /** True once this phone works with a signed-in account and roles. */
     fun secure(ctx: Context) = prefs(ctx).getBoolean("secure", false)
 
+    /** A shared screen (TV) paired by a parent: reads the family's schedule without a personal account. */
+    fun display(ctx: Context) = prefs(ctx).getBoolean("display", false)
+
+    /** The pairing codes a TV shows live under families/_pairing/codes/{code}. */
+    fun pairingRef(code: String) = fs.collection("families").document("_pairing").collection("codes").document(code)
+
+    /** A parent enters the code shown on the TV: the TV becomes a read-only screen of this family. Null = ok. */
+    suspend fun pairDisplay(ctx: Context, code: String): String? {
+        val clean = code.filter { it.isDigit() }
+        if (clean.length != 6) return "הקוד צריך להיות 6 ספרות"
+        val family = Sync.familyCode(ctx) ?: return "קודם מחברים את המשפחה"
+        Sync.familyRef(ctx) ?: return "אין חיבור"
+        return try {
+            val ref = pairingRef(clean)
+            val snap = ref.get().await()
+            if (!snap.exists()) return "הקוד לא נמצא. בדקו את הקוד שעל המסך"
+            val uid = snap.getString("uid") ?: return "הקוד לא תקין"
+            if (secure(ctx)) {
+                fam(family).collection("access").document(uid).set(
+                    mapOf("role" to Role.VIEWER.key, "name" to "📺 מסך משפחתי", "joinedAt" to Timestamp.now(), "device" to true)
+                ).await()
+            }
+            ref.update(mapOf("family" to family, "secure" to secure(ctx), "by" to (FirebaseAuth.getInstance().currentUser?.uid ?: ""))).await()
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "החיבור נכשל: ${e.message}"
+        }
+    }
+
     /** Call at startup: in the old mode everybody is treated as an admin. */
     fun load(ctx: Context) {
         role.value = if (!secure(ctx)) Role.ADMIN else Role.of(prefs(ctx).getString("role", null))
