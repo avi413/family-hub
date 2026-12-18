@@ -34,7 +34,7 @@ exports.chatPush = onDocumentCreated("families/{fam}/chat/{id}", async (event) =
     tokens,
     android: { priority: "high" },
     data: {
-      type: "chat", id: event.params.id, kind: String(m.kind || "msg"), from: String(m.from || ""),
+      type: "chat", id: event.params.id, kind: String(m.kind || "msg"), sender: String(m.from || ""),
       text: String(m.text || "").slice(0, 900), at: String(m.at || 0), dueAt: String(m.dueAt || 0), to: to.join("\n"),
     },
   });
