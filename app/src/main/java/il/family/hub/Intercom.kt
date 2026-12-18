@@ -24,33 +24,37 @@ import java.io.File
  * call, optionally with a short voice message (push-to-talk). Delivered through the chat (kind "call").
  */
 object Intercom {
-    const val CHANNEL = "calls_v1"
+    const val CHANNEL = "calls_v2"
 
     const val LIVE_CHANNEL = "calls_live_v1"
 
     private fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel("calls_v1") // the old one rang even on silent
         if (nm.getNotificationChannel(LIVE_CHANNEL) == null) nm.createNotificationChannel(
-            NotificationChannel(LIVE_CHANNEL, "קריאות עם הודעה קולית", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "קריאה מבן משפחה. האפליקציה משמיעה צליל והקלטה בעוצמת השעון המעורר."
+            NotificationChannel(LIVE_CHANNEL, "קריאות מבני משפחה", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "קריאה מבן משפחה: צליל קצר (לא במצב שקט או רטט), וההקלטה מושמעת רק אחרי לחיצה."
                 setSound(null, null)
                 enableVibration(true)
-                vibrationPattern = longArrayOf(0, 700, 300, 700, 300, 700)
+                vibrationPattern = longArrayOf(0, 600, 250, 600)
             }
         )
-        if (nm.getNotificationChannel(CHANNEL) != null) return
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "קריאות מבני משפחה", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "כשמישהו במשפחה קורא לך. מצלצל גם במצב שקט, כמו שעון מעורר."
-                setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-                )
+        if (nm.getNotificationChannel(CHANNEL) == null) nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "קריאות (גיבוי)", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "כשאי אפשר להשמיע צליל מיוחד: התראה רגילה שמכבדת מצב שקט ורטט."
                 enableVibration(true)
-                vibrationPattern = longArrayOf(0, 700, 300, 700, 300, 700)
+                vibrationPattern = longArrayOf(0, 600, 250, 600)
             }
         )
+    }
+
+    /** True when the phone may make sound now: not on silent or vibrate, and not in Do Not Disturb. */
+    fun maySound(ctx: Context): Boolean {
+        val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val dnd = Build.VERSION.SDK_INT >= 23 && nm.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL
+        return am?.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL && !dnd
     }
 
     fun notifId(id: String) = 63_000 + (id.hashCode() and 0xFFF)
@@ -72,25 +76,42 @@ object Intercom {
         return to.map(::norm).any { t -> t in mine || t.substringBefore(' ') in firsts }
     }
 
-    internal fun notification(ctx: Context, m: ChatMsg, channel: String): android.app.Notification {
+    internal fun notification(ctx: Context, m: ChatMsg, channel: String, hasVoice: Boolean = false, playing: Boolean = false): android.app.Notification {
         val nid = notifId(m.id)
         val open = Intent(ctx, CallActivity::class.java)
             .putExtra("id", m.id).putExtra("from", m.from).putExtra("text", m.text).putExtra("nid", nid)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val pi = PendingIntent.getActivity(ctx, nid, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return NotificationCompat.Builder(ctx, channel)
+        fun reply(code: Int, text: String) = PendingIntent.getBroadcast(
+            ctx, nid * 10 + code,
+            Intent(ctx, CallReplyReceiver::class.java).putExtra("nid", nid).putExtra("text", text).putExtra("from", m.from),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val b = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("📣 ${m.from} קורא/ת לך")
-            .setContentText(m.text)
+            .setContentText(if (hasVoice) m.text + " · 🎙 יש הקלטה" else m.text)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
             .setContentIntent(pi)
             .setFullScreenIntent(pi, true)
             .setAutoCancel(true)
-            .build()
+            .setOnlyAlertOnce(true)
+        if (hasVoice) {
+            val play = PendingIntent.getForegroundService(
+                ctx, nid * 10 + 3,
+                Intent(ctx, CallRingService::class.java).setAction(CallRingService.PLAY)
+                    .putExtra("id", m.id).putExtra("from", m.from).putExtra("text", m.text),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            b.addAction(0, if (playing) "🔊 משמיע…" else "▶ להשמיע", play)
+        }
+        b.addAction(0, "✓ אני בא/ה", reply(1, "✓ אני בא/ה"))
+        b.addAction(0, "⏱ עוד 5 דקות", reply(2, "⏱ עוד 5 דקות"))
+        return b.build()
     }
 
-    /** A call for this phone: rings and plays the voice message right away (no tap needed). */
+    /** A call for this phone: a short sound (not on silent/vibrate), and the recording plays only after a tap. */
     fun ring(ctx: Context, m: ChatMsg) {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         ensureChannel(ctx)
@@ -153,7 +174,7 @@ object Intercom {
         }
     }
 
-    /** Plays a clip at alarm volume and returns when it ends (or after 20 seconds). */
+    /** Plays a clip (media volume) and returns when it ends (or after 20 seconds). */
     suspend fun playAndWait(file: File) {
         val mp = play(file) ?: return
         try {
@@ -170,7 +191,7 @@ object Intercom {
 
     fun play(file: File): MediaPlayer? = try {
         MediaPlayer().apply {
-            setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             setDataSource(file.absolutePath)
             prepare()
             start()
