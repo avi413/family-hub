@@ -1,0 +1,161 @@
+package il.family.hub
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.media.RingtoneManager
+import android.os.Build
+import android.util.Base64
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
+import java.io.File
+
+/**
+ * Calling a family member who doesn't hear you at home: their phone rings like an alarm and shows a full-screen
+ * call, optionally with a short voice message (push-to-talk). Delivered through the chat (kind "call").
+ */
+object Intercom {
+    private const val CHANNEL = "calls_v1"
+
+    private fun ensureChannel(ctx: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL) != null) return
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "קריאות מבני משפחה", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "כשמישהו במשפחה קורא לך. מצלצל גם במצב שקט, כמו שעון מעורר."
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                )
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 700, 300, 700, 300, 700)
+            }
+        )
+    }
+
+    fun notifId(id: String) = 63_000 + (id.hashCode() and 0xFFF)
+
+    /** Rings on this phone: a full-screen call when allowed, otherwise a loud notification. */
+    fun ring(ctx: Context, m: ChatMsg) {
+        if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        ensureChannel(ctx)
+        val nid = notifId(m.id)
+        val open = Intent(ctx, CallActivity::class.java)
+            .putExtra("id", m.id).putExtra("from", m.from).putExtra("text", m.text).putExtra("nid", nid)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pi = PendingIntent.getActivity(ctx, nid, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("📣 ${m.from} קורא/ת לך")
+            .setContentText(m.text)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(60_000)
+            .build()
+        NotificationManagerCompat.from(ctx).notify(nid, n)
+    }
+
+    /** Sends a call to [to], with an optional recorded voice clip. */
+    suspend fun call(ctx: Context, to: List<String>, text: String, audio: File?): Boolean {
+        val fam = Sync.familyRef(ctx) ?: return false
+        var voiceId = ""
+        if (audio != null && audio.length() in 1..600_000) {
+            try {
+                val ref = fam.collection("voice").document()
+                ref.set(
+                    mapOf(
+                        "data" to Base64.encodeToString(audio.readBytes(), Base64.NO_WRAP), "mime" to "audio/mp4",
+                        "at" to System.currentTimeMillis(), "from" to Sync.deviceName(ctx)
+                    )
+                ).await()
+                voiceId = ref.id
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) { }
+        }
+        return FamilyChat.send(ctx, text, kind = "call", to = to, extra = if (voiceId.isNotEmpty()) mapOf("voiceId" to voiceId) else emptyMap())
+    }
+
+    /** The voice clip of a call, saved to a temporary file (null when there is none). */
+    suspend fun voiceFile(ctx: Context, chatId: String): File? {
+        val fam = Sync.familyRef(ctx) ?: return null
+        return try {
+            val vid = fam.collection("chat").document(chatId).get().await().getString("voiceId")?.takeIf { it.isNotBlank() } ?: return null
+            val data = fam.collection("voice").document(vid).get().await().getString("data") ?: return null
+            File(ctx.cacheDir, "voice_$vid.m4a").apply { writeBytes(Base64.decode(data, Base64.DEFAULT)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun play(file: File): MediaPlayer? = try {
+        MediaPlayer().apply {
+            setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            setDataSource(file.absolutePath)
+            prepare()
+            start()
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/** Records a short voice message while the button is held. */
+class VoiceRecorder(private val ctx: Context) {
+    private var rec: MediaRecorder? = null
+    var file: File? = null
+        private set
+    private var started = 0L
+
+    fun start(): Boolean = try {
+        val f = File(ctx.cacheDir, "call_${System.currentTimeMillis()}.m4a")
+        @Suppress("DEPRECATION")
+        val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(ctx) else MediaRecorder()
+        r.setAudioSource(MediaRecorder.AudioSource.MIC)
+        r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+        r.setAudioChannels(1)
+        r.setAudioSamplingRate(16_000)
+        r.setAudioEncodingBitRate(32_000)
+        r.setMaxDuration(15_000)
+        r.setOutputFile(f.absolutePath)
+        r.prepare()
+        r.start()
+        rec = r
+        file = f
+        started = System.currentTimeMillis()
+        true
+    } catch (_: Exception) {
+        rec = null
+        false
+    }
+
+    /** Stops and returns the clip, or null when it was too short to be a message. */
+    fun stop(): File? {
+        val r = rec ?: return null
+        rec = null
+        return try {
+            r.stop()
+            r.release()
+            if (System.currentTimeMillis() - started < 600) null else file
+        } catch (_: Exception) {
+            try { r.release() } catch (_: Exception) { }
+            null
+        }
+    }
+}

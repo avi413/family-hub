@@ -59,6 +59,7 @@ fun ChatScreen(members: List<Member>) {
     val me = Sync.deviceName(ctx)
     var text by remember { mutableStateOf("") }
     var taskFrom by remember { mutableStateOf<String?>(null) }
+    var calling by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val inFamily = Sync.familyCode(ctx) != null
 
@@ -109,6 +110,7 @@ fun ChatScreen(members: List<Member>) {
                 value = text, onValueChange = { text = it }, placeholder = { Text("הודעה למשפחה") },
                 modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 4
             )
+            IconButton(onClick = { calling = true }) { Text("📣", fontSize = 20.sp) }
             IconButton(onClick = { taskFrom = text }) { Icon(Icons.Rounded.AddTask, contentDescription = "משימה חדשה") }
             FilledIconButton(onClick = { send(text) }, enabled = text.isNotBlank()) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "שליחה")
@@ -116,6 +118,7 @@ fun ChatScreen(members: List<Member>) {
         }
     }
 
+    if (calling) IntercomDialog(members) { calling = false }
     taskFrom?.let { initial ->
         TaskDialog(members, me, initial, onDismiss = { taskFrom = null }) { body, to, due ->
             taskFrom = null
@@ -132,6 +135,14 @@ fun ChatScreen(members: List<Member>) {
 @Composable
 private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
     val ctx = LocalContext.current
+    if (m.kind == "call") {
+        Text(
+            "📣 ${m.from} קרא/ה ל" + m.to.joinToString(", ") + ": " + m.text + " · " + timeOf(m.at),
+            fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.SoonFg,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        )
+        return
+    }
     if (m.kind == "system") {
         Text(
             m.text + " · " + timeOf(m.at), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -137,6 +137,12 @@ service cloud.firestore {
         allow delete: if isAdmin(f) || (isMember(f) && resource.data.fromUid == request.auth.uid);
       }
 
+      // Short voice messages of family calls.
+      match /voice/{id} {
+        allow read, create: if isMember(f);
+        allow delete: if isParent(f);
+      }
+
       // Family settings such as the address of the push script.
       match /config/{id} {
         allow read: if isMember(f);

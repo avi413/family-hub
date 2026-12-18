@@ -127,6 +127,7 @@ fun HomeScreen(
     val board = remember(day, activities, sessions, members) { buildDay(day, activities, sessions, peopleOf(members)) }
     val me = remember(members) { Alerts.meKey(ctx)?.let { k -> members.firstOrNull { it.key == k }?.name } }
     var editRide by remember { mutableStateOf<Ride?>(null) }
+    var calling by remember { mutableStateOf(false) }
     val chat by FamilyChat.messages.collectAsState()
     val myName = Sync.deviceName(ctx)
     val openTasks = chat.filter { it.kind == "task" && !it.done }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }
@@ -148,6 +149,7 @@ fun HomeScreen(
                     Text("${greeting()}${me?.let { ", $it" } ?: ""}", style = MaterialTheme.typography.headlineSmall)
                     Text(dayLabel(day), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 }
+                IconButton(onClick = { calling = true }) { Text("📣", fontSize = 22.sp) }
                 IconButton(onClick = onBoard) { Icon(Icons.Rounded.Fullscreen, contentDescription = "תצוגת מסך מלא") }
                 IconButton(onClick = { goTo(5) }) { Icon(Icons.Rounded.Settings, contentDescription = "הגדרות") }
             }
@@ -325,6 +327,7 @@ fun HomeScreen(
         }
     }
 
+    if (calling) IntercomDialog(members) { calling = false }
     editRide?.let { r ->
         RideDialog(r, members, onDismiss = { editRide = null }, onNoRides = {
             editRide = null
