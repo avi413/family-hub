@@ -306,6 +306,8 @@ private fun PushCard() {
             }
         }) { Text("🔔 בדיקת התראות") }
         if (report.isNotBlank()) Text(report, fontSize = 13.sp)
+        val got = ctx.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).getString("push_received", null)
+        Text("התראה אחרונה שהגיעה לטלפון הזה: " + (got ?: "עוד לא הגיעה"), fontSize = 13.sp, color = if (got != null) Palette.Teal else MaterialTheme.colorScheme.error)
         val last = ctx.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).getString("push_last", null)
         if (last != null && report.isBlank()) Text("שליחה אחרונה: $last", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
