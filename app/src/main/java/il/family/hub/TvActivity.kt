@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.focusable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -303,14 +304,24 @@ private fun PairScreen(onPaired: () -> Unit) {
     val ctx = LocalContext.current
     var code by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
+    var status by remember { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        code = null
+        error = ""
+        status = ""
         try {
             withContext(Dispatchers.IO) {
                 val auth = FirebaseAuth.getInstance()
                 if (auth.currentUser == null) auth.signInAnonymously().await()
                 val uid = auth.currentUser!!.uid
                 val c = (100000..999999).random().toString()
-                Access.pairingRef(c).set(mapOf("uid" to uid, "createdAt" to System.currentTimeMillis())).await()
+                val ref = Access.pairingRef(c)
+                ref.set(mapOf("uid" to uid, "createdAt" to System.currentTimeMillis())).await()
+                // Make sure the server really has it before showing the code.
+                val ok = ref.get(com.google.firebase.firestore.Source.SERVER).await().exists()
+                val project = com.google.firebase.FirebaseApp.getInstance().options.projectId
+                status = (if (ok) "✓ הקוד מוכן" else "⚠ הקוד לא נשמר בשרת, לחצו OK לקוד חדש") + " · $project · מסך ${uid.take(5)}"
                 code = c
             }
         } catch (e: Exception) {
@@ -333,8 +344,16 @@ private fun PairScreen(onPaired: () -> Unit) {
         }
         onDispose { reg?.remove() }
     }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) { } }
     Column(
-        Modifier.fillMaxSize().padding(48.dp),
+        Modifier.fillMaxSize().focusRequester(focus).focusable().onPreviewKeyEvent { e ->
+            if (e.type == KeyEventType.KeyDown && (e.key == Key.DirectionCenter || e.key == Key.Enter)) {
+                code?.let { old -> bgScope.launch { try { Access.pairingRef(old).delete().await() } catch (_: Exception) { } } }
+                attempt++
+                true
+            } else false
+        }.padding(48.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
         Text("📺 מסך משפחתי", fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
@@ -350,10 +369,11 @@ private fun PairScreen(onPaired: () -> Unit) {
                 fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onPrimaryContainer
             )
         }
-        if (error.isNotBlank()) {
-            Spacer(Modifier.height(16.dp))
-            Text(error, color = MaterialTheme.colorScheme.error, fontSize = 18.sp)
-        }
+        Spacer(Modifier.height(16.dp))
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 18.sp)
+        else if (status.isNotBlank()) Text(status, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        Text("OK בשלט = קוד חדש", fontSize = 15.sp, color = MaterialTheme.colorScheme.outline)
     }
 }
 

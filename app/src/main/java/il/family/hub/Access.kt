@@ -119,8 +119,18 @@ object Access {
         Sync.familyRef(ctx) ?: return "אין חיבור"
         return try {
             val ref = pairingRef(clean)
-            val snap = ref.get().await()
-            if (!snap.exists()) return "הקוד לא נמצא. בדקו את הקוד שעל המסך"
+            // Read from the server itself (never a cached answer), a few times in case the TV just wrote it.
+            var snap = ref.get(com.google.firebase.firestore.Source.SERVER).await()
+            var tries = 0
+            while (!snap.exists() && tries < 3) {
+                kotlinx.coroutines.delay(2000)
+                snap = ref.get(com.google.firebase.firestore.Source.SERVER).await()
+                tries++
+            }
+            if (!snap.exists()) {
+                val project = com.google.firebase.FirebaseApp.getInstance().options.projectId
+                return "הקוד לא נמצא בשרת. בדקו שהקוד זהה למסך. אם כן: בטלוויזיה לוחצים OK לקוד חדש ומנסים שוב. (פרויקט: $project)"
+            }
             val uid = snap.getString("uid") ?: return "הקוד לא תקין"
             if (secure(ctx)) {
                 fam(family).collection("access").document(uid).set(
