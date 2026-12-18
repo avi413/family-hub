@@ -44,6 +44,8 @@ import java.time.LocalDate
 /** Live family data while any screen of the app is visible (shared by the main screen and the board). */
 object Live {
     private var count = 0
+    /** True while any screen of the app is visible. */
+    val visible: Boolean get() = count > 0
 
     @Synchronized
     fun acquire(ctx: Context) {

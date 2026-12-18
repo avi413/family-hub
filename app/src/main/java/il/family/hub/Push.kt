@@ -16,6 +16,10 @@ import kotlinx.coroutines.tasks.await
 object Push {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
 
+    /** The last push that reached this phone (for the settings screen; updates live). */
+    val lastReceived = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    fun loadLast(ctx: Context) { if (lastReceived.value == null) lastReceived.value = prefs(ctx).getString("push_received", null) }
+
     /** Address of the family's free push script (Google Apps Script web app), shared through the family's config. */
     fun url(ctx: Context): String = prefs(ctx).getString("push_url", "").orEmpty()
 
@@ -146,9 +150,9 @@ class PushService : FirebaseMessagingService() {
     override fun onMessageReceived(msg: RemoteMessage) {
         val d = msg.data
         // Remember the last push for the settings screen (shows that pushes reach this phone).
-        applicationContext.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).edit()
-            .putString("push_received", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " · " + (d["sender"] ?: d["from"] ?: "") + ": " + (d["text"] ?: "").take(40))
-            .apply()
+        val line = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " · " + (d["sender"] ?: d["from"] ?: "") + ": " + (d["text"] ?: "").take(40)
+        applicationContext.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).edit().putString("push_received", line).apply()
+        Push.lastReceived.value = line
         if (d["type"] != "chat") return
         val m = FamilyChat.parse(
             d["id"] ?: return,

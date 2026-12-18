@@ -32,6 +32,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -306,7 +308,8 @@ private fun PushCard() {
             }
         }) { Text("🔔 בדיקת התראות") }
         if (report.isNotBlank()) Text(report, fontSize = 13.sp)
-        val got = ctx.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).getString("push_received", null)
+        LaunchedEffect(Unit) { Push.loadLast(ctx) }
+        val got by Push.lastReceived.collectAsState()
         Text("התראה אחרונה שהגיעה לטלפון הזה: " + (got ?: "עוד לא הגיעה"), fontSize = 13.sp, color = if (got != null) Palette.Teal else MaterialTheme.colorScheme.error)
         val last = ctx.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).getString("push_last", null)
         if (last != null && report.isBlank()) Text("שליחה אחרונה: $last", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
