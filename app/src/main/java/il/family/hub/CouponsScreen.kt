@@ -1,0 +1,224 @@
+package il.family.hub
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import il.family.hub.data.Coupon
+import il.family.hub.data.CouponUse
+
+fun couponExpired(c: Coupon): Boolean = !c.used && c.expiry != null && c.expiry < System.currentTimeMillis()
+
+@Composable
+fun CouponsScreen(
+    list: List<Coupon>,
+    uses: List<CouponUse>,
+    onUse: (Coupon, Double?) -> Unit,
+    onDelete: (Coupon) -> Unit
+) {
+    val active = list.filter { !it.used && !couponExpired(it) }
+    val finished = list.filter { it.used || couponExpired(it) }
+    var showFinished by remember { mutableStateOf(false) }
+    var using by remember { mutableStateOf<Coupon?>(null) }
+    val total = active.sumOf { it.remaining ?: 0.0 }
+
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            ScreenTitle(
+                "קופונים",
+                if (active.isEmpty()) "אין קופונים פעילים" else "${active.size} פעילים · יתרה כוללת ${fmtMoney(total)}"
+            )
+        }
+        if (active.isEmpty()) {
+            item { EmptyState("🎟", "אין קופונים עדיין", "הודעות עם שוברים וקופונים יופיעו כאן אוטומטית") }
+        }
+        items(active, key = { it.id }) { c ->
+            SwipeCard(
+                actionLabel = "השתמשתי", onAction = { using = c }, onDelete = { onDelete(c) },
+                modifier = Modifier.animateItem()
+            ) { CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = { using = c }) }
+        }
+        if (finished.isNotEmpty()) {
+            item {
+                TextButton(onClick = { showFinished = !showFinished }) {
+                    Text(if (showFinished) "הסתר שנוצלו ופגו (${finished.size})" else "הצג שנוצלו ופגו (${finished.size})")
+                }
+            }
+            if (showFinished) {
+                items(finished, key = { it.id }) { c ->
+                    SwipeCard(actionLabel = null, onAction = null, onDelete = { onDelete(c) }, modifier = Modifier.animateItem()) {
+                        CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = {})
+                    }
+                }
+            }
+        }
+    }
+
+    using?.let { c ->
+        UseDialog(
+            c,
+            onDismiss = { using = null },
+            onConfirm = { amount ->
+                using = null
+                onUse(c, amount)
+            }
+        )
+    }
+}
+
+@Composable
+fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit) {
+    val expired = couponExpired(c)
+    val inactive = c.used || expired
+    val gradient = if (inactive) Brush.linearGradient(listOf(Color(0xFF9E9488), Color(0xFFC9C0B4))) else storeBrush(c.store)
+
+    Card(
+        Modifier.fillMaxWidth().animateContentSize().alpha(if (inactive) 0.7f else 1f),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+    ) {
+        Column {
+            // Gift-card banner
+            Box(Modifier.fillMaxWidth().background(gradient).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.28f)).padding(10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(storeInitial(c.store), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.store, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, maxLines = 1)
+                        Text(
+                            when {
+                                c.used -> "נוצל במלואו"
+                                expired -> "פג תוקף ב-${fmtDate(c.expiry ?: 0)}"
+                                c.expiry != null -> "בתוקף עד ${fmtDate(c.expiry)}"
+                                else -> "ללא תאריך תפוגה"
+                            },
+                            color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp
+                        )
+                    }
+                    if (!inactive && c.expiry != null) {
+                        val (bg, fg) = dueColors(c.expiry)
+                        Pill(dueText(c.expiry), bg, fg)
+                    }
+                }
+            }
+            Column(Modifier.padding(16.dp)) {
+                if (c.initialAmount != null && c.initialAmount > 0) {
+                    val rem = if (c.used) 0.0 else (c.remaining ?: c.initialAmount)
+                    val fraction by animateFloatAsState((rem / c.initialAmount).toFloat().coerceIn(0f, 1f), label = "balance")
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(fmtMoney(rem), fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "מתוך ${fmtMoney(c.initialAmount)}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
+                        color = if (fraction < 0.25f) Palette.Coral else Palette.Teal,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        strokeCap = StrokeCap.Round
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                c.code?.let {
+                    CodePill(it)
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (uses.isNotEmpty()) {
+                    Text(
+                        "שימושים: " + uses.joinToString(" · ") {
+                            fmtMoney(it.amount) + " (" + fmtDate(it.usedAt) + (if (it.who.isNotBlank()) " · " + it.who else "") + ")"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!inactive) Button(onClick = onUseClick) { Text("השתמשתי") }
+                    Spacer(Modifier.weight(1f))
+                    if (c.owner.isNotBlank()) {
+                        Text("התקבל אצל ${c.owner}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun UseDialog(c: Coupon, onDismiss: () -> Unit, onConfirm: (Double?) -> Unit) {
+    var amount by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text("שימוש בקופון ${c.store}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (c.remaining != null) "יתרה: ${fmtMoney(c.remaining)}" else "לא זוהתה יתרה")
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text("כמה נוצל? (ריק = הכול)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(amount.replace(',', '.').toDoubleOrNull()) }) { Text("אישור") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
+    )
+}

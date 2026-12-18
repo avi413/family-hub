@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+:root{
+  --coral:#F25C3B; --teal:#0B9A93; --sun:#FFB020; --ink:#2B2118;
+  --bg:#FFF8F1; --surface:#fff; --sv:#FBEBDD; --muted:#7A6A5B; --outline:#E6D5C5;
+  --pc:#FFE1D6; --opc:#5A1A0A; --sc:#D3F3EF; --osc:#053F3C; --tc:#FFEFC7; --otc:#4D3300;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Open Sans','DejaVu Sans',sans-serif;color:var(--ink);background:#999}
+.emoji{font-family:'Noto Color Emoji',sans-serif}
+
+/* ---------- phone screen (360 x 760 css px = dp) ---------- */
+.screen{width:360px;height:760px;background:var(--bg);position:relative;overflow:hidden;border-radius:0}
+.status{height:28px;display:flex;justify-content:space-between;align-items:center;padding:0 16px;font-size:12px;font-weight:600}
+.content{padding:0 16px;height:652px;overflow:hidden}
+.title{padding:10px 0 4px}
+.title h1{font-size:28px;font-weight:800;line-height:1.2}
+.title p{font-size:14px;color:var(--muted)}
+.hello h2{font-size:24px;font-weight:800;margin-top:10px}
+.hello p{font-size:14px;color:var(--muted)}
+.row{display:flex;align-items:center}
+.stats{display:flex;gap:10px;margin:14px 0}
+.tile{flex:1;border-radius:28px;padding:14px}
+.tile .e{font-size:22px}.tile .v{font-size:24px;font-weight:800;margin-top:6px;white-space:nowrap}.tile .l{font-size:12px;opacity:.8}
+.card{background:var(--surface);border-radius:28px;box-shadow:0 2px 6px rgba(80,40,10,.12);margin-bottom:12px;overflow:hidden}
+.sect{font-size:16px;font-weight:700;margin:6px 0 10px}
+.av{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:18px;flex:none}
+.pill{display:inline-block;border-radius:50px;padding:4px 10px;font-size:12px;font-weight:600}
+.urgent{background:#FFE0DB;color:#B3261E}.soon{background:#FFF0C2;color:#7A5200}.ok{background:#DDF5E8;color:#14673F}
+.attn{padding:12px 14px;display:flex;align-items:center;gap:12px}
+.attn .t{flex:1;min-width:0}.attn .t b{display:block;font-size:16px}.attn .t span{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+.txtbtn{color:var(--coral);font-weight:700;font-size:14px}
+.btn{display:inline-flex;align-items:center;gap:6px;background:var(--coral);color:#fff;border-radius:50px;padding:10px 20px;font-weight:700;font-size:14px}
+.code{display:inline-flex;align-items:center;gap:8px;background:var(--sv);border-radius:14px;padding:10px 14px}
+.code small{font-size:12px;color:var(--muted)}.code b{font-family:'DejaVu Sans Mono',monospace;font-size:16px;letter-spacing:1px}
+.dcard{padding:16px}
+.dcard .top{display:flex;align-items:center;gap:12px}
+.dcard .top .av{width:48px;height:48px}
+.dcard .top .t{flex:1}.dcard .top .t b{font-size:16px;display:block}.dcard .top .t span{font-size:13px;color:var(--muted)}
+.dcard .code{margin-top:12px}
+.dcard .foot{display:flex;align-items:center;justify-content:space-between;margin-top:12px}
+.dcard .foot small{font-size:12px;color:var(--muted)}
+.banner{padding:14px 16px;display:flex;align-items:center;gap:12px;color:#fff}
+.banner .ini{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px}
+.banner .t{flex:1}.banner .t b{font-size:20px;font-weight:800;display:block}.banner .t span{font-size:13px;opacity:.92}
+.cbody{padding:16px}
+.bal{display:flex;align-items:flex-end;gap:8px}.bal b{font-size:32px;font-weight:800;line-height:1.1}.bal span{font-size:14px;color:var(--muted);padding-bottom:5px}
+.bar{height:10px;background:var(--sv);border-radius:5px;margin:8px 0 12px;overflow:hidden}.bar i{display:block;height:100%;border-radius:5px;background:var(--teal)}
+.nav{position:absolute;bottom:0;left:0;right:0;height:80px;background:#fff;display:flex;justify-content:space-around;padding-top:12px;box-shadow:0 -1px 6px rgba(0,0,0,.08)}
+.nav div{display:flex;flex-direction:column;align-items:center;font-size:12px;gap:4px;color:var(--muted);width:72px}
+.nav .ic{width:56px;height:30px;border-radius:15px;display:flex;align-items:center;justify-content:center;font-size:18px}
+.nav .on{color:var(--coral);font-weight:700}.nav .on .ic{background:var(--pc)}
+.fab{position:absolute;left:16px;bottom:96px;background:var(--coral);color:#fff;border-radius:18px;padding:16px 20px;font-weight:700;font-size:14px;display:flex;gap:8px;box-shadow:0 4px 10px rgba(242,92,59,.4)}
+.fam{background:var(--pc);border-radius:20px;padding:16px;text-align:center;color:var(--opc)}
+.fam small{display:block;font-size:12px}.fam b{font-family:'DejaVu Sans Mono',monospace;font-size:26px;letter-spacing:3px}
+.field{border:1px solid var(--outline);border-radius:20px;padding:14px 16px;color:var(--muted);font-size:14px;margin:10px 0}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--teal)}
+.sec{padding:16px}.sec h3{font-size:16px;font-weight:700;display:flex;gap:8px;align-items:center;margin-bottom:10px}
+
+/* ---------- marketing frames ---------- */
+.shot{width:1080px;height:1920px;position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center}
+.shot .cap{padding:90px 70px 0;text-align:center;color:#fff}
+.shot .cap h2{font-size:78px;font-weight:800;line-height:1.15;text-shadow:0 4px 18px rgba(0,0,0,.18)}
+.shot .cap p{font-size:38px;margin-top:22px;opacity:.95}
+.device{position:absolute;bottom:-20px;width:740px;height:1513px;border-radius:100px;background:#1b1410;padding:22px;box-shadow:0 40px 100px rgba(60,20,0,.45)}
+.device .inner{width:696px;height:1469px;border-radius:80px;overflow:hidden;position:relative;background:var(--bg)}
+.device .scale{width:360px;height:760px;transform:scale(1.933);transform-origin:top right;position:absolute;right:0;top:0}
+.bg1{background:linear-gradient(160deg,#FF9A5C,#F2453D)}
+.bg2{background:linear-gradient(160deg,#14B8A6,#0B7F8F)}
+.bg3{background:linear-gradient(160deg,#8B5CF6,#EC4899)}
+.bg4{background:linear-gradient(160deg,#FFB020,#F2553B)}
+.bg5{background:linear-gradient(160deg,#FF9A5C,#F2453D)}
+
+/* widget */
+.wcard{width:360px;background:var(--bg);border-radius:28px;padding:14px}
+.wcard h4{font-size:15px;font-weight:700;margin-bottom:8px}
+.wstats{display:flex;gap:6px}.wstat{flex:1;border-radius:16px;padding:8px 10px}.wstat b{display:block;font-size:20px;font-weight:700}.wstat span{font-size:11px}
+.wlines{margin-top:8px;font-size:12px;color:var(--muted);line-height:1.6}
+
+#icon512{width:512px;height:512px;position:relative;overflow:hidden;background:linear-gradient(135deg,#FF9A5C,#F2453D)}
+#icon512 svg{position:absolute;inset:0}
+#feature{width:1024px;height:500px;position:relative;overflow:hidden;background:linear-gradient(120deg,#FF9A5C,#F2453D)}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const G={
+ a:'linear-gradient(135deg,#FF7A59,#FFB347)', t:'linear-gradient(135deg,#14B8A6,#6EE7B7)',
+ p:'linear-gradient(135deg,#8B5CF6,#F472B6)', b:'linear-gradient(135deg,#3B82F6,#67E8F9)',
+ r:'linear-gradient(135deg,#EF4444,#FB923C)', g:'linear-gradient(135deg,#16A34A,#A3E635)',
+ k:'linear-gradient(135deg,#EC4899,#FBBF24)', i:'linear-gradient(135deg,#6366F1,#A78BFA)'};
+const av=(n,g,s)=>`<div class="av" style="background:${G[g]};${s?`width:${s}px;height:${s}px`:''}">${n[0]}</div>`;
+const status=`<div class="status"><span>9:41</span><span>100% <span class="emoji">🔋</span></span></div>`;
+const nav=(on)=>{const it=[['🏠','בית'],['🚚','משלוחים'],['🎟','קופונים'],['⚙️','הגדרות']];
+ return `<div class="nav">${it.map((x,i)=>`<div class="${i==on?'on':''}"><span class="ic emoji">${x[0]}</span>${x[1]}${i==1?'':''}</div>`).join('')}</div>`;};
+const fab=`<div class="fab"><span class="emoji">➕</span>הוסף הודעה</div>`;
+
+const home=()=>`<div class="screen">${status}<div class="content">
+ <div class="hello"><h2>בוקר טוב, אבי <span class="emoji">👋</span></h2><p>הנה מה שקורה אצל המשפחה היום</p></div>
+ <div class="stats">
+  <div class="tile" style="background:var(--pc);color:var(--opc)"><div class="e emoji">📦</div><div class="v">3</div><div class="l">משלוחים מחכים</div></div>
+  <div class="tile" style="background:var(--sc);color:var(--osc)"><div class="e emoji">🎟</div><div class="v">7</div><div class="l">קופונים פעילים</div></div>
+  <div class="tile" style="background:var(--tc);color:var(--otc)"><div class="e emoji">💰</div><div class="v">₪1,240</div><div class="l">יתרה כוללת</div></div>
+ </div>
+ <div class="sect">דורש תשומת לב</div>
+ <div class="card attn">${av('AliExpress','r',42)}<div class="t"><b>AliExpress</b><span>סופר דוד, הרצל 5</span><i class="pill urgent">מחר</i></div><span class="txtbtn">נאסף</span></div>
+ <div class="card attn">${av('שופרסל','t',42)}<div class="t"><b>שופרסל</b><span>יתרה ₪85</span><i class="pill soon">עוד 4 ימים</i></div><span class="txtbtn">השתמשתי</span></div>
+ <div class="card attn">${av('DHL','k',42)}<div class="t"><b>DHL</b><span>לוקר בוקסיט, קניון הדר</span><i class="pill soon">עוד 3 ימים</i></div><span class="txtbtn">נאסף</span></div>
+</div>${fab}${nav(0)}</div>`;
+
+const deliveries=()=>`<div class="screen">${status}<div class="content">
+ <div class="title"><h1>משלוחים</h1><p>3 מחכים לאיסוף</p></div>
+ <div class="card dcard"><div class="top">${av('AliExpress','r')}<div class="t"><b>AliExpress</b><span><span class="emoji">📍</span> סופר דוד, הרצל 5</span></div><i class="pill urgent">מחר</i></div>
+  <div class="code"><small>קוד</small><b>482913</b><span class="emoji">📋</span></div>
+  <div class="foot"><span class="btn">✓ נאסף</span><small>התקבל אתמול · רחל</small></div></div>
+ <div class="card dcard"><div class="top">${av('DHL','k')}<div class="t"><b>DHL</b><span><span class="emoji">📍</span> לוקר בוקסיט, קניון הדר</span></div><i class="pill soon">עוד 3 ימים</i></div>
+  <div class="code"><small>קוד</small><b>7716</b><span class="emoji">📋</span></div>
+  <div class="foot"><span class="btn">✓ נאסף</span><small>התקבל היום · אבי</small></div></div>
+ <div class="card dcard"><div class="top">${av('צ׳יטה','b')}<div class="t"><b>צ׳יטה</b><span><span class="emoji">📍</span> מכולת הפינה, בן גוריון 12</span></div><i class="pill ok">עוד 6 ימים</i></div>
+  <div class="foot"><span class="btn">✓ נאסף</span><small>התקבל היום · רחל</small></div></div>
+</div>${fab}${nav(1)}</div>`;
+
+const coupons=()=>`<div class="screen">${status}<div class="content">
+ <div class="title"><h1>קופונים</h1><p>7 פעילים · יתרה כוללת ₪1,240</p></div>
+ <div class="card"><div class="banner" style="background:${G.t}"><div class="ini">ש</div><div class="t"><b>שופרסל</b><span>בתוקף עד 31/12/2026</span></div><i class="pill soon">עוד 13 ימים</i></div>
+  <div class="cbody"><div class="bal"><b>₪85</b><span>מתוך ₪200</span></div><div class="bar"><i style="width:42%"></i></div>
+  <div class="code"><small>קוד</small><b>AB12-CD34</b><span class="emoji">📋</span></div>
+  <div style="margin-top:12px"><span class="btn">השתמשתי</span></div></div></div>
+ <div class="card"><div class="banner" style="background:${G.p}"><div class="ini">B</div><div class="t"><b>BUYME</b><span>בתוקף עד 05/06/2027</span></div></div>
+  <div class="cbody"><div class="bal"><b>₪500</b><span>מתוך ₪500</span></div><div class="bar"><i style="width:100%"></i></div>
+  <div class="code"><small>קוד</small><b>9X4K-77LQ</b><span class="emoji">📋</span></div></div></div>
+</div>${fab}${nav(2)}</div>`;
+
+const family=()=>`<div class="screen">${status}<div class="content">
+ <div class="title"><h1>הגדרות</h1><p>משפחה, הודעות והתאמות</p></div>
+ <div class="card sec"><h3><span class="emoji">👨‍👩‍👧‍👦</span>שיתוף משפחתי</h3>
+  <div class="field">השם שלך: אבי</div>
+  <div class="fam"><small>קוד המשפחה</small><b>K7M2QX9HPA</b></div>
+  <div class="row" style="gap:8px;margin:12px 0"><span class="dot"></span><span style="font-size:13px;color:var(--muted)">מסונכרן 22:41 · 3 מכשירים</span></div>
+  <div class="row" style="gap:8px"><span class="btn">שתף קוד</span><span class="btn" style="background:#fff;color:var(--coral);border:1px solid var(--outline)">סנכרן</span></div></div>
+ <div class="card sec"><h3><span class="emoji">💬</span>קליטת הודעות</h3><p style="font-size:14px;line-height:1.5">הודעות על קופונים ומשלוחים נקלטות אוטומטית, מתפענחות ומשותפות עם כל המשפחה.</p></div>
+</div>${nav(3)}</div>`;
+
+const widget=()=>`<div class="wcard"><h4>משפחה <span class="emoji">🏠</span></h4>
+ <div class="wstats">
+  <div class="wstat" style="background:#FFE1D6;color:#5A1A0A"><b>3</b><span>משלוחים מחכים</span></div>
+  <div class="wstat" style="background:#D3F3EF;color:#053F3C"><b>7</b><span>קופונים פעילים</span></div>
+  <div class="wstat" style="background:#FFEFC7;color:#4D3300"><b>₪1,240</b><span>יתרה כוללת</span></div></div>
+ <div class="wlines"><div><span class="emoji">📦</span> AliExpress · סופר דוד, הרצל 5</div><div><span class="emoji">📦</span> DHL · לוקר בוקסיט</div><div><span class="emoji">🎟</span> שופרסל · ₪85 · עד 31/12/2026</div></div></div>`;
+
+const houseSvg=(size)=>`<svg viewBox="0 0 108 108" width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
+ <circle cx="84" cy="-10" r="38" fill="#fff" opacity=".13"/>
+ <path d="M54,31 L79,52 L79,76 Q79,80 75,80 L33,80 Q29,80 29,76 L29,52 Z" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+ <path d="M54,72 C54,72 42,64.5 42,56.5 C42,52.6 44.9,50 48.4,50 C51,50 53,51.5 54,53.8 C55,51.5 57,50 59.6,50 C63.1,50 66,52.6 66,56.5 C66,64.5 54,72 54,72 Z" fill="#F2453D"/></svg>`;
+
+const shot=(cls,h,p,screen)=>`<div class="shot ${cls}"><div class="cap"><h2>${h}</h2><p>${p}</p></div>
+ <div class="device"><div class="inner"><div class="scale">${screen}</div></div></div></div>`;
+
+const R=document.getElementById('root');
+R.innerHTML=`
+ <div id="icon512">${houseSvg(512)}</div>
+ <div id="feature">
+   <div style="position:absolute;right:60px;top:110px;width:480px;color:#fff;text-align:right">
+     <div style="font-size:92px;font-weight:800;line-height:1">משפחה</div>
+     <div style="font-size:34px;margin-top:18px;line-height:1.35">הקופונים והמשלוחים של כל הבית, במקום אחד</div>
+   </div>
+   <div style="position:absolute;left:70px;top:46px;transform:rotate(-6deg) scale(.82);transform-origin:top left;width:360px">${widget()}</div>
+   <div style="position:absolute;left:150px;top:290px;transform:rotate(4deg) scale(.78);transform-origin:top left;width:360px">
+     <div class="card"><div class="banner" style="background:${G.t}"><div class="ini">ש</div><div class="t"><b>שופרסל</b><span>₪85 מתוך ₪200</span></div></div></div></div>
+ </div>
+ <div id="shot1">${shot('bg1','כל מה שמחכה למשפחה, במבט אחד','משלוחים, קופונים ויתרות בעמוד הבית',home())}</div>
+ <div id="shot2">${shot('bg2','החבילות לא הולכות לאיבוד','קוד איסוף, נקודה ותזכורת לפני שהמועד עובר',deliveries())}</div>
+ <div id="shot3">${shot('bg3','הקופונים שלכם, עם יתרה אמיתית','תמיד ברור כמה נשאר וכמה זמן',coupons())}</div>
+ <div id="shot4">${shot('bg4','כולם מסונכרנים בזמן אמת','קוד אחד, וכל המשפחה רואה ומעדכנת',family())}</div>
+ <div id="widgetprev" style="display:inline-block;padding:0;background:transparent">${widget()}</div>
+ <div id="shot5"><div class="shot bg5"><div class="cap"><h2>ווידג'ט במסך הבית</h2><p>מה דחוף היום, בלי לפתוח את האפליקציה</p></div>
+   <div style="margin-top:360px;transform:scale(2.7);transform-origin:top center;width:360px">${widget()}</div></div></div>
+`;
+</script>
+</body>
+</html>

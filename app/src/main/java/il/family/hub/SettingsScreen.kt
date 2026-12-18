@@ -1,0 +1,223 @@
+package il.family.hub
+
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+private fun SectionCard(title: String, emoji: String, content: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(emoji, fontSize = 22.sp)
+                Spacer(Modifier.width(8.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen() {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ScreenTitle("הגדרות", "משפחה, הודעות והתאמות")
+        FamilyCard()
+        MessagesCard()
+        SectionCard("טיפים", "💡") {
+            Text("ווידג'ט: לחיצה ארוכה על מסך הבית ← ווידג'טים ← משפחה.", fontSize = 14.sp)
+            Text(
+                "כדי שתזכורות יגיעו בזמן, הוסיפו את האפליקציה לרשימת האפליקציות שאינן מוגבלות בסוללה.",
+                fontSize = 14.sp
+            )
+        }
+        Spacer(Modifier.height(100.dp))
+    }
+}
+
+@Composable
+private fun MessagesCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    SectionCard("קליטת הודעות", "💬") {
+        if (BuildConfig.HAS_SMS) {
+            Text("האפליקציה קוראת הודעות SMS נכנסות באופן אוטומטי ושומרת רק הודעות שנראות כקופון או כמשלוח.", fontSize = 14.sp)
+            OutlinedButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        val n = withContext(Dispatchers.IO) { InboxScan.run(ctx) }
+                        busy = false
+                        toast(ctx, if (n < 0) "חסרה הרשאת SMS" else "נקלטו $n פריטים חדשים")
+                    }
+                }
+            ) { Text("סרוק הודעות מ-90 הימים האחרונים") }
+        } else {
+            Text(
+                "בגרסה הזו אין קריאת SMS אוטומטית. כדי להוסיף הודעה: באפליקציית ההודעות לחצו ארוכות על ההודעה ← שתף ← משפחה. אפשר גם להדביק הודעה בכפתור ההוספה.",
+                fontSize = 14.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun FamilyCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf(Sync.familyCode(ctx)) }
+    var name by remember { mutableStateOf(Sync.deviceName(ctx)) }
+    var joinCode by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(Sync.status(ctx)) }
+
+    fun join(c: String) {
+        val clean = c.trim().uppercase()
+        if (clean.length < 6) {
+            toast(ctx, "קוד קצר מדי")
+            return
+        }
+        Sync.setFamily(ctx, clean)
+        code = clean
+        scope.launch(Dispatchers.IO) {
+            Sync.start(ctx)
+            Sync.pushAllLocal(ctx)
+            Sync.pullOnce(ctx, notifyNew = false)
+            status = Sync.status(ctx)
+        }
+    }
+
+    SectionCard("שיתוף משפחתי", "👨‍👩‍👧‍👦") {
+        OutlinedTextField(
+            value = name,
+            onValueChange = {
+                name = it
+                Sync.setDeviceName(ctx, it)
+            },
+            label = { Text("השם שלך (מוצג לשאר המשפחה)") },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        )
+        val current = code
+        if (current == null) {
+            Text("כל קופון ומשלוח שנקלט אצל אחד מכם יופיע אצל כולם.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = { join(Sync.newCode()) }, modifier = Modifier.fillMaxWidth()) { Text("יצירת משפחה חדשה") }
+            OutlinedTextField(
+                value = joinCode,
+                onValueChange = { joinCode = it },
+                label = { Text("או הצטרפות עם קוד מבן משפחה") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(onClick = { join(joinCode) }, enabled = joinCode.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                Text("הצטרף")
+            }
+        } else {
+            Box(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.primaryContainer).padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("קוד המשפחה", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(
+                        current, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold,
+                        fontSize = 26.sp, letterSpacing = 3.sp, color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+            val dot = when {
+                status.startsWith("מסונכרן") -> Palette.Teal
+                status.startsWith("שגיאה") || status.startsWith("שגיאת") -> MaterialTheme.colorScheme.error
+                else -> Color.Gray
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+                Spacer(Modifier.width(8.dp))
+                Text(status, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "הצטרפו למשפחה באפליקציית משפחה. קוד: $current")
+                    }
+                    ctx.startActivity(Intent.createChooser(send, null))
+                }) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("שתף קוד")
+                }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        Sync.pullOnce(ctx, notifyNew = false)
+                        status = Sync.status(ctx)
+                    }
+                }) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("סנכרן")
+                }
+                TextButton(onClick = {
+                    Sync.stop()
+                    Sync.setFamily(ctx, null)
+                    code = null
+                }) { Text("עזוב") }
+            }
+        }
+    }
+}

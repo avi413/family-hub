@@ -13,18 +13,26 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Column
+import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import il.family.hub.data.AppDb
+
+private val Cream = Color(0xFFFFF8F1)
+private val Ink = Color(0xFF2B2118)
+private val Muted = Color(0xFF7A6A5B)
 
 class FamilyWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -34,42 +42,54 @@ class FamilyWidget : GlanceAppWidget() {
         val coupons = db.coupons().active()
             .filter { c -> c.expiry == null || c.expiry > now }
             .sortedBy { c -> c.expiry ?: Long.MAX_VALUE }
+        val balance = coupons.sumOf { it.remaining ?: 0.0 }
 
-        val dLines = deliveries.take(3).map { d ->
-            val where = d.pickupPoint?.let { " · $it" } ?: ""
-            "${d.carrier}$where"
+        val lines = buildList {
+            deliveries.take(2).forEach { d ->
+                add("📦 ${d.carrier}" + (d.pickupPoint?.let { " · $it" } ?: ""))
+            }
+            coupons.take(2).forEach { c ->
+                add("🎟 ${c.store}" + (c.remaining?.let { " · ${fmtMoney(it)}" } ?: "") + (c.expiry?.let { " · עד ${fmtDate(it)}" } ?: ""))
+            }
         }
-        val cLines = coupons.take(3).map { c ->
-            val bal = c.remaining?.let { " · ${fmtMoney(it)}" } ?: ""
-            val exp = c.expiry?.let { " · עד ${fmtDate(it)}" } ?: ""
-            "${c.store}$bal$exp"
-        }
-        provideContent { WidgetContent(deliveries.size, dLines, coupons.size, cLines) }
+        provideContent { WidgetContent(deliveries.size, coupons.size, fmtMoney(balance), lines) }
     }
 }
 
 @Composable
-private fun WidgetContent(dCount: Int, dLines: List<String>, cCount: Int, cLines: List<String>) {
-    val black = ColorProvider(Color.Black)
-    val gray = ColorProvider(Color(0xFF555555))
+private fun StatBox(value: String, label: String, bg: Color, fg: Color, modifier: GlanceModifier) {
+    Column(modifier.background(ColorProvider(bg)).cornerRadius(16.dp).padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Text(value, maxLines = 1, style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp, color = ColorProvider(fg)))
+        Text(label, maxLines = 1, style = TextStyle(fontSize = 11.sp, color = ColorProvider(fg)))
+    }
+}
+
+@Composable
+private fun WidgetContent(dCount: Int, cCount: Int, balance: String, lines: List<String>) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(ColorProvider(Color.White))
+            .background(ColorProvider(Cream))
+            .cornerRadius(24.dp)
             .padding(12.dp)
             .clickable(actionStartActivity(Intent(LocalContext.current, MainActivity::class.java)))
     ) {
         Text(
-            "📦 משלוחים לאיסוף: $dCount",
-            style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp, color = black)
+            "משפחה 🏠",
+            style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ColorProvider(Ink))
         )
-        dLines.forEach { Text(it, maxLines = 1, style = TextStyle(fontSize = 12.sp, color = gray)) }
         Spacer(GlanceModifier.height(8.dp))
-        Text(
-            "🎟 קופונים פעילים: $cCount",
-            style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp, color = black)
-        )
-        cLines.forEach { Text(it, maxLines = 1, style = TextStyle(fontSize = 12.sp, color = gray)) }
+        Row(modifier = GlanceModifier.fillMaxWidth()) {
+            StatBox("$dCount", "משלוחים מחכים", Color(0xFFFFE1D6), Color(0xFF5A1A0A), GlanceModifier.defaultWeight())
+            Spacer(GlanceModifier.width(6.dp))
+            StatBox("$cCount", "קופונים פעילים", Color(0xFFD3F3EF), Color(0xFF053F3C), GlanceModifier.defaultWeight())
+            Spacer(GlanceModifier.width(6.dp))
+            StatBox(balance, "יתרה כוללת", Color(0xFFFFEFC7), Color(0xFF4D3300), GlanceModifier.defaultWeight())
+        }
+        Spacer(GlanceModifier.height(8.dp))
+        lines.forEach {
+            Text(it, maxLines = 1, style = TextStyle(fontSize = 12.sp, color = ColorProvider(Muted)))
+        }
     }
 }
 
