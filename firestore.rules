@@ -135,7 +135,9 @@ service cloud.firestore {
       // A child may only tick a chore as done.
       match /choreItems/{id} {
         allow read: if isMember(f);
-        allow create, delete: if isParent(f);
+        // A chore's day is created the first time someone ticks it, so a child may create it too.
+        allow create: if isParent(f) || (isMember(f) && myRole(f) == 'child');
+        allow delete: if isParent(f);
         allow update: if isParent(f)
           || (isMember(f) && myRole(f) == 'child'
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'doneBy', 'updatedAt']));
