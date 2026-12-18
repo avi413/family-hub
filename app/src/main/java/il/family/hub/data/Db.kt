@@ -59,6 +59,42 @@ data class Delivery(
     val collectedBy: String = ""
 )
 
+@Entity(tableName = "activities", indices = [Index(value = ["key"], unique = true)])
+data class Activity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val key: String,
+    val name: String,
+    val who: String,
+    /** 0 = fixed weekly, 1 = flexible (every occurrence is a separate session) */
+    val kind: Int,
+    /** Sunday = 0 .. Saturday = 6 (fixed only) */
+    val weekday: Int = 0,
+    val startMin: Int = 0,
+    val endMin: Int = 0,
+    val place: String = "",
+    /** "" = not decided, "alone", or a person's name */
+    val defDrop: String = "",
+    val defPickup: String = "",
+    val updatedAt: Long = 0,
+    val owner: String = ""
+)
+
+@Entity(tableName = "sessions", indices = [Index(value = ["key"], unique = true), Index(value = ["activityKey"])])
+data class Session(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val key: String,
+    val activityKey: String,
+    /** epoch day */
+    val date: Long,
+    val startMin: Int,
+    val endMin: Int,
+    val dropoff: String = "",
+    val pickup: String = "",
+    val note: String = "",
+    val cancelled: Boolean = false,
+    val updatedAt: Long = 0
+)
+
 @Dao
 interface CouponDao {
     @Query("SELECT * FROM coupons ORDER BY used ASC, expiry IS NULL ASC, expiry ASC")
@@ -119,10 +155,60 @@ interface DeliveryDao {
     suspend fun delete(d: Delivery)
 }
 
-@Database(entities = [Coupon::class, CouponUse::class, Delivery::class], version = 2, exportSchema = false)
+@Dao
+interface ActivityDao {
+    @Query("SELECT * FROM activities")
+    fun all(): Flow<List<Activity>>
+
+    @Query("SELECT * FROM activities")
+    suspend fun everything(): List<Activity>
+
+    @Query("SELECT * FROM activities WHERE `key` = :k LIMIT 1")
+    suspend fun byKey(k: String): Activity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(a: Activity): Long
+
+    @Update
+    suspend fun update(a: Activity)
+
+    @Delete
+    suspend fun delete(a: Activity)
+}
+
+@Dao
+interface SessionDao {
+    @Query("SELECT * FROM sessions")
+    fun all(): Flow<List<Session>>
+
+    @Query("SELECT * FROM sessions")
+    suspend fun everything(): List<Session>
+
+    @Query("SELECT * FROM sessions WHERE `key` = :k LIMIT 1")
+    suspend fun byKey(k: String): Session?
+
+    @Query("SELECT * FROM sessions WHERE activityKey = :k")
+    suspend fun forActivity(k: String): List<Session>
+
+    @Query("DELETE FROM sessions WHERE activityKey = :k")
+    suspend fun deleteForActivity(k: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(s: Session): Long
+
+    @Update
+    suspend fun update(s: Session)
+
+    @Delete
+    suspend fun delete(s: Session)
+}
+
+@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class], version = 3, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun coupons(): CouponDao
     abstract fun deliveries(): DeliveryDao
+    abstract fun activities(): ActivityDao
+    abstract fun sessions(): SessionDao
 
     companion object {
         @Volatile

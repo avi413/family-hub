@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -63,9 +64,12 @@ fun HubApp() {
     val deliveries by db.deliveries().all().collectAsState(initial = emptyList())
     val coupons by db.coupons().all().collectAsState(initial = emptyList())
     val uses by db.coupons().allUses().collectAsState(initial = emptyList())
+    val activities by db.activities().all().collectAsState(initial = emptyList())
+    val sessions by db.sessions().all().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
+    var showAddActivity by remember { mutableStateOf(false) }
 
     fun inBackground(block: suspend () -> Unit) {
         scope.launch(Dispatchers.IO) { block() }
@@ -115,18 +119,22 @@ fun HubApp() {
                 )
                 NavigationBarItem(
                     selected = tab == 3, onClick = { tab = 3 }, colors = navColors,
+                    icon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null) }, label = { Text("שבוע") }
+                )
+                NavigationBarItem(
+                    selected = tab == 4, onClick = { tab = 4 }, colors = navColors,
                     icon = { Icon(Icons.Rounded.Settings, contentDescription = null) }, label = { Text("הגדרות") }
                 )
             }
         },
         floatingActionButton = {
-            if (tab < 3) {
+            if (tab < 4) {
                 ExtendedFloatingActionButton(
-                    onClick = { showAdd = true },
+                    onClick = { if (tab == 3) showAddActivity = true else showAdd = true },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("הוסף הודעה") }
+                    text = { Text(if (tab == 3) "חוג חדש" else "הוסף הודעה") }
                 )
             }
         }
@@ -150,6 +158,7 @@ fun HubApp() {
                         onUse = { c, amount -> inBackground { Actions.useCoupon(ctx, c, amount) } },
                         onDelete = { c -> inBackground { Actions.deleteCoupon(ctx, c) } }
                     )
+                    3 -> WeekScreen(activities, sessions, showAddActivity) { showAddActivity = false }
                     else -> SettingsScreen()
                 }
             }

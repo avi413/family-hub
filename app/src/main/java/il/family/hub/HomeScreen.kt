@@ -106,7 +106,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp
                             )
                         }
-                        Button(onClick = { goTo(3) }) { Text("הצטרפות") }
+                        Button(onClick = { goTo(4) }) { Text("הצטרפות") }
                     }
                 }
             }

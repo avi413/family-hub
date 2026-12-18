@@ -8,10 +8,12 @@ import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import il.family.hub.data.Activity
 import il.family.hub.data.AppDb
 import il.family.hub.data.Coupon
 import il.family.hub.data.CouponUse
 import il.family.hub.data.Delivery
+import il.family.hub.data.Session
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -136,11 +138,48 @@ object Sync {
         }
     }
 
+    private suspend fun pushDoc(ctx: Context, col: String, id: String, data: Map<String, Any?>) {
+        val fam = family(ctx) ?: return
+        try {
+            if (!ensureAuth()) {
+                setStatus(ctx, "שגיאה: אין התחברות (בדוק חיבור ושהתחברות אנונימית פעילה ב-Firebase)")
+                return
+            }
+            fam.collection(col).document(id).set(data)
+                .addOnFailureListener { setStatus(ctx, "שגיאת שליחה: ${it.message}") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            setStatus(ctx, "שגיאה: ${e.message}")
+        }
+    }
+
+    suspend fun pushActivity(ctx: Context, a: Activity, deleted: Boolean = false) = pushDoc(
+        ctx, "activities", a.key,
+        hashMapOf(
+            "name" to a.name, "who" to a.who, "kind" to a.kind, "weekday" to a.weekday,
+            "startMin" to a.startMin, "endMin" to a.endMin, "place" to a.place,
+            "defDrop" to a.defDrop, "defPickup" to a.defPickup, "owner" to a.owner,
+            "updatedAt" to a.updatedAt, "deleted" to deleted
+        )
+    )
+
+    suspend fun pushSession(ctx: Context, s: Session, deleted: Boolean = false) = pushDoc(
+        ctx, "sessions", s.key,
+        hashMapOf(
+            "activityKey" to s.activityKey, "date" to s.date, "startMin" to s.startMin, "endMin" to s.endMin,
+            "dropoff" to s.dropoff, "pickup" to s.pickup, "note" to s.note, "cancelled" to s.cancelled,
+            "updatedAt" to s.updatedAt, "deleted" to deleted
+        )
+    )
+
     /** Uploads everything that is stored locally (used right after joining a family). */
     suspend fun pushAllLocal(ctx: Context) {
         val db = AppDb.get(ctx)
         db.coupons().everything().forEach { pushCoupon(ctx, it) }
         db.deliveries().everything().forEach { pushDelivery(ctx, it) }
+        db.activities().everything().forEach { pushActivity(ctx, it) }
+        db.sessions().everything().forEach { pushSession(ctx, it) }
     }
 
     // ------------------------------------------------------------------ pull (cloud -> local)
@@ -236,6 +275,48 @@ object Sync {
         }
     }
 
+    private suspend fun applyActivity(ctx: Context, key: String, m: Map<String, Any?>) {
+        val db = AppDb.get(ctx)
+        val local = db.activities().byKey(key)
+        if (m.flag("deleted")) {
+            if (local != null) {
+                db.sessions().deleteForActivity(key)
+                db.activities().delete(local)
+            }
+            return
+        }
+        val remoteUpdated = m.lng("updatedAt") ?: 0L
+        if (local != null && local.updatedAt >= remoteUpdated) return
+        val a = Activity(
+            id = local?.id ?: 0, key = key,
+            name = m.str("name") ?: "חוג", who = m.str("who") ?: "",
+            kind = (m.lng("kind") ?: 0L).toInt(), weekday = (m.lng("weekday") ?: 0L).toInt(),
+            startMin = (m.lng("startMin") ?: 0L).toInt(), endMin = (m.lng("endMin") ?: 0L).toInt(),
+            place = m.str("place") ?: "", defDrop = m.str("defDrop") ?: "", defPickup = m.str("defPickup") ?: "",
+            updatedAt = remoteUpdated, owner = m.str("owner") ?: ""
+        )
+        if (local == null) db.activities().insert(a) else db.activities().update(a)
+    }
+
+    private suspend fun applySession(ctx: Context, key: String, m: Map<String, Any?>) {
+        val dao = AppDb.get(ctx).sessions()
+        val local = dao.byKey(key)
+        if (m.flag("deleted")) {
+            if (local != null) dao.delete(local)
+            return
+        }
+        val remoteUpdated = m.lng("updatedAt") ?: 0L
+        if (local != null && local.updatedAt >= remoteUpdated) return
+        val s = Session(
+            id = local?.id ?: 0, key = key, activityKey = m.str("activityKey") ?: return,
+            date = m.lng("date") ?: return,
+            startMin = (m.lng("startMin") ?: 0L).toInt(), endMin = (m.lng("endMin") ?: 0L).toInt(),
+            dropoff = m.str("dropoff") ?: "", pickup = m.str("pickup") ?: "",
+            note = m.str("note") ?: "", cancelled = m.flag("cancelled"), updatedAt = remoteUpdated
+        )
+        if (local == null) dao.insert(s) else dao.update(s)
+    }
+
     /** One-off pull (used by the background worker and right after joining). */
     suspend fun pullOnce(ctx: Context, notifyNew: Boolean) {
         val fam = family(ctx) ?: return
@@ -249,6 +330,12 @@ object Sync {
             }
             for (d in fam.collection("deliveries").get().await().documents) {
                 applyDelivery(ctx, d.id, d.data ?: continue, notifyNew)
+            }
+            for (d in fam.collection("activities").get().await().documents) {
+                applyActivity(ctx, d.id, d.data ?: continue)
+            }
+            for (d in fam.collection("sessions").get().await().documents) {
+                applySession(ctx, d.id, d.data ?: continue)
             }
             FamilyWidget().updateAll(ctx)
             setStatus(ctx, "מסונכרן ${stamp()}")
@@ -278,7 +365,24 @@ object Sync {
         }
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         listenScope = scope
+        fun listen(col: String, apply: suspend (String, Map<String, Any?>) -> Unit): ListenerRegistration =
+            fam.collection(col).addSnapshotListener { snap, err ->
+                if (err != null) {
+                    setStatus(appCtx, "שגיאת האזנה: ${err.message}")
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+                scope.launch {
+                    snap.documentChanges.forEach { ch ->
+                        if (ch.type != DocumentChange.Type.REMOVED) apply(ch.document.id, ch.document.data)
+                    }
+                    FamilyWidget().updateAll(appCtx)
+                    setStatus(appCtx, "מסונכרן ${stamp()}")
+                }
+            }
         regs = listOf(
+            listen("activities") { id, m -> applyActivity(appCtx, id, m) },
+            listen("sessions") { id, m -> applySession(appCtx, id, m) },
             fam.collection("coupons").addSnapshotListener { snap, err ->
                 if (err != null) {
                     setStatus(appCtx, "שגיאת האזנה: ${err.message}")
