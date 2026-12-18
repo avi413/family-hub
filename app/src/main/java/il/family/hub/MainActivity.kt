@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
             val msg = when (r) {
                 Ingest.Result.COUPON -> "נוסף קופון"
                 Ingest.Result.DELIVERY -> "נוסף משלוח"
+                Ingest.Result.UPDATED -> "הפרטים עודכנו"
                 Ingest.Result.DUPLICATE -> "ההודעה כבר קיימת"
                 Ingest.Result.IGNORED -> "לא זוהה כקופון או משלוח. אפשר להוסיף ידנית בכפתור +"
             }

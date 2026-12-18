@@ -61,7 +61,7 @@ object Notifier {
 }
 
 object Ingest {
-    enum class Result { COUPON, DELIVERY, DUPLICATE, IGNORED }
+    enum class Result { COUPON, DELIVERY, DUPLICATE, UPDATED, IGNORED }
 
     /**
      * Parses one message and stores it. [force] may be "coupon" or "delivery" to skip auto-detection
@@ -85,6 +85,7 @@ object Ingest {
             val p = SmsParser.parseCoupon(sender, body, at)
             val codes = p.codes.ifEmpty { listOf(null) }
             var saved = 0
+            var updated = 0
             for (code in codes) {
                 val coupon = Coupon(
                     store = p.store, code = code, initialAmount = p.amount, remaining = p.amount,
@@ -94,7 +95,28 @@ object Ingest {
                     createdAt = at, updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx), note = p.note
                 )
                 val id = db.coupons().insert(coupon)
-                if (id == -1L) continue
+                if (id == -1L) {
+                    // Already stored (for example added by hand with poor details): fill in what the full message knows.
+                    val old = db.coupons().byHash(coupon.hash)
+                        ?: code?.let { c -> db.coupons().everything().firstOrNull { it.code == c } }
+                    if (old != null) {
+                        val unused = old.remaining == old.initialAmount
+                        val fixed = old.copy(
+                            store = if (p.store != "לא זוהה") p.store else old.store,
+                            initialAmount = if (unused && p.amount != null) p.amount else old.initialAmount,
+                            remaining = if (unused && p.amount != null) p.amount else old.remaining,
+                            expiry = p.expiry ?: old.expiry,
+                            note = p.note.ifBlank { old.note },
+                            rawText = text
+                        )
+                        if (fixed != old) {
+                            db.coupons().update(fixed.copy(updatedAt = System.currentTimeMillis()))
+                            Sync.pushCoupon(ctx, fixed.copy(updatedAt = System.currentTimeMillis()))
+                            updated++
+                        }
+                    }
+                    continue
+                }
                 saved++
                 Sync.pushCoupon(ctx, coupon.copy(id = id))
                 if (notify && saved == 1) {
@@ -104,7 +126,10 @@ object Ingest {
                     Notifier.show(ctx, 10_000 + id.toInt(), "קופון חדש: ${p.store}", "נקלט קופון$amount$exp$many")
                 }
             }
-            if (saved == 0) return Result.DUPLICATE
+            if (saved == 0) {
+                if (updated > 0) { FamilyWidget().updateAll(ctx); return Result.UPDATED }
+                return Result.DUPLICATE
+            }
             result = Result.COUPON
         } else {
             val p = SmsParser.parseDelivery(sender, body, at)
