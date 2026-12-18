@@ -183,9 +183,13 @@ private fun Board(onClose: () -> Unit) {
                     SidePanel(board, if (isToday) nowMin else -1, dayChores, chat, Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()))
                 }
             } else {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SidePanel(board, if (isToday) nowMin else -1, dayChores, chat, Modifier.fillMaxWidth(), compact = true)
-                    timeline(Modifier.fillMaxWidth(), false)
+                // A phone held upright: one clear card per person instead of a cramped grid.
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (busy.isEmpty()) EmptyState("🌤", "יום פנוי", "לאף אחד אין חוגים או בית ספר ביום הזה")
+                    for (p in busy) PersonDay(p, board.slots[p].orEmpty(), if (isToday) nowMin else -1)
+                    if (free.isNotEmpty()) Text("בלי לוז ביום הזה: " + free.joinToString(", "), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SidePanel(board, if (isToday) nowMin else -1, dayChores, chat, Modifier.fillMaxWidth(), compact = true, agenda = false)
+                    Text("💡 סובבו את הטלפון לרוחב כדי לראות את כל המשפחה על ציר זמן", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                 }
             }
         }
@@ -267,13 +271,13 @@ private fun Timeline(board: DayBoard, people: List<String>, nowMin: Int, modifie
 }
 
 @Composable
-private fun SidePanel(board: DayBoard, nowMin: Int, chores: List<ChoreOcc>, chat: List<ChatMsg>, modifier: Modifier, compact: Boolean = false) {
+private fun SidePanel(board: DayBoard, nowMin: Int, chores: List<ChoreOcc>, chat: List<ChatMsg>, modifier: Modifier, compact: Boolean = false, agenda: Boolean = true) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val agenda = board.slots.values.flatten().distinctBy { it.who + it.title + it.start }.sortedBy { it.start }
-        if (agenda.isNotEmpty()) Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        val list = board.slots.values.flatten().distinctBy { it.who + it.title + it.start }.sortedBy { it.start }
+        if (agenda && list.isNotEmpty()) Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("📋 סדר היום", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                for (a in agenda) {
+                for (a in list) {
                     val past = nowMin >= 0 && a.end <= nowMin
                     Text(
                         "${hm(a.start)}–${hm(a.end)} · ${a.who} · ${a.title}" + if (a.place.isNotBlank()) " (${a.place})" else "",
@@ -317,6 +321,46 @@ private fun SidePanel(board: DayBoard, nowMin: Int, chores: List<ChoreOcc>, chat
                 for (m in recent) Text(
                     (if (m.kind == "remind") "🔔 " else "") + "${m.from}: ${m.text}", fontSize = 13.sp, maxLines = 2
                 )
+            }
+        }
+    }
+}
+
+/** One person's day as a card: what, when, and where; the current item stands out. */
+@Composable
+private fun PersonDay(name: String, slots: List<Slot>, nowMin: Int) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PersonDot(name, 32)
+                Spacer(Modifier.width(10.dp))
+                Text(name, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                val now = if (nowMin >= 0) nowAndNext(slots, nowMin).first else null
+                if (now != null) Pill("עכשיו: ${now.title}", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            for (s in slots) {
+                val past = nowMin >= 0 && s.end <= nowMin
+                val current = nowMin >= 0 && nowMin >= s.start && nowMin < s.end
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(4.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).background(personColor(name).copy(alpha = if (past) 0.3f else 1f)))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "${hm(s.start)}–${hm(s.end)}", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.width(96.dp),
+                        color = if (past) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            (if (s.school) "🏫 " else "") + s.title, fontSize = 15.sp,
+                            fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                            color = when { current -> MaterialTheme.colorScheme.primary; past -> MaterialTheme.colorScheme.outline; else -> MaterialTheme.colorScheme.onSurface }
+                        )
+                        if (s.place.isNotBlank()) Text(s.place, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
     }
