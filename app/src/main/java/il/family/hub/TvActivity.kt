@@ -16,6 +16,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
@@ -206,9 +209,11 @@ private val NIGHT_SKIES = listOf(
     Color(0xFF0B0B14) to Color(0xFF1B1530), Color(0xFF071A1C) to Color(0xFF0F2A2D), Color(0xFF120A0A) to Color(0xFF2A1410)
 )
 
-/** One rotating card of the screensaver: a title and a few lines. */
-private data class AmbientCard(val title: String, val lines: List<String>)
-
+/**
+ * The screensaver: the same information as the board (who is where, rides, tasks, chat), laid out as a calm
+ * dashboard over slowly changing colors. Against burn-in the whole layout drifts by a few pixels now and then,
+ * which the eye does not notice, and it gets darker at night.
+ */
 @Composable
 private fun Ambient() {
     val ctx = LocalContext.current
@@ -217,84 +222,134 @@ private fun Ambient() {
     val sessions by db.sessions().all().collectAsState(initial = emptyList())
     val members by db.members().all().collectAsState(initial = emptyList())
     val birthdays by db.birthdays().all().collectAsState(initial = emptyList())
+    val chores by db.chores().all().collectAsState(initial = emptyList())
+    val choreItems by db.choreItems().all().collectAsState(initial = emptyList())
     val chat by FamilyChat.messages.collectAsState()
+    val playingNow by TvMusic.now.collectAsState()
     val nowMin = rememberNowMin()
     val today = remember(nowMin) { LocalDate.now().toEpochDay() }
     val board = remember(today, activities, sessions, members) { buildDay(today, activities, sessions, peopleOf(members)) }
+    val dayChores = remember(today, chores, choreItems) { il.family.hub.sched.choreOccurrences(chores, choreItems, today, today).filter { !it.done } }
     val night = nowMin < 6 * 60 || nowMin >= 22 * 60
-    val playingNow by TvMusic.now.collectAsState()
 
-    val cards = remember(board, chat, nowMin, birthdays) {
-        buildList {
-            val who = board.people.mapNotNull { p ->
-                val (a, b) = statusText(board.slots[p].orEmpty(), nowMin, true)
-                if (a == "אין לוז היום") null else "$p · $a" + if (b.isNotBlank()) " · $b" else ""
-            }
-            if (who.isNotEmpty()) add(AmbientCard("מי איפה", who.take(7)))
-            val rides = board.rides.filter { it.time >= nowMin - 5 }.take(4)
-                .map { "${hm(it.time)} · ${rideText(it)} · ${driverLabel(it)}" }
-            if (rides.isNotEmpty()) add(AmbientCard("🚗 הסעות", rides))
-            val tasks = chat.filter { it.kind == "task" && !it.done }.take(4).map { "${it.text} · ${taskState(it)}" }
-            if (tasks.isNotEmpty()) add(AmbientCard("📌 משימות", tasks))
-            val msgs = chat.filter { it.kind == "msg" }.takeLast(3).map { "${it.from}: ${it.text}" }
-            if (msgs.isNotEmpty()) add(AmbientCard("💬 בצ'אט", msgs))
-            val special = board.holidays.map { "🏖 $it" } + birthdays.filter { nextBirthday(it.month, it.day, today) == today }.map { "🎂 יום הולדת ל${it.name}" }
-            if (special.isNotEmpty()) add(AmbientCard("היום", special))
-            if (isEmpty()) add(AmbientCard("יום רגוע", listOf("אין אירועים מיוחדים")))
-        }
-    }
-    // Rotation of cards, backgrounds and position (against screen burn-in).
-    var cardIndex by remember { mutableIntStateOf(0) }
+    // Slow color change, and a tiny drift of the whole layout against burn-in.
     var skyIndex by remember { mutableIntStateOf(0) }
     var dx by remember { mutableStateOf(0.dp) }
     var dy by remember { mutableStateOf(0.dp) }
-    var clockTop by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         var tick = 0
         while (true) {
-            delay(12_000)
+            delay(30_000)
             tick++
-            cardIndex++
-            if (tick % 4 == 0) skyIndex++
-            if (tick % 5 == 0) {
-                dx = (-120..120).random().dp
-                dy = (-70..70).random().dp
+            if (tick % 2 == 0) skyIndex++
+            if (tick % 4 == 0) {
+                dx = (-10..10).random().dp
+                dy = (-8..8).random().dp
             }
-            if (tick % 25 == 0) clockTop = !clockTop
         }
     }
     val skies = if (night) NIGHT_SKIES else DAY_SKIES
     val (c1, c2) = skies[skyIndex % skies.size]
-    val a by animateColorAsState(c1, tween(5000), label = "sky1")
-    val b by animateColorAsState(c2, tween(5000), label = "sky2")
-    val ox by animateDpAsState(dx, tween(4000), label = "dx")
-    val oy by animateDpAsState(dy, tween(4000), label = "dy")
-    val ink = Color.White.copy(alpha = if (night) 0.75f else 0.95f)
-    val card = cards[cardIndex % cards.size]
+    val a by animateColorAsState(c1, tween(8000), label = "sky1")
+    val b by animateColorAsState(c2, tween(8000), label = "sky2")
+    val ox by animateDpAsState(dx, tween(6000), label = "dx")
+    val oy by animateDpAsState(dy, tween(6000), label = "dy")
+    val ink = Color.White.copy(alpha = if (night) 0.72f else 0.96f)
+    val soft = ink.copy(alpha = ink.alpha * 0.72f)
 
     Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(a, b)))) {
-        Column(
-            Modifier.align(if (clockTop) Alignment.TopCenter else Alignment.BottomCenter).offset(x = ox, y = oy).padding(48.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(hm(nowMin), fontSize = 120.sp, fontWeight = FontWeight.Light, color = ink)
-            Text(dayLabel(today), fontSize = 28.sp, color = ink.copy(alpha = 0.8f))
-            playingNow?.let { Text("🎵 ${it.name}", fontSize = 20.sp, color = ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = 6.dp)) }
-        }
-        Crossfade(
-            targetState = card, animationSpec = tween(1200), label = "card",
-            modifier = Modifier.align(if (clockTop) Alignment.BottomCenter else Alignment.TopCenter).offset(x = -ox, y = -oy).padding(56.dp)
-        ) { c ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(c.title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = ink)
-                Spacer(Modifier.height(10.dp))
-                for (l in c.lines) Text(l, fontSize = 24.sp, color = ink.copy(alpha = 0.9f), maxLines = 1)
+        Column(Modifier.fillMaxSize().offset(x = ox, y = oy).padding(horizontal = 40.dp, vertical = 28.dp)) {
+            // Header: time, date, holidays/birthdays, music
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(hm(nowMin), fontSize = 76.sp, fontWeight = FontWeight.Light, color = ink)
+                Spacer(Modifier.width(24.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(dayLabel(today), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = ink)
+                    val special = board.holidays.map { "🏖 $it" } +
+                        birthdays.filter { nextBirthday(it.month, it.day, today) == today }.map { "🎂 יום הולדת ל${it.name}" }
+                    if (special.isNotEmpty()) Text(special.joinToString(" · "), fontSize = 20.sp, color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                playingNow?.let { Text("🎵 ${it.name}", fontSize = 18.sp, color = soft, maxLines = 1) }
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                // Who is where (the main part)
+                Glass(Modifier.weight(1.45f).fillMaxHeight()) {
+                    GlassTitle("👨‍👩‍👧‍👦 מי איפה עכשיו", ink)
+                    val people = board.people
+                    if (people.isEmpty()) Text("אין לוז היום", fontSize = 20.sp, color = soft)
+                    for (row in people.chunked(2)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 10.dp)) {
+                            for (p in row) {
+                                val (now, next) = statusText(board.slots[p].orEmpty(), nowMin, true)
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {
+                                    PersonDot(p, 40)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text(p, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
+                                        Text(now, fontSize = 17.sp, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (next.isNotBlank()) Text(next, fontSize = 15.sp, color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                // Rides, tasks, chat
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    val rides = board.rides.filter { it.time >= nowMin - 10 && it.driver != il.family.hub.sched.NONE }.take(3)
+                    Glass(Modifier.fillMaxWidth()) {
+                        GlassTitle("🚗 הסעות", ink)
+                        if (rides.isEmpty()) Text("אין הסעות קרובות", fontSize = 17.sp, color = soft)
+                        for (r in rides) Line(hm(r.time), rideText(r), driverLabel(r), ink, soft, warn = r.open)
+                    }
+                    val tasks = chat.filter { it.kind == "task" && !it.done }.takeLast(3)
+                    if (tasks.isNotEmpty() || dayChores.isNotEmpty()) Glass(Modifier.fillMaxWidth()) {
+                        GlassTitle("📌 משימות", ink)
+                        for (t in tasks) Line("", t.text, taskState(t), ink, soft, warn = t.open)
+                        for (c in dayChores.take((4 - tasks.size).coerceAtLeast(0))) Line("", c.chore.name, c.assignee.ifBlank { "לא נקבע" }, ink, soft, warn = c.assignee.isBlank())
+                    }
+                    val msgs = chat.filter { it.kind == "msg" || it.kind == "call" }.takeLast(3)
+                    if (msgs.isNotEmpty()) Glass(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                        GlassTitle("💬 בצ'אט", ink)
+                        for (m in msgs) Text(
+                            "${m.from}: ${m.text}", fontSize = 16.sp, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
             }
         }
         Text(
-            "כל מקש בשלט חוזר ללוח", fontSize = 14.sp, color = ink.copy(alpha = 0.4f),
-            modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
+            "כל מקש בשלט חוזר ללוח", fontSize = 13.sp, color = ink.copy(alpha = 0.35f),
+            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp)
         )
+    }
+}
+
+@Composable
+private fun Glass(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.11f))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp)).padding(horizontal = 20.dp, vertical = 16.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun GlassTitle(t: String, ink: Color) = Text(t, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = ink)
+
+@Composable
+private fun Line(time: String, text: String, side: String, ink: Color, soft: Color, warn: Boolean = false) {
+    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (time.isNotBlank()) {
+            Text(time, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ink)
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(text, fontSize = 17.sp, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Text(side, fontSize = 15.sp, color = if (warn) Color(0xFFFFC56B) else soft, maxLines = 1)
     }
 }
 
