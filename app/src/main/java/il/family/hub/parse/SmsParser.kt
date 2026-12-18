@@ -12,7 +12,11 @@ object SmsParser {
 
     private val strongDelivery = listOf(
         "חבילה", "חבילתך", "איסוף", "לוקר", "פיקאפ", "ממתינה לך",
-        "parcel", "package", "locker", "pickup", "pick-up", "pick up"
+        "parcel", "package", "locker", "pickup", "pick-up", "pick up", "ממתין ב", "ממתין לאיסוף"
+    )
+    /** Texts that merely confirm a purchase or announce a later notice; the actionable SMS arrives separately. */
+    private val notActionable = listOf(
+        "יתקבל קוד", "מספר קבלה", "will notify you", "יעדכן אותך", "order confirmation"
     )
     private val weakDelivery = listOf("משלוח", "delivery", "שליח")
     private val strongCoupon = listOf(
@@ -34,20 +38,24 @@ object SmsParser {
         """(?:קוד|code|מספר\s*(?:שובר|כרטיס|קופון|הזמנה|משלוח)|pin)[^A-Za-z0-9\n]{0,15}([A-Za-z0-9][A-Za-z0-9\-]{3,23})""",
         RegexOption.IGNORE_CASE
     )
+    private val afterIsRe = Regex("""(?:הינו|הוא|is)\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-]{5,29})""", RegexOption.IGNORE_CASE)
+    private val trackingRe = Regex("""\b[A-Z]{2}\d{9}[A-Z]{2}\b""")
+    private val brandRe = Regex("""לרשת(?:\s+חנויות)?\s+(.{2,40}?)\s+(?:הינו|הוא)""")
     private val longNumberRe = Regex("""\b(?!0)\d{8,20}\b""")
     private val expiryRe = Regex(
-        """(?:תוקף|(?<![א-ת])עד(?![א-ת])|valid|expires?)[^0-9]{0,15}(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2,4}))?""",
+        """(?:תוקף|(?<![א-ת])עד(?![א-ת])|valid|expires?)[^0-9]{0,30}(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2,4}))?""",
         RegexOption.IGNORE_CASE
     )
     private val withinDaysRe = Regex("""(?:תוך|within)\s*(\d{1,3})\s*(?:ימים|יום|days?)""", RegexOption.IGNORE_CASE)
     private val pointRe = Regex(
-        """(?:נקודת איסוף|נקודת החלוקה|לאיסוף (?:ב|מ)|ממתינה (?:לך )?ב|pickup point|locker)[\s:\-]*([^\n.,]{3,40})""",
+        """(?:נקודת איסוף|נקודת החלוקה|לאיסוף (?:ב|מ)|ממתינה? (?:לך )?ב|pickup point|locker)[\s:\-]*([^\n.,]{3,40})""",
         RegexOption.IGNORE_CASE
     )
 
     /** Returns "coupon", "delivery", or null when the text looks like neither. */
     fun classify(text: String): String? {
         val t = text.lowercase()
+        if (notActionable.any { t.contains(it) }) return null
         val d = strongDelivery.count { t.contains(it) } + 0.5 * weakDelivery.count { t.contains(it) }
         val c = strongCoupon.count { t.contains(it) }.toDouble()
         if (d < 1.0 && c < 1.0) return null
@@ -92,6 +100,7 @@ object SmsParser {
     }
 
     private fun detectName(sender: String, text: String): String {
+        brandRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         val t = text.lowercase()
         knownNames.firstOrNull { t.contains(it.lowercase()) }?.let { return it }
         if (sender.any { it.isLetter() }) return sender.trim()
@@ -101,7 +110,10 @@ object SmsParser {
     }
 
     private fun findCode(text: String): String? =
-        codeRe.find(text)?.groupValues?.get(1) ?: longNumberRe.find(text)?.value
+        afterIsRe.find(text)?.groupValues?.get(1)?.takeIf { c -> c.any { it.isDigit() } }
+            ?: trackingRe.find(text)?.value
+            ?: codeRe.find(text)?.groupValues?.get(1)
+            ?: longNumberRe.find(text)?.value
 
     private fun findExpiry(text: String, now: Long): Long? {
         val m = expiryRe.find(text) ?: return null

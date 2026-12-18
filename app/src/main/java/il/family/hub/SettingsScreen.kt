@@ -1,6 +1,8 @@
 package il.family.hub
 
 import android.content.Intent
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,6 +77,7 @@ fun SettingsScreen() {
         ScreenTitle("הגדרות", "משפחה, הודעות והתאמות")
         FamilyCard()
         MessagesCard()
+        SourcesCard()
         SectionCard("טיפים", "💡") {
             Text("ווידג'ט: לחיצה ארוכה על מסך הבית ← ווידג'טים ← משפחה.", fontSize = 14.sp)
             Text(
@@ -111,6 +114,33 @@ private fun MessagesCard() {
                 fontSize = 14.sp
             )
         }
+    }
+}
+
+@Composable
+private fun SourcesCard() {
+    val ctx = LocalContext.current
+    val on = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
+    SectionCard("וואטסאפ ואימייל", "📲") {
+        Text(
+            "הגישה להתראות קולטת הודעות חדשות מוואטסאפ ומג'ימייל, ושומרת רק את מה שנראה כקופון או כמשלוח. " +
+                "מאימייל נקלטים רק השולח, הנושא והשורות הראשונות, ומקבוצה מושתקת לא מגיעות התראות.",
+            fontSize = 14.sp
+        )
+        Text(
+            if (on) "הגישה להתראות פעילה ✓" else "הגישה להתראות כבויה",
+            fontSize = 13.sp,
+            color = if (on) Palette.Teal else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Button(
+            onClick = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (on) "ניהול הגישה להתראות" else "הפעלת הגישה להתראות") }
+        Text(
+            "קופונים ישנים מקבוצה: בוואטסאפ פותחים את הקבוצה ← שלוש נקודות ← עוד ← ייצוא צ'אט ← ללא מדיה ← משפחה. " +
+                "קופון ששלחתם כתמונה לא ייקלט.",
+            fontSize = 14.sp
+        )
     }
 }
 
