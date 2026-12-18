@@ -15,13 +15,13 @@ object Actions {
         val upd = d.copy(collected = true, collectedAt = now, collectedBy = Sync.deviceName(ctx), updatedAt = now)
         AppDb.get(ctx).deliveries().update(upd)
         Sync.pushDelivery(ctx, upd)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     suspend fun deleteDelivery(ctx: Context, d: Delivery) {
         Sync.pushDelivery(ctx, d.copy(updatedAt = System.currentTimeMillis()), deleted = true)
         AppDb.get(ctx).deliveries().delete(d)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     /** [amount] null means "use it all". */
@@ -43,7 +43,7 @@ object Actions {
         val updated = c.copy(remaining = newRem, used = full, updatedAt = now).logged(Sync.deviceName(ctx), what, now)
         db.coupons().update(updated)
         Sync.pushCoupon(ctx, updated)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     /** Takes back the last use of a coupon (or the "used" mark when no amount was tracked). */
@@ -64,7 +64,7 @@ object Actions {
             .logged(Sync.deviceName(ctx), "בוטל שימוש" + (last?.let { " של ${fmtMoney(it.amount)}" } ?: ""), now)
         db.coupons().update(updated)
         Sync.pushCoupon(ctx, updated)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     suspend fun setBarcode(ctx: Context, c: Coupon, text: String, format: String) {
@@ -87,7 +87,7 @@ object Actions {
         val id = AppDb.get(ctx).coupons().insert(c)
         if (id == -1L) return false
         Sync.pushCoupon(ctx, c.copy(id = id))
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
         return true
     }
 
@@ -96,7 +96,7 @@ object Actions {
         Sync.pushCoupon(ctx, c.copy(updatedAt = System.currentTimeMillis()), deleted = true)
         db.coupons().deleteUses(c.id)
         db.coupons().delete(c)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     /**
@@ -141,7 +141,7 @@ object Actions {
                 removed++
             }
         }
-        if (removed > 0) FamilyWidget().updateAll(ctx)
+        if (removed > 0) updateWidgets(ctx)
         return removed
     }
 
@@ -196,7 +196,7 @@ object Actions {
             val id = db.coupons().insert(n)
             if (id != -1L) Sync.pushCoupon(ctx, n.copy(id = id))
         }
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     /** Saves a voucher edited by hand, and optionally more vouchers (codes) found in its message. */
@@ -228,7 +228,7 @@ object Actions {
             val id = db.coupons().insert(n)
             if (id != -1L) Sync.pushCoupon(ctx, n.copy(id = id))
         }
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 }
 

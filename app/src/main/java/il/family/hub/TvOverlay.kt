@@ -50,37 +50,47 @@ object TvOverlay {
 
     private fun px(ctx: Context, dp: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, ctx.resources.displayMetrics).toInt()
 
-    /** Shows one notification in the top corner for [ms]; a newer one replaces it. */
+    private class Item(val icon: String, val title: String, val text: String, val accent: Int, val ms: Long)
+    private val queue = ArrayDeque<Item>()
+
+    /** Shows a notification in the top corner for [ms]; others wait their turn (a call goes first). */
     fun show(ctx: Context, icon: String, title: String, text: String, accent: Int, ms: Long = 12_000) {
         val app = ctx.applicationContext
         if (!allowed(app)) return
         main.post {
-            val wm = app.getSystemService(WindowManager::class.java) ?: return@post
-            current?.let { old -> try { wm.removeView(old) } catch (_: Exception) { } }
-            current = null
-            val v = view(app, icon, title, text, accent)
-            val lp = WindowManager.LayoutParams(
-                px(app, 460f), WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.RIGHT
-                x = px(app, 48f)
-                y = px(app, 27f)
-            }
-            try {
-                wm.addView(v, lp)
-                current = v
-            } catch (_: Exception) {
-                return@post
-            }
-            main.postDelayed({
-                try { wm.removeView(v) } catch (_: Exception) { }
-                if (current === v) current = null
-            }, ms)
+            val item = Item(icon, title, text, accent, ms)
+            if (icon == "📣") queue.addFirst(item) else queue.addLast(item)
+            if (current == null) next(app)
         }
+    }
+
+    private fun next(app: Context) {
+        val item = queue.removeFirstOrNull() ?: return
+        val wm = app.getSystemService(WindowManager::class.java) ?: return
+        val v = view(app, item.icon, item.title, item.text, item.accent)
+        val lp = WindowManager.LayoutParams(
+            px(app, 460f), WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.RIGHT
+            x = px(app, 48f)
+            y = px(app, 27f)
+        }
+        try {
+            wm.addView(v, lp)
+            current = v
+        } catch (_: Exception) {
+            current = null
+            return
+        }
+        main.postDelayed({
+            try { wm.removeView(v) } catch (_: Exception) { }
+            current = null
+            main.postDelayed({ next(app) }, 600)
+        }, item.ms)
     }
 
     private fun view(ctx: Context, icon: String, title: String, text: String, accent: Int): View {

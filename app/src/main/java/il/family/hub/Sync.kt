@@ -484,7 +484,7 @@ object Sync {
             for (d in fam.collection("birthdays").get().await().documents) {
                 applyBirthday(ctx, d.id, d.data ?: continue)
             }
-            FamilyWidget().updateAll(ctx)
+            updateWidgets(ctx)
             setStatus(ctx, "מסונכרן ${stamp()}")
         } catch (e: CancellationException) {
             throw e
@@ -523,7 +523,7 @@ object Sync {
                     snap.documentChanges.forEach { ch ->
                         if (ch.type != DocumentChange.Type.REMOVED) apply(ch.document.id, ch.document.data)
                     }
-                    FamilyWidget().updateAll(appCtx)
+                    updateWidgets(appCtx)
                     setStatus(appCtx, "מסונכרן ${stamp()}")
                 }
             }
@@ -547,7 +547,7 @@ object Sync {
                             applyCoupon(appCtx, ch.document.id, ch.document.data, false)
                         }
                     }
-                    FamilyWidget().updateAll(appCtx)
+                    updateWidgets(appCtx)
                     setStatus(appCtx, "מסונכרן ${stamp()}")
                 }
             },
@@ -563,7 +563,7 @@ object Sync {
                             applyDelivery(appCtx, ch.document.id, ch.document.data, false)
                         }
                     }
-                    FamilyWidget().updateAll(appCtx)
+                    updateWidgets(appCtx)
                     setStatus(appCtx, "מסונכרן ${stamp()}")
                 }
             }

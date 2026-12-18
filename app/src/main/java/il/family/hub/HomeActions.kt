@@ -17,7 +17,7 @@ object HomeActions {
         val upd = c.copy(id = existing?.id ?: 0, updatedAt = System.currentTimeMillis())
         if (existing == null) dao.insert(upd) else dao.update(upd)
         Sync.pushChore(ctx, upd)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
         return upd
     }
 
@@ -28,7 +28,7 @@ object HomeActions {
         db.choreItems().deleteForChore(c.key)
         Sync.pushChore(ctx, c.copy(updatedAt = now), deleted = true)
         db.chores().delete(c)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     suspend fun saveItem(ctx: Context, i: ChoreItem) {
@@ -37,13 +37,13 @@ object HomeActions {
         val upd = i.copy(id = existing?.id ?: 0, updatedAt = System.currentTimeMillis())
         if (existing == null) dao.insert(upd) else dao.update(upd)
         Sync.pushChoreItem(ctx, upd)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     suspend fun deleteItem(ctx: Context, i: ChoreItem) {
         Sync.pushChoreItem(ctx, i.copy(updatedAt = System.currentTimeMillis()), deleted = true)
         AppDb.get(ctx).choreItems().delete(i)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     /** Ticks a chore on or off for that day (fixed chores get an item the first time). */
@@ -75,12 +75,12 @@ object HomeActions {
         val upd = b.copy(id = existing?.id ?: 0, updatedAt = System.currentTimeMillis())
         if (existing == null) dao.insert(upd) else dao.update(upd)
         Sync.pushBirthday(ctx, upd)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     suspend fun deleteBirthday(ctx: Context, b: Birthday) {
         Sync.pushBirthday(ctx, b.copy(updatedAt = System.currentTimeMillis()), deleted = true)
         AppDb.get(ctx).birthdays().delete(b)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 }

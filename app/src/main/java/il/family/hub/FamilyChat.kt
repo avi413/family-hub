@@ -92,7 +92,7 @@ object FamilyChat {
         val p = prefs(ctx)
         if (p.getString("open_tasks", "") != json) {
             p.edit().putString("open_tasks", json).apply()
-            bgScope.launch { try { FamilyWidget().updateAll(ctx) } catch (_: Exception) { } }
+            bgScope.launch { try { updateWidgets(ctx) } catch (_: Exception) { } }
         }
     }
 

@@ -171,7 +171,7 @@ object Ingest {
                 Notifier.show(ctx, 10_000 + id.toInt(), "קופון חדש: ${p.store}", "נקלט קופון$amount$exp$many")
             }
         }
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
         val r = when {
             saved > 0 -> Result.COUPON
             updated > 0 -> Result.UPDATED
@@ -197,7 +197,7 @@ object Ingest {
             val code = p.code?.let { ", קוד $it" } ?: ""
             Notifier.show(ctx, 20_000 + id.toInt(), "משלוח לאיסוף: ${p.carrier}", "חבילה מחכה$where$code")
         }
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
         return Result.DELIVERY
     }
 }
