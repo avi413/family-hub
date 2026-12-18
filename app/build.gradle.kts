@@ -35,6 +35,16 @@ android {
         release {
             isMinifyEnabled = false
         }
+        // A small, fast build for TV boxes with little storage and memory (only the "lite" one is published).
+        create("tv") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            matchingFallbacks += listOf("debug")
+        }
     }
 
     compileOptions {
