@@ -62,12 +62,17 @@ import il.family.hub.sched.dayLabel
 import il.family.hub.sched.hm
 import il.family.hub.sched.parseScan
 import il.family.hub.sched.nextBirthday
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import java.util.UUID
+
+/** Saving must outlive the dialog: a scope tied to the dialog is cancelled the moment it closes, half way through. */
+private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /** Photo in, entries out: first say who it is for, then read a timetable or a party invitation and confirm before anything is saved. */
 @Composable
@@ -238,7 +243,7 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
         confirmEnabled = chosen > 0,
         onDismiss = onDismiss,
         onConfirm = {
-            scope.launch(Dispatchers.IO) {
+            saveScope.launch {
                 var added = 0
                 val days = mutableSetOf<Int>()
                 val keep = if (replaceOld) emptyList() else existing
@@ -395,7 +400,7 @@ private fun PartyReview(p: ScanParty, who: String, kids: List<String>, onDismiss
         onDismiss = onDismiss,
         onConfirm = {
             val d = LocalDate.ofEpochDay(date)
-            scope.launch(Dispatchers.IO) {
+            saveScope.launch {
                 ScheduleActions.addNew(
                     ctx, "$eventType של ${name.trim()}".trim(), invitee.trim(), FLEX, 0, start, minOf(start + 120, 23 * 60 + 59),
                     place, "", "", date
