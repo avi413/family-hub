@@ -88,3 +88,42 @@ class NoRideTest {
         assertFalse(il.family.hub.involves(o, "יוסי", "child"))
     }
 }
+
+class ChoreBirthdayTest {
+    private val sunday = LocalDate.of(2026, 12, 20).toEpochDay()
+
+    @Test fun fixedChoreFollowsDayMask() {
+        // Sunday and Tuesday
+        val dog = il.family.hub.data.Chore(key = "dog", name = "הכלב", assignee = "יואב", days = (1 shl 0) or (1 shl 2))
+        val r = choreOccurrences(listOf(dog), emptyList(), sunday, sunday + 6)
+        assertEquals(listOf(sunday, sunday + 2), r.map { it.date })
+        assertEquals("יואב", r[0].assignee)
+    }
+
+    @Test fun itemOverridesAssigneeAndDone() {
+        val dog = il.family.hub.data.Chore(key = "dog", name = "הכלב", assignee = "יואב", days = 1)
+        val item = il.family.hub.data.ChoreItem(key = sessionKey("dog", sunday), choreKey = "dog", date = sunday, assignee = "נועה", done = true)
+        val r = choreOccurrences(listOf(dog), listOf(item), sunday, sunday)
+        assertEquals("נועה", r[0].assignee)
+        assertTrue(r[0].done)
+    }
+
+    @Test fun variableChoreOnlyThroughItems() {
+        val dishes = il.family.hub.data.Chore(key = "d", name = "כלים", days = 0)
+        val item = il.family.hub.data.ChoreItem(key = "i", choreKey = "d", date = sunday + 1, assignee = "דנה")
+        assertEquals(1, choreOccurrences(listOf(dishes), listOf(item), sunday, sunday + 6).size)
+        assertTrue(choreOccurrences(listOf(dishes), listOf(item), sunday + 2, sunday + 6).isEmpty())
+    }
+
+    @Test fun nextBirthdayRollsToNextYear() {
+        assertEquals(LocalDate.of(2027, 3, 5).toEpochDay(), nextBirthday(3, 5, sunday))
+        assertEquals(sunday, nextBirthday(12, 20, sunday))
+        assertEquals(LocalDate.of(2027, 2, 28).toEpochDay(), nextBirthday(2, 29, sunday))
+    }
+
+    @Test fun ageOnlyWithBirthYear() {
+        val next = LocalDate.of(2027, 3, 5).toEpochDay()
+        assertEquals(10, turning(2017, next))
+        assertEquals(null, turning(0, next))
+    }
+}

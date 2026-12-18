@@ -29,7 +29,9 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import il.family.hub.data.AppDb
+import il.family.hub.sched.choreOccurrences
 import il.family.hub.sched.hm
+import il.family.hub.sched.nextBirthday
 import il.family.hub.sched.needsPickup
 import il.family.hub.sched.occurrences
 import java.time.LocalDate
@@ -54,10 +56,15 @@ class FamilyWidget : GlanceAppWidget() {
         val todays = occurrences(db.activities().everything(), db.sessions().everything(), today, today)
             .filter { !it.cancelled && it.endMin >= nowMin }
 
+        val openChores = choreOccurrences(db.chores().everything(), db.choreItems().everything(), today, today).count { !it.done }
+        val birthdaysToday = db.birthdays().everything().filter { nextBirthday(it.month, it.day, today) == today }
+
         val lines = buildList {
+            birthdaysToday.forEach { add("🎂 יום הולדת ל${it.name}") }
             todays.take(3).forEach { o ->
                 add("📅 ${hm(o.startMin)} ${o.activity.name} · ${o.activity.who}" + if (o.needsPickup()) " ⚠" else "")
             }
+            if (openChores > 0) add("🧹 $openChores מטלות להיום")
             deliveries.take(if (todays.isEmpty()) 2 else 1).forEach { d ->
                 add("📦 ${d.carrier}" + (d.pickupPoint?.let { " · $it" } ?: ""))
             }
@@ -65,7 +72,7 @@ class FamilyWidget : GlanceAppWidget() {
                 add("🎟 ${c.store}" + (c.remaining?.let { " · ${fmtMoney(it)}" } ?: "") + (c.expiry?.let { " · עד ${fmtDate(it)}" } ?: ""))
             }
         }
-        provideContent { WidgetContent(deliveries.size, coupons.size, fmtMoney(balance), lines) }
+        provideContent { WidgetContent(deliveries.size, coupons.size, fmtMoney(balance), lines.take(6)) }
     }
 }
 

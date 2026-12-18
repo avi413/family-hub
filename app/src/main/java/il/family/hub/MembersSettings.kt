@@ -106,6 +106,9 @@ fun AlertsCard() {
     var pickupOn by remember { mutableStateOf(Alerts.pickupOn(ctx)) }
     var equipOn by remember { mutableStateOf(Alerts.equipOn(ctx)) }
     var equipMin by remember { mutableIntStateOf(Alerts.equipMin(ctx)) }
+    var choresOn by remember { mutableStateOf(Alerts.choresOn(ctx)) }
+    var bdOn by remember { mutableStateOf(Alerts.birthdaysOn(ctx)) }
+    var bdOffsets by remember { mutableStateOf(Alerts.bdOffsets(ctx).toSet()) }
     SectionCard("התראות", "🔔") {
         SwitchRow("תזכורת לפני חוג או פעילות", activityOn) { activityOn = it; Alerts.setActivityOn(ctx, it) }
         if (activityOn) {
@@ -133,6 +136,23 @@ fun AlertsCard() {
             OutlinedButton(onClick = {
                 android.app.TimePickerDialog(ctx, { _, h, m -> equipMin = h * 60 + m; Alerts.setEquipMin(ctx, equipMin) }, equipMin / 60, equipMin % 60, true).show()
             }) { Text("שעת ההתראה ${hm(equipMin)}") }
+        }
+        SwitchRow("תזכורת למטלות (למי ששויך)", choresOn) { choresOn = it; Alerts.setChoresOn(ctx, it) }
+        SwitchRow("ימי הולדת", bdOn) { bdOn = it; Alerts.setBirthdaysOn(ctx, it) }
+        if (bdOn) {
+            Text("מתי להתריע? אפשר לבחור כמה (בשעה 9:00).", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "ביום עצמו", 1 to "יום לפני", 3 to "3 ימים לפני", 7 to "שבוע לפני").forEach { (d, label) ->
+                    FilterChip(
+                        selected = d in bdOffsets,
+                        onClick = {
+                            bdOffsets = if (d in bdOffsets) bdOffsets - d else bdOffsets + d
+                            Alerts.setBdOffsets(ctx, bdOffsets)
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
         }
         Text(
             "התזכורות נבדקות בערך כל רבע שעה, לכן הזמן מדויק עד כ-15 דקות.",
