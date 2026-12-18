@@ -103,7 +103,13 @@ object Ingest {
                     val old = existing ?: db.coupons().byHash(coupon.hash)
                     if (old != null) {
                         val unused = old.remaining == old.initialAmount
+                        // A code read short by an older version (146113495 instead of 146113495-7224) is corrected.
+                        val better = code?.takeIf { c ->
+                            c != old.code && (old.code.isNullOrBlank() || c.startsWith(old.code + "-") || codes.size == 1) &&
+                                db.coupons().everything().none { it.id != old.id && it.code == c }
+                        }
                         val fixed = old.copy(
+                            code = better ?: old.code,
                             store = if (p.store != "לא זוהה") p.store else old.store,
                             initialAmount = if (unused && p.amount != null) p.amount else old.initialAmount,
                             remaining = if (unused && p.amount != null) p.amount else old.remaining,
@@ -114,7 +120,7 @@ object Ingest {
                         if (fixed != old) {
                             val now = System.currentTimeMillis()
                             val changes = listOfNotNull(
-                                "חנות".takeIf { fixed.store != old.store }, "סכום".takeIf { fixed.initialAmount != old.initialAmount },
+                                "קוד".takeIf { fixed.code != old.code }, "חנות".takeIf { fixed.store != old.store }, "סכום".takeIf { fixed.initialAmount != old.initialAmount },
                                 "תוקף".takeIf { fixed.expiry != old.expiry }, "הערה".takeIf { fixed.note != old.note }
                             ).joinToString(", ")
                             val logged = fixed.logged(Sync.deviceName(ctx), "עודכן מהודעה" + if (changes.isNotEmpty()) ": $changes" else "", now).copy(updatedAt = now)
