@@ -71,6 +71,7 @@ fun HubApp() {
     val choreItems by db.choreItems().all().collectAsState(initial = emptyList())
     val birthdays by db.birthdays().all().collectAsState(initial = emptyList())
     var weekMode by remember { mutableIntStateOf(0) }
+    var showScan by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
@@ -163,13 +164,17 @@ fun HubApp() {
                         onUse = { c, amount -> inBackground { Actions.useCoupon(ctx, c, amount) } },
                         onDelete = { c -> inBackground { Actions.deleteCoupon(ctx, c) } }
                     )
-                    3 -> WeekScreen(activities, sessions, members, chores, choreItems, birthdays, weekMode, { weekMode = it }, showAddActivity) { showAddActivity = false }
+                    3 -> WeekScreen(activities, sessions, members, chores, choreItems, birthdays, weekMode, { weekMode = it }, { showScan = true }, showAddActivity) { showAddActivity = false }
                     else -> SettingsScreen()
                 }
             }
         }
     }
     if (showAdd) AddDialog(onDone = { showAdd = false })
+    val sharedPhoto = ScanInbox.uri
+    if (showScan || sharedPhoto != null) {
+        ScanDialog(sharedPhoto, members, activities) { showScan = false; ScanInbox.uri = null }
+    }
 }
 
 @Composable

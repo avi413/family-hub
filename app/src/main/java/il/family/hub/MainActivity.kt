@@ -40,6 +40,12 @@ class MainActivity : ComponentActivity() {
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
         val ctx = applicationContext
+        if (intent.type?.startsWith("image/") == true) {
+            @Suppress("DEPRECATION")
+            val img = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            if (img != null) ScanInbox.uri = img
+            return
+        }
         @Suppress("DEPRECATION")
         val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
         if (stream != null) {

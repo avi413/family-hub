@@ -1,0 +1,45 @@
+package il.family.hub.sched
+
+import org.json.JSONObject
+
+data class ScanLesson(val day: Int, val subject: String, val start: Int, val end: Int, val room: String, val note: String)
+
+data class ScanParty(val celebrant: String, val day: Int, val month: Int, val year: Int, val startMin: Int?, val place: String)
+
+data class ScanResult(val kind: String, val child: String, val lessons: List<ScanLesson>, val party: ScanParty?)
+
+/** "08:00", "8:00" or "8.00" to minutes after midnight; null when it is not a time. */
+fun parseHm(s: String?): Int? {
+    val m = Regex("""(\d{1,2})[:.](\d{2})""").find(s ?: return null) ?: return null
+    val h = m.groupValues[1].toInt()
+    val min = m.groupValues[2].toInt()
+    return if (h in 0..23 && min in 0..59) h * 60 + min else null
+}
+
+/** Reads the model's JSON answer; drops entries that make no sense (bad day, no subject, no time). */
+fun parseScan(raw: String): ScanResult {
+    val text = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+    val o = JSONObject(text)
+    val kind = o.optString("kind", "other")
+    val lessons = mutableListOf<ScanLesson>()
+    val arr = o.optJSONArray("lessons")
+    if (arr != null) {
+        for (i in 0 until arr.length()) {
+            val l = arr.optJSONObject(i) ?: continue
+            val day = l.optInt("day", -1)
+            val subject = l.optString("subject", "").trim()
+            val start = parseHm(l.optString("start", "")) ?: continue
+            if (day !in 0..6 || subject.isBlank()) continue
+            var end = parseHm(l.optString("end", "")) ?: (start + 45)
+            if (end <= start) end = start + 45
+            lessons += ScanLesson(day, subject, start, end, l.optString("room", "").trim(), l.optString("equipment", "").trim())
+        }
+    }
+    val celebrant = o.optString("celebrant", "").trim()
+    val dayN = o.optInt("partyDay", 0)
+    val monthN = o.optInt("partyMonth", 0)
+    val party = if (kind == "party" && celebrant.isNotBlank() && dayN in 1..31 && monthN in 1..12) {
+        ScanParty(celebrant, dayN, monthN, o.optInt("partyYear", 0), parseHm(o.optString("partyTime", "")), o.optString("place", "").trim())
+    } else null
+    return ScanResult(kind, o.optString("childName", "").trim(), lessons, party)
+}

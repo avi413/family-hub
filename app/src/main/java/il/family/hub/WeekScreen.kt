@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -393,7 +394,7 @@ private fun LessonCard(l: Activity, onClick: () -> Unit) {
 fun WeekScreen(
     activities: List<Activity>, sessions: List<Session>, members: List<Member>,
     chores: List<Chore>, choreItems: List<ChoreItem>, birthdays: List<Birthday>,
-    mode: Int, onMode: (Int) -> Unit, showAdd: Boolean, onAddDone: () -> Unit
+    mode: Int, onMode: (Int) -> Unit, onScan: () -> Unit, showAdd: Boolean, onAddDone: () -> Unit
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -435,6 +436,7 @@ fun WeekScreen(
         FilterChip(selected = mode == 1, onClick = { onMode(1) }, label = { Text("מערכת שעות") })
         FilterChip(selected = mode == 2, onClick = { onMode(2) }, label = { Text("מטלות") })
         FilterChip(selected = mode == 3, onClick = { onMode(3) }, label = { Text("ימי הולדת") })
+        AssistChip(onClick = onScan, label = { Text("📷 סריקה מתמונה") })
     }
     when (mode) {
     2 -> ChoresScreen(chores, choreItems, allNames, showAdd, onAddDone, Modifier.weight(1f))
