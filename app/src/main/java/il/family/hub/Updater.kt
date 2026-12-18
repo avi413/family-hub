@@ -62,52 +62,52 @@ object Updater {
         }
     }
 
-    private suspend fun download(ctx: Context, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
-        val dir = File(ctx.cacheDir, "updates").also { it.mkdirs() }
-        val f = File(dir, "update.apk")
-        // The TV build updates from its own small file.
+    /**
+     * Downloads the newest build straight into the installer (no copy in between, which matters on TV boxes with
+     * little storage), then asks Android to install it.
+     */
+    private suspend fun downloadAndInstall(ctx: Context, onProgress: (Int) -> Unit) = withContext(Dispatchers.IO) {
+        File(ctx.cacheDir, "updates").deleteRecursively() // copies left by older versions of the updater
         val c = open(BASE + if (BuildConfig.BUILD_TYPE == "tv") "family-hub-tv.apk" else "family-hub-lite.apk")
+        val pi = ctx.packageManager.packageInstaller
+        var id = -1
         try {
+            val code = c.responseCode
+            if (code != 200) throw java.io.IOException("HTTP $code")
             val total = c.contentLengthLong
-            var done = 0L
-            var last = -1
-            c.inputStream.use { inp ->
-                f.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = inp.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        done += n
-                        if (total > 0) {
-                            val p = (done * 100 / total).toInt()
-                            if (p != last) { last = p; onProgress(p) }
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            if (total > 0) params.setSize(total)
+            // From the second self-update on, Android 12+ can install without asking again.
+            if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            id = pi.createSession(params)
+            pi.openSession(id).use { s ->
+                c.inputStream.use { inp ->
+                    s.openWrite("update", 0, if (total > 0) total else -1).use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var done = 0L
+                        var last = -1
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            if (total > 0) {
+                                val p = (done * 100 / total).toInt()
+                                if (p != last) { last = p; onProgress(p) }
+                            }
                         }
+                        s.fsync(out)
                     }
                 }
+                val intent = Intent(ctx, UpdateReceiver::class.java).setAction("il.family.hub.UPDATE_STATUS")
+                val pending = PendingIntent.getBroadcast(ctx, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+                s.commit(pending.intentSender)
             }
+        } catch (e: Exception) {
+            if (id >= 0) try { pi.abandonSession(id) } catch (_: Exception) { }
+            throw e
         } finally {
             c.disconnect()
-        }
-        f
-    }
-
-    private fun install(ctx: Context, apk: File) {
-        val pi = ctx.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-        // From the second self-update on, Android 12+ can install without asking again.
-        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-        val id = pi.createSession(params)
-        pi.openSession(id).use { s ->
-            apk.inputStream().use { inp ->
-                s.openWrite("update", 0, apk.length()).use { out ->
-                    inp.copyTo(out)
-                    s.fsync(out)
-                }
-            }
-            val intent = Intent(ctx, UpdateReceiver::class.java).setAction("il.family.hub.UPDATE_STATUS")
-            val pending = PendingIntent.getBroadcast(ctx, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-            s.commit(pending.intentSender)
         }
     }
 
@@ -124,12 +124,28 @@ object Updater {
                 "צריך לאשר לאפליקציה להתקין עדכונים: הגדרות ← העדפות מכשיר ← אבטחה והגבלות ← מקורות לא ידועים ← משפחה. אחר כך לחצו עדכון שוב."
             }
         }
-        return try {
-            val apk = download(ctx, onProgress)
-            withContext(Dispatchers.IO) { install(ctx, apk) }
-            null
-        } catch (e: Exception) {
-            "העדכון נכשל (${e.javaClass.simpleName}). בדקו חיבור ונסו שוב."
+        var lastError: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                downloadAndInstall(ctx, onProgress)
+                return null
+            } catch (e: Exception) {
+                lastError = e
+                val m = e.message.orEmpty()
+                // No point retrying when the box is full.
+                if (m.contains("space", true) || m.contains("ENOSPC") || m.contains("allocate", true)) break
+                kotlinx.coroutines.delay(3000L * attempt)
+            }
+        }
+        val e = lastError ?: return null
+        val m = e.message.orEmpty()
+        return when {
+            m.contains("space", true) || m.contains("ENOSPC") || m.contains("allocate", true) ->
+                "אין מספיק מקום פנוי במכשיר. פנו מקום (הגדרות ← אחסון) ונסו שוב."
+            m.startsWith("HTTP") -> "הגרסה החדשה עוד לא מוכנה להורדה ($m). נסו שוב בעוד כמה דקות."
+            e is java.net.SocketTimeoutException || e is java.net.UnknownHostException ->
+                "אין חיבור יציב לאינטרנט. בדקו את החיבור ונסו שוב."
+            else -> "העדכון נכשל (${e.javaClass.simpleName}: ${m.take(80)}). נסו שוב."
         }
     }
 }
