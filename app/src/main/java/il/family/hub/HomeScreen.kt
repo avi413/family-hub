@@ -83,6 +83,15 @@ fun setDriver(ctx: android.content.Context, r: Ride, driver: String) {
     }
 }
 
+/** The activity happens at home or online: no rides on any day (and none for the session of that day). */
+fun noRides(ctx: android.content.Context, r: Ride) {
+    val o = r.occ
+    bgScope.launch {
+        ScheduleActions.saveActivity(ctx, o.activity.copy(defDrop = NONE, defPickup = NONE))
+        o.session?.let { ScheduleActions.saveSession(ctx, it.copy(dropoff = NONE, pickup = NONE)) }
+    }
+}
+
 fun peopleOf(members: List<Member>) = members.map { it.name to it.role }
 
 @Composable
@@ -282,7 +291,10 @@ fun HomeScreen(
     }
 
     editRide?.let { r ->
-        RideDialog(r, members, onDismiss = { editRide = null }) { driver ->
+        RideDialog(r, members, onDismiss = { editRide = null }, onNoRides = {
+            editRide = null
+            noRides(ctx, r)
+        }) { driver ->
             editRide = null
             setDriver(ctx, r, driver)
         }
@@ -295,7 +307,7 @@ fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun RideDialog(r: Ride, members: List<Member>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun RideDialog(r: Ride, members: List<Member>, onDismiss: () -> Unit, onNoRides: () -> Unit, onSave: (String) -> Unit) {
     var driver by remember { mutableStateOf(r.driver) }
     val parents = members.filter { it.role == "parent" }.map { it.name }
     AlertDialog(
@@ -307,6 +319,7 @@ private fun RideDialog(r: Ride, members: List<Member>, onDismiss: () -> Unit, on
                 Text("${dayLabel(r.occ.date)} · ${hm(r.time)}" + if (r.place.isNotBlank()) " · ${r.place}" else "", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 PersonPicker(if (r.pickup) "מי אוסף" else "מי מביא", driver, members.map { it.name }, parents) { driver = it }
                 Text("משנה רק את היום הזה. לשינוי קבוע ערכו את החוג בלשונית לוז.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = onNoRides, modifier = Modifier.fillMaxWidth()) { Text("🏠 מהבית או אונליין · בלי הסעות בכלל") }
             }
         },
         confirmButton = { Button(onClick = { onSave(driver) }) { Text("שמירה") } },

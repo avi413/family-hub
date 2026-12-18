@@ -41,6 +41,14 @@ data class DayBoard(
 
 const val EVERYONE = "כל המשפחה"
 
+private val remoteWords = listOf("זום", "zoom", "אונליין", "online", "וירטואל", "מקוון", "טימס", "teams", "meet", "מהבית")
+
+/** A lesson or activity done from home or online (Zoom, for example): nobody needs to drive. */
+fun Activity.remote(): Boolean {
+    val t = "$name $place".lowercase()
+    return remoteWords.any { t.contains(it) } || place.trim() in setOf("בית", "בבית", "הבית")
+}
+
 private fun same(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
 
 /**
@@ -70,7 +78,7 @@ fun buildDay(day: Long, activities: List<Activity>, sessions: List<Session>, mem
     val rides = mutableListOf<Ride>()
     for (o in occs) {
         val w = o.activity.who.trim()
-        if (w == EVERYONE || parents.any { same(it, w) }) continue
+        if (w == EVERYONE || parents.any { same(it, w) } || o.activity.remote()) continue
         if (o.dropoff != NONE) rides += Ride(o, false, o.startMin, w, o.activity.name, o.activity.place, o.dropoff)
         if (o.pickup != NONE) rides += Ride(o, true, o.endMin, w, o.activity.name, o.activity.place, o.pickup)
     }
