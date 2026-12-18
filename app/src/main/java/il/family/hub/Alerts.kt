@@ -18,11 +18,28 @@ object Alerts {
         "sf_on", "sf_offsets", "sl_on", "sl_offsets", "sl_kids"
     )
 
+    /**
+     * The family's time zone (from the admin's phone), used on the family TV: a TV box set to another zone would
+     * otherwise show the wrong time, day and reminders.
+     */
+    fun setFamilyZone(ctx: Context, id: String) {
+        val tz = java.util.TimeZone.getTimeZone(id)
+        if (tz.id != id) return // unknown zone name
+        p(ctx).edit().putString("family_tz", id).apply()
+        java.util.TimeZone.setDefault(tz)
+    }
+
+    /** At start-up on the family TV. */
+    fun applyFamilyZone(ctx: Context) {
+        if (!Access.display(ctx)) return
+        p(ctx).getString("family_tz", null)?.let { java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(it)) }
+    }
+
     /** The admin's reminder settings also decide what the family TV shows (families/{code}/config/alerts). */
     fun share(ctx: Context) {
         if (Access.role.value != Role.ADMIN || Access.display(ctx)) return
         val all = p(ctx).all
-        val map = SHARED.mapNotNull { k -> all[k]?.let { k to it } }.toMap()
+        val map = SHARED.mapNotNull { k -> all[k]?.let { k to it } }.toMap() + ("tz" to java.time.ZoneId.systemDefault().id)
         bgScope.launch {
             try { Sync.familyRef(ctx)?.collection("config")?.document("alerts")?.set(map)?.await() } catch (_: Exception) { }
         }
@@ -32,6 +49,7 @@ object Alerts {
     suspend fun pullShared(ctx: Context) {
         val doc = try { Sync.familyRef(ctx)?.collection("config")?.document("alerts")?.get()?.await() } catch (_: Exception) { null } ?: return
         if (!doc.exists()) return
+        doc.getString("tz")?.let { setFamilyZone(ctx, it) }
         val e = p(ctx).edit()
         for (k in SHARED) when (val v = doc.get(k)) {
             is Boolean -> e.putBoolean(k, v)

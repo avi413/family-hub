@@ -409,7 +409,8 @@ fun WeekScreen(
     var wakeFor by remember { mutableStateOf<String?>(null) }
 
     val today = LocalDate.now().toEpochDay()
-    val weekStart = today - weekdayOf(today) + offset * 7L
+    // From today on (past days of a calendar week are not what anyone looks for); the arrows move a week at a time.
+    val weekStart = today + offset * 7L
     val occs = remember(activities, sessions, weekStart) {
         occurrences(activities.filter { !it.key.startsWith("frame-") }, sessions, weekStart, weekStart + 6)
     }
@@ -459,15 +460,15 @@ fun WeekScreen(
         if (mode == 0) {
             item {
                 ScreenTitle(
-                    if (offset == 0) "השבוע" else "שבוע ${short(weekStart)}",
-                    "${short(weekStart)} – ${short(weekStart + 6)}" + if (missing > 0) " · ⚠ $missing ללא איסוף" else ""
+                    if (offset == 0) "7 הימים הקרובים" else if (offset > 0) "בעוד ${offset * 7} ימים" else "לפני ${-offset * 7} ימים",
+                    "${short(weekStart)}-${short(weekStart + 6)}" + if (missing > 0) " · ⚠ $missing ללא איסוף" else ""
                 )
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { offset-- }) { Text("שבוע קודם") }
+                    TextButton(onClick = { offset-- }) { Text("7 ימים אחורה") }
                     if (offset != 0) TextButton(onClick = { offset = 0 }) { Text("היום") }
-                    TextButton(onClick = { offset++ }) { Text("שבוע הבא") }
+                    TextButton(onClick = { offset++ }) { Text("7 ימים קדימה") }
                 }
             }
             if (activities.none { it.kind != SCHOOL && it.kind != VACATION && !it.key.startsWith("frame-") }) {

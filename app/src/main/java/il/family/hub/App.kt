@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        Alerts.applyFamilyZone(this)
         Notifier.ensureChannel(this)
         // Firebase AI Logic only answers apps that pass App Check. This build is installed by hand, so it uses the
         // debug provider: each phone makes its own secret, which is then allowed once in the Firebase console.
