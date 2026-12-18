@@ -100,6 +100,22 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
     }
 }
 
+private val SCHOOL_OFFSETS = listOf(90 to "שעה וחצי", 60 to "שעה", 45 to "45 דקות", 30 to "חצי שעה", 15 to "רבע שעה", 0 to "בתחילת השיעור")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OffsetChips(options: List<Pair<Int, String>>, selected: Set<Int>, onChange: (Set<Int>) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (min, label) ->
+            FilterChip(
+                selected = min in selected,
+                onClick = { onChange(if (min in selected) selected - min else selected + min) },
+                label = { Text(label) }
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlertsCard() {
@@ -109,6 +125,11 @@ fun AlertsCard() {
     var pickupOn by remember { mutableStateOf(Alerts.pickupOn(ctx)) }
     var equipOn by remember { mutableStateOf(Alerts.equipOn(ctx)) }
     var equipMin by remember { mutableIntStateOf(Alerts.equipMin(ctx)) }
+    var sfOn by remember { mutableStateOf(Alerts.schoolFirstOn(ctx)) }
+    var sfOffsets by remember { mutableStateOf(Alerts.schoolFirstOffsets(ctx).toSet()) }
+    var slOn by remember { mutableStateOf(Alerts.schoolLastOn(ctx)) }
+    var slOffsets by remember { mutableStateOf(Alerts.schoolLastOffsets(ctx).toSet()) }
+    var slKids by remember { mutableStateOf(Alerts.schoolLastKids(ctx)) }
     var choresOn by remember { mutableStateOf(Alerts.choresOn(ctx)) }
     var bdOn by remember { mutableStateOf(Alerts.birthdaysOn(ctx)) }
     var bdOffsets by remember { mutableStateOf(Alerts.bdOffsets(ctx).toSet()) }
@@ -134,6 +155,17 @@ fun AlertsCard() {
             if (offsets.isEmpty()) Text("לא נבחר זמן, ולכן לא יגיעו תזכורות.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
         }
         SwitchRow("התרעה כשאין מי שאוסף (להורים)", pickupOn) { pickupOn = it; Alerts.setPickupOn(ctx, it) }
+        SwitchRow("לפני השיעור הראשון (ילד והורים)", sfOn) { sfOn = it; Alerts.setSchoolFirstOn(ctx, it) }
+        if (sfOn) {
+            Text("הילד מקבל את שלו וההורים של כל הילדים. אפשר לבחור כמה זמנים.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OffsetChips(SCHOOL_OFFSETS, sfOffsets) { sfOffsets = it; Alerts.setSchoolFirstOffsets(ctx, it) }
+        }
+        SwitchRow("לפני השיעור האחרון (הורים)", slOn) { slOn = it; Alerts.setSchoolLastOn(ctx, it) }
+        if (slOn) {
+            Text("ההתראה כוללת את שעת סוף היום, כדי לדעת מתי לאסוף.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OffsetChips(SCHOOL_OFFSETS, slOffsets) { slOffsets = it; Alerts.setSchoolLastOffsets(ctx, it) }
+            SwitchRow("גם לילד", slKids) { slKids = it; Alerts.setSchoolLastKids(ctx, it) }
+        }
         SwitchRow("ציוד לבית הספר, בערב שלפני", equipOn) { equipOn = it; Alerts.setEquipOn(ctx, it) }
         if (equipOn) {
             OutlinedButton(onClick = {
