@@ -472,7 +472,7 @@ private fun VoucherReview(v: ScanVoucher, barcode: Pair<String, String>?, onDism
     var store by remember { mutableStateOf(v.store.ifBlank { v.title }.ifBlank { "שובר" }) }
     var code by remember { mutableStateOf(v.code) }
     var amount by remember { mutableStateOf(v.amount?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "") }
-    var expiry by remember { mutableStateOf<Long?>(v.expiry?.let { it / 86_400_000L }) }
+    var expiry by remember { mutableStateOf<Long?>(v.expiry?.let { msToDay(it) }) }
     val bmp = remember(barcode) { barcode?.let { Barcodes.encode(it.first, it.second, 700) } }
     ReviewFrame(
         title = "🎟 שובר חדש",
@@ -482,7 +482,7 @@ private fun VoucherReview(v: ScanVoucher, barcode: Pair<String, String>?, onDism
         onDismiss = onDismiss,
         onConfirm = {
             val raw = listOf(v.title, v.notes, if (code.isNotBlank()) "שובר $code" else "").filter { it.isNotBlank() }.joinToString("\n")
-            val exp = expiry?.let { (it + 1) * 86_400_000L - 60_000L }
+            val exp = expiry?.let { dayToMs(it) }
             saveScope.launch {
                 val ok = Actions.addVoucher(
                     ctx, store.trim(), code.trim().ifBlank { null }, amount.replace(',', '.').toDoubleOrNull(), exp,

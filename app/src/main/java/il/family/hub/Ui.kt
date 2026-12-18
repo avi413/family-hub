@@ -194,16 +194,20 @@ fun AddDialog(onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
 
+    var busy by remember { mutableStateOf(false) }
+
     fun submit(force: String?) {
         val body = text
+        busy = true
         scope.launch {
-            val r = withContext(Dispatchers.IO) { Ingest.handle(ctx, "ידני", body, notify = false, force = force) }
+            val r = withContext(Dispatchers.IO) { Ingest.handle(ctx, "ידני", body, notify = false, force = force, allowAi = true) }
+            busy = false
             val msg = when (r) {
                 Ingest.Result.COUPON -> "נוסף קופון"
                 Ingest.Result.DELIVERY -> "נוסף משלוח"
                 Ingest.Result.UPDATED -> "הפרטים עודכנו"
                 Ingest.Result.DUPLICATE -> "ההודעה כבר קיימת"
-                Ingest.Result.IGNORED -> "לא זוהה כקופון או משלוח. נסו לבחור סוג ידנית"
+                Ingest.Result.IGNORED -> "לא זוהה כקופון או משלוח, גם לא בעזרת AI. נסו לבחור סוג ידנית"
             }
             toast(ctx, msg)
             if (r != Ingest.Result.IGNORED) onDone()
@@ -224,13 +228,14 @@ fun AddDialog(onDone: () -> Unit) {
                     shape = MaterialTheme.shapes.medium,
                     minLines = 4
                 )
+                if (busy) Text("✨ קורא את ההודעה...", color = MaterialTheme.colorScheme.primary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { submit("coupon") }, enabled = text.isNotBlank()) { Text("🎟 קופון") }
-                    OutlinedButton(onClick = { submit("delivery") }, enabled = text.isNotBlank()) { Text("📦 משלוח") }
+                    OutlinedButton(onClick = { submit("coupon") }, enabled = text.isNotBlank() && !busy) { Text("🎟 קופון") }
+                    OutlinedButton(onClick = { submit("delivery") }, enabled = text.isNotBlank() && !busy) { Text("📦 משלוח") }
                 }
             }
         },
-        confirmButton = { Button(onClick = { submit(null) }, enabled = text.isNotBlank()) { Text("זיהוי אוטומטי") } },
+        confirmButton = { Button(onClick = { submit(null) }, enabled = text.isNotBlank() && !busy) { Text("זיהוי אוטומטי") } },
         dismissButton = { TextButton(onClick = onDone) { Text("ביטול") } }
     )
 }

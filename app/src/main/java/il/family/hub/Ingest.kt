@@ -16,6 +16,8 @@ import il.family.hub.data.AppDb
 import il.family.hub.data.Coupon
 import il.family.hub.data.logged
 import il.family.hub.data.Delivery
+import il.family.hub.parse.CouponParse
+import il.family.hub.parse.DeliveryParse
 import il.family.hub.parse.SmsParser
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -66,7 +68,8 @@ object Ingest {
 
     /**
      * Parses one message and stores it. [force] may be "coupon" or "delivery" to skip auto-detection
-     * (used by the manual "paste a message" dialog).
+     * (used by the manual "paste a message" dialog). [allowAi] lets a message pasted or shared by hand that the
+     * built-in parser does not recognise be read by AI (automatic sources never send unrelated messages to AI).
      */
     suspend fun handle(
         ctx: Context,
@@ -74,98 +77,128 @@ object Ingest {
         body: String,
         at: Long = System.currentTimeMillis(),
         notify: Boolean = true,
-        force: String? = null
+        force: String? = null,
+        allowAi: Boolean = false
     ): Result {
-        val db = AppDb.get(ctx)
-        val type = force ?: SmsParser.classify(body) ?: return Result.IGNORED
-        val hash = SmsParser.hash(body)
-        val text = body.trim()
-
-        val result: Result
+        val type = force ?: SmsParser.classify(body)
+        if (type == null) {
+            if (!allowAi || !MessageAi.enabled(ctx)) return Result.IGNORED
+            val ai = MessageAi.read(body) ?: return Result.IGNORED
+            return when (ai.kind) {
+                "voucher" -> if (ai.codes.isEmpty() && ai.amount == null) Result.IGNORED else saveCoupons(
+                    ctx, CouponParse(ai.store.ifBlank { "לא זוהה" }, ai.codes.firstOrNull(), ai.amount, ai.expiry, ai.codes, ai.notes),
+                    body, at, notify, how = "נקלט בעזרת AI"
+                ).first
+                "delivery" -> saveDelivery(
+                    ctx, DeliveryParse(ai.carrier.ifBlank { "לא זוהה" }, ai.pickupPoint.ifBlank { null }, ai.pickupCode.ifBlank { null }, ai.expiry),
+                    body, at, notify
+                )
+                else -> Result.IGNORED
+            }
+        }
         if (type == "coupon") {
             val p = SmsParser.parseCoupon(sender, body, at)
-            val codes = p.codes.ifEmpty { listOf(null) }
-            var saved = 0
-            var updated = 0
-            for (code in codes) {
-                val coupon = Coupon(
-                    store = p.store, code = code, initialAmount = p.amount, remaining = p.amount,
-                    expiry = p.expiry, rawText = text,
-                    // One message with several codes becomes several vouchers, each with its own identity.
-                    hash = if (codes.size > 1) SmsParser.hash(body + "#" + code) else hash,
-                    createdAt = at, updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx), note = p.note
-                ).logged(Sync.deviceName(ctx), "נקלט מהודעה" + (p.amount?.let { " (${fmtMoney(it)})" } ?: ""))
-                // The same voucher number is the same voucher, however the message around it was worded.
-                val existing = code?.takeIf { it.isNotBlank() }?.let { c -> db.coupons().everything().firstOrNull { it.code == c } }
-                val id = if (existing != null) -1L else db.coupons().insert(coupon)
-                if (id == -1L) {
-                    // Already stored (for example added by hand with poor details): fill in what the full message knows.
-                    val old = existing ?: db.coupons().byHash(coupon.hash)
-                    if (old != null) {
-                        val unused = old.remaining == old.initialAmount
-                        // A code read short by an older version (146113495 instead of 146113495-7224) is corrected.
-                        val better = code?.takeIf { c ->
-                            c != old.code && (old.code.isNullOrBlank() || c.startsWith(old.code + "-") || codes.size == 1) &&
-                                db.coupons().everything().none { it.id != old.id && it.code == c }
-                        }
-                        val fixed = old.copy(
-                            code = better ?: old.code,
-                            store = if (p.store != "לא זוהה") p.store else old.store,
-                            initialAmount = if (unused && p.amount != null) p.amount else old.initialAmount,
-                            remaining = if (unused && p.amount != null) p.amount else old.remaining,
-                            expiry = p.expiry ?: old.expiry,
-                            note = p.note.ifBlank { old.note },
-                            rawText = text
-                        )
-                        if (fixed != old) {
-                            val now = System.currentTimeMillis()
-                            val changes = listOfNotNull(
-                                "קוד".takeIf { fixed.code != old.code }, "חנות".takeIf { fixed.store != old.store }, "סכום".takeIf { fixed.initialAmount != old.initialAmount },
-                                "תוקף".takeIf { fixed.expiry != old.expiry }, "הערה".takeIf { fixed.note != old.note }
-                            ).joinToString(", ")
-                            val logged = fixed.logged(Sync.deviceName(ctx), "עודכן מהודעה" + if (changes.isNotEmpty()) ": $changes" else "", now).copy(updatedAt = now)
-                            db.coupons().update(logged)
-                            Sync.pushCoupon(ctx, logged)
-                            updated++
-                        }
-                    }
-                    continue
+            val (r, touched) = saveCoupons(ctx, p, body, at, notify, how = "נקלט מהודעה")
+            // Something is missing (store, code or expiry): let AI fill it in once the phone is online.
+            if (SmsParser.weakCoupon(p, body)) AiFixWorker.enqueue(ctx, touched)
+            return r
+        }
+        return saveDelivery(ctx, SmsParser.parseDelivery(sender, body, at), body, at, notify)
+    }
+
+    /** Saves one voucher per code. Returns the result and the ids (hashes) of the vouchers that were saved or updated. */
+    private suspend fun saveCoupons(
+        ctx: Context, p: CouponParse, body: String, at: Long, notify: Boolean, how: String
+    ): Pair<Result, List<String>> {
+        val db = AppDb.get(ctx)
+        val hash = SmsParser.hash(body)
+        val text = body.trim()
+        val codes = p.codes.ifEmpty { listOf(null) }
+        val touched = mutableListOf<String>()
+        var saved = 0
+        var updated = 0
+        for (code in codes) {
+            val coupon = Coupon(
+                store = p.store, code = code, initialAmount = p.amount, remaining = p.amount,
+                expiry = p.expiry, rawText = text,
+                // One message with several codes becomes several vouchers, each with its own identity.
+                hash = if (codes.size > 1) SmsParser.hash(body + "#" + code) else hash,
+                createdAt = at, updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx), note = p.note
+            ).logged(Sync.deviceName(ctx), how + (p.amount?.let { " (${fmtMoney(it)})" } ?: ""))
+            // The same voucher number is the same voucher, however the message around it was worded.
+            val existing = code?.takeIf { it.isNotBlank() }?.let { c -> db.coupons().everything().firstOrNull { it.code == c } }
+            val id = if (existing != null) -1L else db.coupons().insert(coupon)
+            if (id == -1L) {
+                // Already stored (for example added by hand with poor details): fill in what the full message knows.
+                val old = existing ?: db.coupons().byHash(coupon.hash) ?: continue
+                touched += old.hash
+                val unused = old.remaining == old.initialAmount
+                // A code read short by an older version (146113495 instead of 146113495-7224) is corrected.
+                val better = code?.takeIf { c ->
+                    c != old.code && (old.code.isNullOrBlank() || c.startsWith(old.code + "-") || codes.size == 1) &&
+                        db.coupons().everything().none { it.id != old.id && it.code == c }
                 }
-                saved++
-                Sync.pushCoupon(ctx, coupon.copy(id = id))
-                if (notify && saved == 1) {
-                    val amount = p.amount?.let { " בסך ${fmtMoney(it)}" } ?: ""
-                    val exp = p.expiry?.let { " (בתוקף עד ${fmtDate(it)})" } ?: ""
-                    val many = if (codes.size > 1) " · ${codes.size} שוברים" else ""
-                    Notifier.show(ctx, 10_000 + id.toInt(), "קופון חדש: ${p.store}", "נקלט קופון$amount$exp$many")
+                val fixed = old.copy(
+                    code = better ?: old.code,
+                    store = if (p.store != "לא זוהה") p.store else old.store,
+                    initialAmount = if (unused && p.amount != null) p.amount else old.initialAmount,
+                    remaining = if (unused && p.amount != null) p.amount else old.remaining,
+                    expiry = p.expiry ?: old.expiry,
+                    note = p.note.ifBlank { old.note },
+                    rawText = text
+                )
+                if (fixed != old) {
+                    val now = System.currentTimeMillis()
+                    val changes = listOfNotNull(
+                        "קוד".takeIf { fixed.code != old.code }, "חנות".takeIf { fixed.store != old.store },
+                        "סכום".takeIf { fixed.initialAmount != old.initialAmount },
+                        "תוקף".takeIf { fixed.expiry != old.expiry }, "הערה".takeIf { fixed.note != old.note }
+                    ).joinToString(", ")
+                    val logged = fixed.logged(Sync.deviceName(ctx), "עודכן מהודעה" + if (changes.isNotEmpty()) ": $changes" else "", now).copy(updatedAt = now)
+                    db.coupons().update(logged)
+                    Sync.pushCoupon(ctx, logged)
+                    updated++
                 }
+                continue
             }
-            if (saved == 0) {
-                if (updated > 0) { FamilyWidget().updateAll(ctx); return Result.UPDATED }
-                return Result.DUPLICATE
+            saved++
+            touched += coupon.hash
+            Sync.pushCoupon(ctx, coupon.copy(id = id))
+            if (notify && saved == 1) {
+                val amount = p.amount?.let { " בסך ${fmtMoney(it)}" } ?: ""
+                val exp = p.expiry?.let { " (בתוקף עד ${fmtDate(it)})" } ?: ""
+                val many = if (codes.size > 1) " · ${codes.size} שוברים" else ""
+                Notifier.show(ctx, 10_000 + id.toInt(), "קופון חדש: ${p.store}", "נקלט קופון$amount$exp$many")
             }
-            result = Result.COUPON
-        } else {
-            val p = SmsParser.parseDelivery(sender, body, at)
-            val old = at < System.currentTimeMillis() - 7 * DAY_MS
-            val delivery = Delivery(
-                carrier = p.carrier, pickupPoint = p.pickupPoint, pickupCode = p.code, deadline = p.deadline,
-                rawText = text, hash = hash, createdAt = at,
-                collected = old, collectedAt = if (old) at else 0,
-                updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx)
-            )
-            val id = db.deliveries().insert(delivery)
-            if (id == -1L) return Result.DUPLICATE
-            Sync.pushDelivery(ctx, delivery.copy(id = id))
-            if (notify) {
-                val where = p.pickupPoint?.let { " ב$it" } ?: ""
-                val code = p.code?.let { ", קוד $it" } ?: ""
-                Notifier.show(ctx, 20_000 + id.toInt(), "משלוח לאיסוף: ${p.carrier}", "חבילה מחכה$where$code")
-            }
-            result = Result.DELIVERY
         }
         FamilyWidget().updateAll(ctx)
-        return result
+        val r = when {
+            saved > 0 -> Result.COUPON
+            updated > 0 -> Result.UPDATED
+            else -> Result.DUPLICATE
+        }
+        return r to touched
+    }
+
+    private suspend fun saveDelivery(ctx: Context, p: DeliveryParse, body: String, at: Long, notify: Boolean): Result {
+        val db = AppDb.get(ctx)
+        val old = at < System.currentTimeMillis() - 7 * DAY_MS
+        val delivery = Delivery(
+            carrier = p.carrier, pickupPoint = p.pickupPoint, pickupCode = p.code, deadline = p.deadline,
+            rawText = body.trim(), hash = SmsParser.hash(body), createdAt = at,
+            collected = old, collectedAt = if (old) at else 0,
+            updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx)
+        )
+        val id = db.deliveries().insert(delivery)
+        if (id == -1L) return Result.DUPLICATE
+        Sync.pushDelivery(ctx, delivery.copy(id = id))
+        if (notify) {
+            val where = p.pickupPoint?.let { " ב$it" } ?: ""
+            val code = p.code?.let { ", קוד $it" } ?: ""
+            Notifier.show(ctx, 20_000 + id.toInt(), "משלוח לאיסוף: ${p.carrier}", "חבילה מחכה$where$code")
+        }
+        FamilyWidget().updateAll(ctx)
+        return Result.DELIVERY
     }
 }
 

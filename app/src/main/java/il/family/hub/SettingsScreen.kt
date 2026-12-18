@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -100,6 +101,17 @@ private fun MessagesCard() {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     SectionCard("קליטת הודעות", "💬") {
+        var ai by remember { mutableStateOf(MessageAi.enabled(ctx)) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("✨ עזרה של AI בהודעות לא ברורות", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "כשהאפליקציה לא מבינה שובר או משלוח, הטקסט של ההודעה נשלח ל-Gemini של גוגל לקריאה. הודעות אחרות לא נשלחות.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = ai, onCheckedChange = { ai = it; MessageAi.setEnabled(ctx, it) })
+        }
         if (BuildConfig.HAS_SMS) {
             Text("האפליקציה קוראת הודעות SMS נכנסות באופן אוטומטי ושומרת רק הודעות שנראות כקופון או כמשלוח.", fontSize = 14.sp)
             OutlinedButton(
