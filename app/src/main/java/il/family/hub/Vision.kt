@@ -56,15 +56,19 @@ object Vision {
         optionalProperties = listOf("childName", "lessons", "celebrant", "partyDay", "partyMonth", "partyYear", "partyTime", "place")
     )
 
-    private val model by lazy {
+    private fun modelFor(name: String, withSchema: Boolean) =
         Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-            modelName = MODEL,
+            modelName = name,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
-                responseSchema = schema
+                if (withSchema) responseSchema = schema
             }
         )
-    }
+
+    /** Tried in order until one answers. The last flag asks for JSON only in the prompt (no response schema). */
+    private val attempts = listOf(
+        MODEL to true, MODEL to false, "gemini-3.5-flash-lite" to true, "gemini-2.5-flash" to true
+    )
 
     private const val PROMPT = """You read a photo taken by an Israeli parent. The text is Hebrew, written right to left.
 Decide "kind": "timetable" for a weekly school timetable, "party" for an invitation to a birthday party or similar event, otherwise "other".
@@ -88,26 +92,33 @@ Never invent anything. Leave out optional fields that are not visible."""
         null
     }
 
-    private fun friendly(e: Exception): String {
-        val raw = e.message ?: e.javaClass.simpleName
-        val setup = raw.contains("App Check", true) || raw.contains("PERMISSION", true) || raw.contains("403") ||
-            raw.contains("not enabled", true) || raw.contains("API has not been used", true)
-        return if (setup) {
-            "הקריאה עוד לא מופעלת בפרויקט: ב-Firebase צריך להפעיל AI Logic (Gemini Developer API) ולכבות אכיפת App Check.\n\n" + raw.take(160)
-        } else "הקריאה נכשלה: " + raw.take(200)
+    private fun detail(e: Throwable): String {
+        val c = e.cause
+        return e.javaClass.simpleName + ": " + (e.message ?: "") + if (c != null) " | " + c.javaClass.simpleName + ": " + (c.message ?: "") else ""
     }
 
     suspend fun analyze(ctx: Context, uri: Uri): ScanState {
-        return try {
-            val bmp = loadBitmap(ctx, uri) ?: return ScanState.Failed("לא הצלחתי לפתוח את התמונה")
-            val resp = withTimeoutOrNull(60_000) { model.generateContent(content { image(bmp); text(PROMPT) }) }
-                ?: return ScanState.Failed("הקריאה לקחה יותר מדי זמן, נסו שוב")
-            val text = resp.text ?: return ScanState.Failed("לא התקבלה תשובה")
-            ScanState.Done(parseScan(text))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ScanState.Failed(friendly(e))
+        val bmp = loadBitmap(ctx, uri) ?: return ScanState.Failed("לא הצלחתי לפתוח את התמונה")
+        val errors = mutableListOf<String>()
+        for ((name, withSchema) in attempts) {
+            try {
+                val prompt = if (withSchema) PROMPT else PROMPT + "\nAnswer with one JSON object only, using the keys kind, childName, lessons (day, subject, start, end, room, equipment), celebrant, partyDay, partyMonth, partyYear, partyTime, place."
+                val resp = withTimeoutOrNull(45_000) { modelFor(name, withSchema).generateContent(content { image(bmp); text(prompt) }) }
+                if (resp == null) { errors += "$name: timeout"; continue }
+                val text = resp.text
+                if (text.isNullOrBlank()) { errors += "$name: empty"; continue }
+                return ScanState.Done(parseScan(text))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors += "$name${if (withSchema) "" else " (no schema)"}: " + detail(e)
+            }
         }
+        val all = errors.joinToString("\n").take(700)
+        val setup = all.contains("App Check", true) || all.contains("PERMISSION", true) || all.contains("403") ||
+            all.contains("not enabled", true) || all.contains("API has not been used", true)
+        return ScanState.Failed(
+            (if (setup) "הקריאה עוד לא מופעלת בפרויקט: ב-Firebase צריך להפעיל AI Logic (Gemini Developer API) ולכבות אכיפת App Check.\n\n" else "הקריאה נכשלה בכל הניסיונות:\n") + all
+        )
     }
 }
