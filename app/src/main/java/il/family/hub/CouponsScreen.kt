@@ -3,6 +3,8 @@ package il.family.hub
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,13 +61,22 @@ fun CouponsScreen(
     onBarcode: (Coupon, String, String) -> Unit,
     onScanVoucher: () -> Unit
 ) {
-    val active = list.filter { !it.used && !couponExpired(it) }
-    val finished = list.filter { it.used || couponExpired(it) }
+    var query by remember { mutableStateOf("") }
+    var byStore by remember { mutableStateOf(true) }
+    var open by remember { mutableStateOf(setOf<String>()) }
+    val q = query.trim().lowercase()
+    fun matches(c: Coupon): Boolean = q.isEmpty() || q.split(' ').filter { it.isNotEmpty() }.all { w ->
+        listOf(c.store, c.code.orEmpty(), c.note, c.owner, c.initialAmount?.toInt()?.toString().orEmpty()).any { it.lowercase().contains(w) }
+    }
+    val active = list.filter { !it.used && !couponExpired(it) && matches(it) }
+    val finished = list.filter { (it.used || couponExpired(it)) && matches(it) }
+    val allActive = list.filter { !it.used && !couponExpired(it) }
     var showFinished by remember { mutableStateOf(false) }
     var using by remember { mutableStateOf<Coupon?>(null) }
     var showCode by remember { mutableStateOf<Coupon?>(null) }
     var attachFor by remember { mutableStateOf<Coupon?>(null) }
-    val total = active.sumOf { it.remaining ?: 0.0 }
+    val total = allActive.sumOf { it.remaining ?: 0.0 }
+    val groups = active.groupBy { it.store.trim().lowercase() }.toList().sortedBy { it.first }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 110.dp),
@@ -74,14 +85,42 @@ fun CouponsScreen(
         item {
             ScreenTitle(
                 "קופונים",
-                if (active.isEmpty()) "אין קופונים פעילים" else "${active.size} פעילים · יתרה כוללת ${fmtMoney(total)}"
+                if (allActive.isEmpty()) "אין קופונים פעילים" else "${allActive.size} פעילים · ${allActive.map { it.store.trim().lowercase() }.distinct().size} חנויות · יתרה כוללת ${fmtMoney(total)}"
             )
         }
-        item { AssistChip(onClick = onScanVoucher, label = { Text("📷 סריקת שובר מתמונה") }) }
-        if (active.isEmpty()) {
-            item { EmptyState("🎟", "אין קופונים עדיין", "הודעות עם שוברים וקופונים יופיעו כאן אוטומטית") }
+        item {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text("🔎 חיפוש לפי חנות, קוד או סכום") },
+                trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("✕") } },
+                modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large
+            )
         }
-        items(active, key = { it.id }) { c ->
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = byStore, onClick = { byStore = true }, label = { Text("לפי חנות") })
+                FilterChip(selected = !byStore, onClick = { byStore = false }, label = { Text("לפי תוקף") })
+                AssistChip(onClick = onScanVoucher, label = { Text("📷 סריקה") })
+            }
+        }
+        if (active.isEmpty()) {
+            if (list.isEmpty()) item { EmptyState("🎟", "אין קופונים עדיין", "הודעות עם שוברים וקופונים יופיעו כאן אוטומטית") }
+            else item { EmptyState("🔎", "לא נמצא", "נסו חיפוש אחר") }
+        }
+        if (byStore) {
+            for ((key, items) in groups) {
+                val expanded = q.isNotEmpty() || key in open
+                item(key = "g:$key") {
+                    StoreHeader(items, expanded, Modifier.animateItem()) { open = if (key in open) open - key else open + key }
+                }
+                if (expanded) items(items, key = { it.id }) { c ->
+                    SwipeCard(
+                        actionLabel = "השתמשתי", onAction = { using = c }, onDelete = { onDelete(c) },
+                        modifier = Modifier.animateItem().padding(start = 12.dp)
+                    ) { CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = { using = c }, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c }) }
+                }
+            }
+        } else items(active, key = { it.id }) { c ->
             SwipeCard(
                 actionLabel = "השתמשתי", onAction = { using = c }, onDelete = { onDelete(c) },
                 modifier = Modifier.animateItem()
@@ -121,6 +160,39 @@ fun CouponsScreen(
                 onUse(c, amount)
             }
         )
+    }
+}
+
+@Composable
+private fun StoreHeader(items: List<Coupon>, expanded: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val store = items.first().store
+    val sum = items.sumOf { it.remaining ?: 0.0 }
+    val soon = items.mapNotNull { it.expiry }.minOrNull()
+    Card(
+        modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.clip(RoundedCornerShape(50)).background(storeBrush(store)).padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Text(storeInitial(store), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(store, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, maxLines = 1)
+                Text(
+                    (if (items.size == 1) "שובר אחד" else "${items.size} שוברים") + (if (sum > 0) " · ${fmtMoney(sum)}" else ""),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp
+                )
+            }
+            if (soon != null) {
+                val (bg, fg) = dueColors(soon)
+                Pill(dueText(soon), bg, fg)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (expanded) "▴" else "▾", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
