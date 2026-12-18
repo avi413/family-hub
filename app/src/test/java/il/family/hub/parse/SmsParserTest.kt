@@ -39,4 +39,45 @@ class SmsParserTest {
     fun hash_ignores_whitespace_differences() {
         assertEquals(SmsParser.hash("a  b\n c"), SmsParser.hash(" a b c "))
     }
+
+    @Test
+    fun paisplus_sms_is_parsed() {
+        val text = "תודה על רכישתך באתר ההטבות פיס פלוס. הקוד למימוש ההטבה תו קנייה בשווי 300 ₪ לרשת חנויות מיננה MINENE הינו:\n1667979096237\nעל מנת לממש את ההטבה יש להציג את הקוד בבית העסק.תוקף למימוש ההטבה: 17-12-2031 בכפוף לתנאי הרכישה"
+        assertEquals("coupon", SmsParser.classify(text))
+        val p = SmsParser.parseCoupon("Paisplus", text, now)
+        assertEquals("מיננה MINENE", p.store)
+        assertEquals(300.0, p.amount!!, 0.001)
+        assertEquals("1667979096237", p.code)
+        assertNotNull(p.expiry)
+    }
+
+    @Test
+    fun paisplus_email_confirmation_is_ignored() {
+        val text = "תודה על רכישתך במועדון ההטבות Pais Plus מספר קבלה: 84700310 תו קנייה בשווי 300 ₪ לרשת חנויות מיננה MINENE בסיום הרכישה יתקבל קוד בטלפון הנייד"
+        assertNull(SmsParser.classify(text))
+    }
+
+    @Test
+    fun israel_post_email_is_a_delivery() {
+        val text = "Israel Post\nהודעה על משלוח שמספרו LS253495635CH\nשלום AVI DALAL, משלוח LS253495635CH שנשלח מ-Nextm ממתין בביט אחזקות (בית עסק) ראש פינה 5 חולון. למידע נוסף: לחץ כאן"
+        assertEquals("delivery", SmsParser.classify(text))
+        val p = SmsParser.parseDelivery("Israel Post", text, now)
+        assertEquals("דואר ישראל".lowercase(), "דואר ישראל")
+        assertEquals("LS253495635CH", p.code)
+        assertTrue(p.pickupPoint!!.contains("ביט אחזקות"))
+    }
+
+    @Test
+    fun next_notice_without_details_is_ignored() {
+        assertNull(SmsParser.classify("Your order is ready for pickup. Your items arrived at your local post office. Israel Post will notify you of the collection details."))
+    }
+
+    @Test
+    fun whatsapp_export_is_split_into_messages() {
+        val chat = "17/12/2026, 14:59 - אבי: קופון שופרסל 200 ₪ קוד: AB12-CD34\nבתוקף עד 31/03/2027\n17/12/2026, 15:01 - רחל: תודה"
+        val msgs = il.family.hub.parse.ChatImport.parse(chat)
+        assertEquals(2, msgs.size)
+        assertEquals("אבי", msgs[0].sender)
+        assertTrue(msgs[0].text.contains("בתוקף עד"))
+    }
 }

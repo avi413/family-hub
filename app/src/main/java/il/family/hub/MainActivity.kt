@@ -1,6 +1,8 @@
 package il.family.hub
 
 import android.content.Intent
+import android.net.Uri
+import il.family.hub.parse.ChatImport
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -37,8 +39,32 @@ class MainActivity : ComponentActivity() {
     /** Text shared to the app ("Share" menu, or an automation app sending ACTION_SEND text/plain). */
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
         val ctx = applicationContext
+        @Suppress("DEPRECATION")
+        val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        if (stream != null) {
+            // A WhatsApp "export chat" text file: import every message that looks like a coupon or a delivery.
+            lifecycleScope.launch {
+                val n = withContext(Dispatchers.IO) {
+                    val content = try {
+                        ctx.contentResolver.openInputStream(stream)?.bufferedReader()?.use { it.readText() }
+                    } catch (e: Exception) { null } ?: return@withContext -1
+                    var added = 0
+                    for (m in ChatImport.parse(content)) {
+                        val r = Ingest.handle(ctx, m.sender, m.text, m.at, notify = false)
+                        if (r == Ingest.Result.COUPON || r == Ingest.Result.DELIVERY) added++
+                    }
+                    added
+                }
+                Toast.makeText(
+                    ctx,
+                    if (n < 0) "לא הצלחתי לקרוא את הקובץ" else "נקלטו $n פריטים מהצ'אט",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            return
+        }
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
         lifecycleScope.launch {
             val r = withContext(Dispatchers.IO) { Ingest.handle(ctx, "שיתוף", text, notify = false) }
             val msg = when (r) {
