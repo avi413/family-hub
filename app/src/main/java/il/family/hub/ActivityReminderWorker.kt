@@ -5,6 +5,9 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import il.family.hub.data.AppDb
 import il.family.hub.sched.ALONE
+import il.family.hub.sched.choreOccurrences
+import il.family.hub.sched.nextBirthday
+import il.family.hub.sched.turning
 import il.family.hub.sched.NONE
 import il.family.hub.sched.SCHOOL
 import il.family.hub.sched.hm
@@ -83,6 +86,41 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                     .groupBy { it.who }
                     .map { (who, l) -> "$who: " + l.sortedBy { it.startMin }.joinToString(", ") { "${it.name} - ${it.note}" } }
                 if (lines.isNotEmpty()) Notifier.show(c, 50_000, "ציוד לבית הספר מחר", lines.joinToString("\n"))
+            }
+        }
+        if (Alerts.choresOn(c)) {
+            val nowMin = LocalTime.now(zone).let { it.hour * 60 + it.minute }
+            val chores = db.chores().everything()
+            val items = db.choreItems().everything()
+            for (o in choreOccurrences(chores, items, today, today)) {
+                if (o.done || nowMin < o.chore.timeMin) continue
+                val mine = me == null || o.assignee.trim().equals(me.name.trim(), true) ||
+                    (o.assignee.isBlank() && me.role == "parent")
+                val k = "cr_${o.key}"
+                if (!mine || prefs.getBoolean(k, false)) continue
+                prefs.edit().putBoolean(k, true).apply()
+                Notifier.show(
+                    c, 60_000 + (o.key.hashCode() and 0xFFFF), "מטלה: ${o.chore.name}",
+                    if (o.assignee.isBlank()) "⚠ אף אחד לא שויך" else "של ${o.assignee}"
+                )
+            }
+        }
+
+        if (Alerts.birthdaysOn(c)) {
+            val nowMin = LocalTime.now(zone).let { it.hour * 60 + it.minute }
+            if (nowMin >= 9 * 60) {
+                val offs = Alerts.bdOffsets(c)
+                for (b in db.birthdays().everything()) {
+                    val next = nextBirthday(b.month, b.day, today)
+                    val left = (next - today).toInt()
+                    if (left !in offs) continue
+                    val k = "bd_${b.key}_${next}_$left"
+                    if (prefs.getBoolean(k, false)) continue
+                    prefs.edit().putBoolean(k, true).apply()
+                    val whenText = when (left) { 0 -> "היום"; 1 -> "מחר"; else -> "בעוד $left ימים" }
+                    val age = turning(b.year, next)?.let { " · גיל $it" } ?: ""
+                    Notifier.show(c, 70_000 + (b.key.hashCode() and 0xFFFF), "🎂 יום הולדת ל${b.name}", whenText + age)
+                }
             }
         }
         return Result.success()

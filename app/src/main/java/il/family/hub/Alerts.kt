@@ -29,6 +29,18 @@ object Alerts {
     fun equipMin(ctx: Context) = p(ctx).getInt("equip_min", 20 * 60)
     fun setEquipMin(ctx: Context, v: Int) = p(ctx).edit().putInt("equip_min", v).apply()
 
+    fun choresOn(ctx: Context) = p(ctx).getBoolean("chores_on", true)
+    fun setChoresOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("chores_on", v).apply()
+
+    fun birthdaysOn(ctx: Context) = p(ctx).getBoolean("bd_on", true)
+    fun setBirthdaysOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("bd_on", v).apply()
+
+    /** Days before a birthday at which a notification is sent (0 = on the day). */
+    fun bdOffsets(ctx: Context): List<Int> =
+        p(ctx).getString("bd_offsets", "1,0")!!.split(",").mapNotNull { it.trim().toIntOrNull() }.distinct().sortedDescending()
+
+    fun setBdOffsets(ctx: Context, v: Collection<Int>) = p(ctx).edit().putString("bd_offsets", v.sortedDescending().joinToString(",")).apply()
+
     fun meKey(ctx: Context): String? = p(ctx).getString("me", null)
     fun setMe(ctx: Context, key: String?) {
         val e = p(ctx).edit()

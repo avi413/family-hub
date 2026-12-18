@@ -10,6 +10,9 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import il.family.hub.data.Activity
 import il.family.hub.data.AppDb
+import il.family.hub.data.Birthday
+import il.family.hub.data.Chore
+import il.family.hub.data.ChoreItem
 import il.family.hub.data.Coupon
 import il.family.hub.data.CouponUse
 import il.family.hub.data.Delivery
@@ -170,6 +173,30 @@ object Sync {
         hashMapOf("name" to m.name, "role" to m.role, "updatedAt" to m.updatedAt, "deleted" to deleted)
     )
 
+    suspend fun pushChore(ctx: Context, c: Chore, deleted: Boolean = false) = pushDoc(
+        ctx, "chores", c.key,
+        hashMapOf(
+            "name" to c.name, "assignee" to c.assignee, "days" to c.days, "timeMin" to c.timeMin,
+            "updatedAt" to c.updatedAt, "deleted" to deleted
+        )
+    )
+
+    suspend fun pushChoreItem(ctx: Context, i: ChoreItem, deleted: Boolean = false) = pushDoc(
+        ctx, "choreItems", i.key,
+        hashMapOf(
+            "choreKey" to i.choreKey, "date" to i.date, "assignee" to i.assignee, "done" to i.done,
+            "doneBy" to i.doneBy, "updatedAt" to i.updatedAt, "deleted" to deleted
+        )
+    )
+
+    suspend fun pushBirthday(ctx: Context, b: Birthday, deleted: Boolean = false) = pushDoc(
+        ctx, "birthdays", b.key,
+        hashMapOf(
+            "name" to b.name, "month" to b.month, "day" to b.day, "year" to b.year,
+            "updatedAt" to b.updatedAt, "deleted" to deleted
+        )
+    )
+
     suspend fun pushSession(ctx: Context, s: Session, deleted: Boolean = false) = pushDoc(
         ctx, "sessions", s.key,
         hashMapOf(
@@ -187,6 +214,9 @@ object Sync {
         db.activities().everything().forEach { pushActivity(ctx, it) }
         db.sessions().everything().forEach { pushSession(ctx, it) }
         db.members().everything().forEach { pushMember(ctx, it) }
+        db.chores().everything().forEach { pushChore(ctx, it) }
+        db.choreItems().everything().forEach { pushChoreItem(ctx, it) }
+        db.birthdays().everything().forEach { pushBirthday(ctx, it) }
     }
 
     // ------------------------------------------------------------------ pull (cloud -> local)
@@ -322,6 +352,58 @@ object Sync {
         if (local == null) dao.insert(mem) else dao.update(mem)
     }
 
+    private suspend fun applyChore(ctx: Context, key: String, m: Map<String, Any?>) {
+        val db = AppDb.get(ctx)
+        val local = db.chores().byKey(key)
+        if (m.flag("deleted")) {
+            if (local != null) {
+                db.choreItems().deleteForChore(key)
+                db.chores().delete(local)
+            }
+            return
+        }
+        val remoteUpdated = m.lng("updatedAt") ?: 0L
+        if (local != null && local.updatedAt >= remoteUpdated) return
+        val c = Chore(
+            id = local?.id ?: 0, key = key, name = m.str("name") ?: return, assignee = m.str("assignee") ?: "",
+            days = (m.lng("days") ?: 0L).toInt(), timeMin = (m.lng("timeMin") ?: 1080L).toInt(), updatedAt = remoteUpdated
+        )
+        if (local == null) db.chores().insert(c) else db.chores().update(c)
+    }
+
+    private suspend fun applyChoreItem(ctx: Context, key: String, m: Map<String, Any?>) {
+        val dao = AppDb.get(ctx).choreItems()
+        val local = dao.byKey(key)
+        if (m.flag("deleted")) {
+            if (local != null) dao.delete(local)
+            return
+        }
+        val remoteUpdated = m.lng("updatedAt") ?: 0L
+        if (local != null && local.updatedAt >= remoteUpdated) return
+        val i = ChoreItem(
+            id = local?.id ?: 0, key = key, choreKey = m.str("choreKey") ?: return, date = m.lng("date") ?: return,
+            assignee = m.str("assignee") ?: "", done = m.flag("done"), doneBy = m.str("doneBy") ?: "", updatedAt = remoteUpdated
+        )
+        if (local == null) dao.insert(i) else dao.update(i)
+    }
+
+    private suspend fun applyBirthday(ctx: Context, key: String, m: Map<String, Any?>) {
+        val dao = AppDb.get(ctx).birthdays()
+        val local = dao.byKey(key)
+        if (m.flag("deleted")) {
+            if (local != null) dao.delete(local)
+            return
+        }
+        val remoteUpdated = m.lng("updatedAt") ?: 0L
+        if (local != null && local.updatedAt >= remoteUpdated) return
+        val b = Birthday(
+            id = local?.id ?: 0, key = key, name = m.str("name") ?: return,
+            month = (m.lng("month") ?: return).toInt(), day = (m.lng("day") ?: return).toInt(),
+            year = (m.lng("year") ?: 0L).toInt(), updatedAt = remoteUpdated
+        )
+        if (local == null) dao.insert(b) else dao.update(b)
+    }
+
     private suspend fun applySession(ctx: Context, key: String, m: Map<String, Any?>) {
         val dao = AppDb.get(ctx).sessions()
         val local = dao.byKey(key)
@@ -363,6 +445,15 @@ object Sync {
             }
             for (d in fam.collection("members").get().await().documents) {
                 applyMember(ctx, d.id, d.data ?: continue)
+            }
+            for (d in fam.collection("chores").get().await().documents) {
+                applyChore(ctx, d.id, d.data ?: continue)
+            }
+            for (d in fam.collection("choreItems").get().await().documents) {
+                applyChoreItem(ctx, d.id, d.data ?: continue)
+            }
+            for (d in fam.collection("birthdays").get().await().documents) {
+                applyBirthday(ctx, d.id, d.data ?: continue)
             }
             FamilyWidget().updateAll(ctx)
             setStatus(ctx, "מסונכרן ${stamp()}")
@@ -411,6 +502,9 @@ object Sync {
             listen("activities") { id, m -> applyActivity(appCtx, id, m) },
             listen("sessions") { id, m -> applySession(appCtx, id, m) },
             listen("members") { id, m -> applyMember(appCtx, id, m) },
+            listen("chores") { id, m -> applyChore(appCtx, id, m) },
+            listen("choreItems") { id, m -> applyChoreItem(appCtx, id, m) },
+            listen("birthdays") { id, m -> applyBirthday(appCtx, id, m) },
             fam.collection("coupons").addSnapshotListener { snap, err ->
                 if (err != null) {
                     setStatus(appCtx, "שגיאת האזנה: ${err.message}")

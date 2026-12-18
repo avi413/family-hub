@@ -107,6 +107,45 @@ data class Member(
     val updatedAt: Long = 0
 )
 
+@Entity(tableName = "chores", indices = [Index(value = ["key"], unique = true)])
+data class Chore(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val key: String,
+    val name: String,
+    /** default person ("" = nobody yet) */
+    val assignee: String = "",
+    /** bit i = weekday i (Sunday = 0); 0 = variable chore, added one occurrence at a time */
+    val days: Int = 0,
+    /** reminder time, minutes after midnight */
+    val timeMin: Int = 18 * 60,
+    val updatedAt: Long = 0
+)
+
+/** A single occurrence of a chore: who does it this time, and whether it is done. */
+@Entity(tableName = "chore_items", indices = [Index(value = ["key"], unique = true), Index(value = ["choreKey"])])
+data class ChoreItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val key: String,
+    val choreKey: String,
+    val date: Long,
+    val assignee: String = "",
+    val done: Boolean = false,
+    val doneBy: String = "",
+    val updatedAt: Long = 0
+)
+
+@Entity(tableName = "birthdays", indices = [Index(value = ["key"], unique = true)])
+data class Birthday(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val key: String,
+    val name: String,
+    val month: Int,
+    val day: Int,
+    /** 0 = unknown */
+    val year: Int = 0,
+    val updatedAt: Long = 0
+)
+
 @Dao
 interface CouponDao {
     @Query("SELECT * FROM coupons ORDER BY used ASC, expiry IS NULL ASC, expiry ASC")
@@ -236,13 +275,85 @@ interface MemberDao {
     suspend fun delete(m: Member)
 }
 
-@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class], version = 4, exportSchema = false)
+@Dao
+interface ChoreDao {
+    @Query("SELECT * FROM chores")
+    fun all(): Flow<List<Chore>>
+
+    @Query("SELECT * FROM chores")
+    suspend fun everything(): List<Chore>
+
+    @Query("SELECT * FROM chores WHERE `key` = :k LIMIT 1")
+    suspend fun byKey(k: String): Chore?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(c: Chore): Long
+
+    @Update
+    suspend fun update(c: Chore)
+
+    @Delete
+    suspend fun delete(c: Chore)
+}
+
+@Dao
+interface ChoreItemDao {
+    @Query("SELECT * FROM chore_items")
+    fun all(): Flow<List<ChoreItem>>
+
+    @Query("SELECT * FROM chore_items")
+    suspend fun everything(): List<ChoreItem>
+
+    @Query("SELECT * FROM chore_items WHERE `key` = :k LIMIT 1")
+    suspend fun byKey(k: String): ChoreItem?
+
+    @Query("SELECT * FROM chore_items WHERE choreKey = :k")
+    suspend fun forChore(k: String): List<ChoreItem>
+
+    @Query("DELETE FROM chore_items WHERE choreKey = :k")
+    suspend fun deleteForChore(k: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(i: ChoreItem): Long
+
+    @Update
+    suspend fun update(i: ChoreItem)
+
+    @Delete
+    suspend fun delete(i: ChoreItem)
+}
+
+@Dao
+interface BirthdayDao {
+    @Query("SELECT * FROM birthdays")
+    fun all(): Flow<List<Birthday>>
+
+    @Query("SELECT * FROM birthdays")
+    suspend fun everything(): List<Birthday>
+
+    @Query("SELECT * FROM birthdays WHERE `key` = :k LIMIT 1")
+    suspend fun byKey(k: String): Birthday?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(b: Birthday): Long
+
+    @Update
+    suspend fun update(b: Birthday)
+
+    @Delete
+    suspend fun delete(b: Birthday)
+}
+
+@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class, Chore::class, ChoreItem::class, Birthday::class], version = 5, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun coupons(): CouponDao
     abstract fun deliveries(): DeliveryDao
     abstract fun activities(): ActivityDao
     abstract fun sessions(): SessionDao
     abstract fun members(): MemberDao
+    abstract fun chores(): ChoreDao
+    abstract fun choreItems(): ChoreItemDao
+    abstract fun birthdays(): BirthdayDao
 
     companion object {
         @Volatile

@@ -43,6 +43,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import il.family.hub.data.Activity
+import il.family.hub.data.Birthday
+import il.family.hub.data.Chore
+import il.family.hub.data.ChoreItem
 import il.family.hub.data.Member
 import il.family.hub.data.Session
 import il.family.hub.sched.ALONE
@@ -61,18 +64,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-private fun pickTime(ctx: Context, min: Int, onPick: (Int) -> Unit) {
+fun pickTime(ctx: Context, min: Int, onPick: (Int) -> Unit) {
     TimePickerDialog(ctx, { _, h, m -> onPick(h * 60 + m) }, min / 60, min % 60, true).show()
 }
 
-private fun pickDate(ctx: Context, day: Long, onPick: (Long) -> Unit) {
+fun pickDate(ctx: Context, day: Long, onPick: (Long) -> Unit) {
     val d = LocalDate.ofEpochDay(day)
     DatePickerDialog(ctx, { _, y, m, dd -> onPick(LocalDate.of(y, m + 1, dd).toEpochDay()) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         options.forEach { (label, value) ->
             FilterChip(selected = selected == value, onClick = { onSelect(value) }, label = { Text(label) })
@@ -98,7 +101,7 @@ private fun PersonPicker(title: String, value: String, known: List<String>, pare
 }
 
 @Composable
-private fun TimeRow(start: Int, end: Int, onStart: (Int) -> Unit, onEnd: (Int) -> Unit) {
+fun TimeRow(start: Int, end: Int, onStart: (Int) -> Unit, onEnd: (Int) -> Unit) {
     val ctx = LocalContext.current
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton(onClick = { pickTime(ctx, start, onStart) }) { Text("התחלה ${hm(start)}") }
@@ -388,6 +391,7 @@ private fun LessonCard(l: Activity, onClick: () -> Unit) {
 @Composable
 fun WeekScreen(
     activities: List<Activity>, sessions: List<Session>, members: List<Member>,
+    chores: List<Chore>, choreItems: List<ChoreItem>, birthdays: List<Birthday>,
     mode: Int, onMode: (Int) -> Unit, showAdd: Boolean, onAddDone: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -418,17 +422,27 @@ fun WeekScreen(
     val missing = occs.count { it.date >= today && it.needsPickup() }
     fun short(d: Long) = LocalDate.ofEpochDay(d).let { "${it.dayOfMonth}/${it.monthValue}" }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
+    val allNames = remember(members, chores, choreItems) {
+        (members.map { it.name } + chores.map { it.assignee } + choreItems.map { it.assignee }).filter { it.isNotBlank() }.distinct()
+    }
+    Column(Modifier.fillMaxSize()) {
+    FlowRow(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilterChip(selected = mode == 0, onClick = { onMode(0) }, label = { Text("חוגים ופעילויות") })
+        FilterChip(selected = mode == 1, onClick = { onMode(1) }, label = { Text("מערכת שעות") })
+        FilterChip(selected = mode == 2, onClick = { onMode(2) }, label = { Text("מטלות") })
+        FilterChip(selected = mode == 3, onClick = { onMode(3) }, label = { Text("ימי הולדת") })
+    }
+    when (mode) {
+    2 -> ChoresScreen(chores, choreItems, allNames, showAdd, onAddDone, Modifier.weight(1f))
+    3 -> BirthdaysScreen(birthdays, showAdd, onAddDone, Modifier.weight(1f))
+    else -> LazyColumn(
+        modifier = Modifier.fillMaxWidth().weight(1f),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item {
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = mode == 0, onClick = { onMode(0) }, label = { Text("חוגים ופעילויות") })
-                FilterChip(selected = mode == 1, onClick = { onMode(1) }, label = { Text("מערכת שעות") })
-            }
-        }
         if (mode == 0) {
             item {
                 ScreenTitle(
@@ -480,6 +494,8 @@ fun WeekScreen(
                 items(list, key = { "l${it.key}" }) { l -> LessonCard(l) { editLesson = l } }
             }
         }
+    }
+    }
     }
 
     editing?.let { o ->
