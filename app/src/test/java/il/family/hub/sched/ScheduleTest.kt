@@ -50,3 +50,27 @@ class ScheduleTest {
         assertFalse(occurrences(listOf(flex), listOf(s), sunday, sunday)[0].needsPickup())
     }
 }
+
+class RoutingTest {
+    private val act = Activity(key = "a", name = "שחייה", who = "נועה", kind = FIXED, weekday = 0, startMin = 1, endMin = 2)
+    private fun occ(drop: String = "", pickup: String = "") =
+        Occ("k", act, null, 0, 1, 2, drop, pickup, false, "")
+
+    @Test fun unknownUserGetsEverything() {
+        assertTrue(il.family.hub.involves(occ(pickup = "דנה"), null, null))
+    }
+
+    @Test fun assignedParentOnly() {
+        val o = occ(drop = "אבי", pickup = "דנה")
+        assertTrue(il.family.hub.involves(o, "דנה", "parent"))
+        assertTrue(il.family.hub.involves(o, " אבי ", "parent"))
+        assertFalse(il.family.hub.involves(o, "יוסי", "parent"))
+    }
+
+    @Test fun unassignedPickupGoesToParentsNotChildren() {
+        val o = occ()
+        assertTrue(il.family.hub.involves(o, "דנה", "parent"))
+        assertFalse(il.family.hub.involves(o, "יוסי", "child"))
+        assertTrue(il.family.hub.involves(o, "נועה", "child"))
+    }
+}

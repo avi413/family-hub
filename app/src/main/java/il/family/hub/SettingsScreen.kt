@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-private fun SectionCard(title: String, emoji: String, content: @Composable () -> Unit) {
+fun SectionCard(title: String, emoji: String, content: @Composable () -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -76,6 +76,8 @@ fun SettingsScreen() {
     ) {
         ScreenTitle("הגדרות", "משפחה, הודעות והתאמות")
         FamilyCard()
+        MembersCard()
+        AlertsCard()
         MessagesCard()
         if (BuildConfig.HAS_SMS) SourcesCard()
         SectionCard("טיפים", "💡") {

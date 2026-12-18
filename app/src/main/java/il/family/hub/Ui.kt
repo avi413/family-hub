@@ -66,6 +66,8 @@ fun HubApp() {
     val uses by db.coupons().allUses().collectAsState(initial = emptyList())
     val activities by db.activities().all().collectAsState(initial = emptyList())
     val sessions by db.sessions().all().collectAsState(initial = emptyList())
+    val members by db.members().all().collectAsState(initial = emptyList())
+    var weekMode by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
@@ -134,7 +136,7 @@ fun HubApp() {
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text(if (tab == 3) "חוג חדש" else "הוסף הודעה") }
+                    text = { Text(if (tab == 3) (if (weekMode == 0) "חוג חדש" else "שיעור חדש") else "הוסף הודעה") }
                 )
             }
         }
@@ -158,7 +160,7 @@ fun HubApp() {
                         onUse = { c, amount -> inBackground { Actions.useCoupon(ctx, c, amount) } },
                         onDelete = { c -> inBackground { Actions.deleteCoupon(ctx, c) } }
                     )
-                    3 -> WeekScreen(activities, sessions, showAddActivity) { showAddActivity = false }
+                    3 -> WeekScreen(activities, sessions, members, weekMode, { weekMode = it }, showAddActivity) { showAddActivity = false }
                     else -> SettingsScreen()
                 }
             }

@@ -50,8 +50,10 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         val prefs = applicationContext.getSharedPreferences("hub", Context.MODE_PRIVATE)
         val today = java.time.LocalDate.now().toEpochDay()
         val occs = occurrences(db.activities().everything(), db.sessions().everything(), today, today + 1)
+        val me = Alerts.me(applicationContext)
+        val wantsPickupAlerts = Alerts.pickupOn(applicationContext) && (me == null || me.role == "parent")
         for (o in occs) {
-            if (!o.needsPickup()) continue
+            if (!wantsPickupAlerts || !o.needsPickup()) continue
             val k = "np_${o.key}"
             if (prefs.getBoolean(k, false)) continue
             val whenText = if (o.date == today) "היום" else "מחר"

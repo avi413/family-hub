@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.glance.appwidget.updateAll
 import il.family.hub.data.Activity
 import il.family.hub.data.AppDb
+import il.family.hub.data.Member
 import il.family.hub.data.Session
 import il.family.hub.sched.FIXED
 import il.family.hub.sched.FLEX
+import il.family.hub.sched.SCHOOL
 import java.util.UUID
 
 /** Activity and session changes: local database first, then the family. Call from a background dispatcher. */
@@ -19,6 +21,30 @@ object ScheduleActions {
         Sync.pushActivity(ctx, upd)
         FamilyWidget().updateAll(ctx)
         return upd
+    }
+
+    suspend fun addMember(ctx: Context, name: String, role: String) {
+        val m = Member(key = UUID.randomUUID().toString(), name = name.trim(), role = role, updatedAt = System.currentTimeMillis())
+        AppDb.get(ctx).members().insert(m)
+        Sync.pushMember(ctx, m)
+    }
+
+    suspend fun deleteMember(ctx: Context, m: Member) {
+        Sync.pushMember(ctx, m.copy(updatedAt = System.currentTimeMillis()), deleted = true)
+        AppDb.get(ctx).members().delete(m)
+    }
+
+    /** One lesson per selected weekday. */
+    suspend fun addLessons(ctx: Context, who: String, subject: String, days: Set<Int>, start: Int, end: Int, room: String, note: String) {
+        days.sorted().forEach { d ->
+            saveActivity(
+                ctx,
+                Activity(
+                    key = UUID.randomUUID().toString(), name = subject.trim(), who = who.trim(), kind = SCHOOL,
+                    weekday = d, startMin = start, endMin = end, place = room.trim(), note = note.trim()
+                )
+            )
+        }
     }
 
     suspend fun saveSession(ctx: Context, s: Session) {

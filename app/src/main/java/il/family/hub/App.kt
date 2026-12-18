@@ -19,6 +19,11 @@ class App : Application() {
             PeriodicWorkRequestBuilder<ReminderWorker>(6, TimeUnit.HOURS).build()
         )
         wm.enqueueUniquePeriodicWork(
+            "activity-reminders",
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<ActivityReminderWorker>(15, TimeUnit.MINUTES).build()
+        )
+        wm.enqueueUniquePeriodicWork(
             "family-sync",
             ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)

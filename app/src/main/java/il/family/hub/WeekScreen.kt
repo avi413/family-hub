@@ -43,12 +43,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import il.family.hub.data.Activity
+import il.family.hub.data.Member
 import il.family.hub.data.Session
 import il.family.hub.sched.ALONE
 import il.family.hub.sched.DAY_NAMES
 import il.family.hub.sched.FIXED
 import il.family.hub.sched.FLEX
 import il.family.hub.sched.Occ
+import il.family.hub.sched.SCHOOL
 import il.family.hub.sched.dayLabel
 import il.family.hub.sched.hm
 import il.family.hub.sched.needsPickup
@@ -78,8 +80,9 @@ private fun Chips(options: List<Pair<String, String>>, selected: String, onSelec
 }
 
 @Composable
-private fun PersonPicker(title: String, value: String, known: List<String>, onChange: (String) -> Unit) {
-    val base = listOf("לא נקבע" to "", "לבד / בלי איסוף" to ALONE, "אבא" to "אבא", "אמא" to "אמא")
+private fun PersonPicker(title: String, value: String, known: List<String>, parents: List<String>, onChange: (String) -> Unit) {
+    val adults = if (parents.isEmpty()) listOf("אבא", "אמא") else parents
+    val base = listOf("לא נקבע" to "", "לבד / בלי איסוף" to ALONE) + adults.map { it to it }
     val options = base + known.filter { k -> base.none { it.second == k } }.map { it to it }
     var other by remember { mutableStateOf(if (options.none { it.second == value }) value else "") }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -105,7 +108,7 @@ private fun TimeRow(start: Int, end: Int, onStart: (Int) -> Unit, onEnd: (Int) -
 /** Dialog for one occurrence: change its time, who brings and who picks up, cancel it, or reset it. */
 @Composable
 private fun OccDialog(
-    o: Occ, known: List<String>, onDismiss: () -> Unit,
+    o: Occ, known: List<String>, parents: List<String>, onDismiss: () -> Unit,
     onSave: (Session) -> Unit, onRemove: (Session?) -> Unit, onEditActivity: () -> Unit
 ) {
     var start by remember { mutableIntStateOf(o.startMin) }
@@ -122,8 +125,8 @@ private fun OccDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(dayLabel(o.date), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TimeRow(start, end, { start = it }, { end = it })
-                PersonPicker("מי מביא", drop, known) { drop = it }
-                PersonPicker("מי אוסף", pickup, known) { pickup = it }
+                PersonPicker("מי מביא", drop, known, parents) { drop = it }
+                PersonPicker("מי אוסף", pickup, known, parents) { pickup = it }
                 OutlinedTextField(
                     value = note, onValueChange = { note = it }, label = { Text("הערה") },
                     modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
@@ -161,7 +164,7 @@ private fun OccDialog(
  */
 @Composable
 private fun ActivityDialog(
-    initial: Activity?, names: List<String>, known: List<String>, onDismiss: () -> Unit,
+    initial: Activity?, names: List<String>, known: List<String>, parents: List<String>, onDismiss: () -> Unit,
     onCreate: (name: String, who: String, kind: Int, weekday: Int, start: Int, end: Int, place: String, drop: String, pickup: String, date: Long) -> Unit,
     onUpdate: (Activity) -> Unit, onDelete: (Activity) -> Unit
 ) {
@@ -207,8 +210,8 @@ private fun ActivityDialog(
                     value = place, onValueChange = { place = it }, label = { Text("מקום (לא חובה)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
                 )
-                PersonPicker(if (kind == FIXED) "מי מביא (ברירת מחדל)" else "מי מביא", drop, known) { drop = it }
-                PersonPicker(if (kind == FIXED) "מי אוסף (ברירת מחדל)" else "מי אוסף", pickup, known) { pickup = it }
+                PersonPicker(if (kind == FIXED) "מי מביא (ברירת מחדל)" else "מי מביא", drop, known, parents) { drop = it }
+                PersonPicker(if (kind == FIXED) "מי אוסף (ברירת מחדל)" else "מי אוסף", pickup, known, parents) { pickup = it }
                 if (editing) {
                     TextButton(onClick = { onDelete(initial!!) }) {
                         Text("מחיקת החוג וכל המופעים", color = MaterialTheme.colorScheme.error)
@@ -282,22 +285,132 @@ private fun OccCard(o: Occ, today: Long, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WeekScreen(activities: List<Activity>, sessions: List<Session>, showAdd: Boolean, onAddDone: () -> Unit) {
+private fun LessonDialog(
+    initial: Activity?, kids: List<String>, defaultChild: String, onDismiss: () -> Unit,
+    onCreate: (who: String, subject: String, days: Set<Int>, start: Int, end: Int, room: String, note: String) -> Unit,
+    onUpdate: (Activity) -> Unit, onDelete: (Activity) -> Unit
+) {
+    var who by remember { mutableStateOf(initial?.who ?: defaultChild) }
+    var subject by remember { mutableStateOf(initial?.name ?: "") }
+    var days by remember { mutableStateOf(setOf(initial?.weekday ?: 0)) }
+    var start by remember { mutableIntStateOf(initial?.startMin ?: 8 * 60) }
+    var end by remember { mutableIntStateOf(initial?.endMin ?: 8 * 60 + 45) }
+    var room by remember { mutableStateOf(initial?.place ?: "") }
+    var note by remember { mutableStateOf(initial?.note ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text(if (initial == null) "שיעור חדש" else "עריכת שיעור") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = who, onValueChange = { who = it }, label = { Text("ילד/ה") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                if (kids.isNotEmpty()) Chips(kids.map { it to it }, who) { who = it }
+                OutlinedTextField(
+                    value = subject, onValueChange = { subject = it }, label = { Text("מקצוע") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                Text(
+                    if (initial == null) "ימים (אפשר כמה ימים לאותו שיעור)" else "יום",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DAY_NAMES.take(6).forEachIndexed { i, d ->
+                        FilterChip(
+                            selected = i in days,
+                            onClick = { days = if (initial != null) setOf(i) else if (i in days) days - i else days + i },
+                            label = { Text(d) }
+                        )
+                    }
+                }
+                TimeRow(start, end, { start = it }, { end = it })
+                OutlinedTextField(
+                    value = room, onValueChange = { room = it }, label = { Text("חדר / מורה (לא חובה)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                OutlinedTextField(
+                    value = note, onValueChange = { note = it }, label = { Text("ציוד להביא (לא חובה)") },
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                if (initial != null) {
+                    TextButton(onClick = { onDelete(initial) }) { Text("מחיקת השיעור", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = who.isNotBlank() && subject.isNotBlank() && days.isNotEmpty() && end > start,
+                onClick = {
+                    if (initial != null) {
+                        onUpdate(
+                            initial.copy(
+                                who = who.trim(), name = subject.trim(), weekday = days.first(), startMin = start,
+                                endMin = end, place = room.trim(), note = note.trim()
+                            )
+                        )
+                    } else onCreate(who, subject, days, start, end, room, note)
+                }
+            ) { Text("שמירה") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LessonCard(l: Activity, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(hm(l.startMin), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(l.name, fontWeight = FontWeight.Bold)
+                val room = if (l.place.isNotBlank()) " · ${l.place}" else ""
+                Text("${hm(l.startMin)}–${hm(l.endMin)}$room", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (l.note.isNotBlank()) Pill("🎒 ${l.note}", Palette.SoonBg, Palette.SoonFg)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WeekScreen(
+    activities: List<Activity>, sessions: List<Session>, members: List<Member>,
+    mode: Int, onMode: (Int) -> Unit, showAdd: Boolean, onAddDone: () -> Unit
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var offset by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Occ?>(null) }
     var editActivity by remember { mutableStateOf<Activity?>(null) }
+    var editLesson by remember { mutableStateOf<Activity?>(null) }
+    var child by remember { mutableStateOf("") }
 
     val today = LocalDate.now().toEpochDay()
     val weekStart = today - weekdayOf(today) + offset * 7L
     val occs = remember(activities, sessions, weekStart) { occurrences(activities, sessions, weekStart, weekStart + 6) }
-    val people = remember(activities, sessions) {
+    val parents = remember(members) { members.filter { it.role == "parent" }.map { it.name } }
+    val kids = remember(members) { members.filter { it.role == "child" }.map { it.name } }
+    val lessons = remember(activities) { activities.filter { it.kind == SCHOOL } }
+    val kidNames = remember(kids, lessons) { (kids + lessons.map { it.who }).filter { it.isNotBlank() }.distinct() }
+    val selChild = if (child in kidNames) child else (kidNames.firstOrNull() ?: "")
+    val people = remember(activities, sessions, parents) {
         (activities.flatMap { listOf(it.who, it.defDrop, it.defPickup) } + sessions.flatMap { listOf(it.dropoff, it.pickup) })
-            .map { it.trim() }.filter { it.isNotBlank() && it != ALONE && it != "אבא" && it != "אמא" }.distinct()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && it != ALONE && it != "אבא" && it != "אמא" && it !in parents }.distinct()
     }
-    val whoNames = remember(activities) { activities.map { it.who }.filter { it.isNotBlank() }.distinct() }
+    val whoNames = remember(activities, kids) {
+        (kids + activities.filter { it.kind != SCHOOL }.map { it.who }).filter { it.isNotBlank() }.distinct()
+    }
     val flexNames = remember(activities) { activities.filter { it.kind == FLEX }.map { it.name }.distinct() }
     val missing = occs.count { it.date >= today && it.needsPickup() }
     fun short(d: Long) = LocalDate.ofEpochDay(d).let { "${it.dayOfMonth}/${it.monthValue}" }
@@ -308,40 +421,67 @@ fun WeekScreen(activities: List<Activity>, sessions: List<Session>, showAdd: Boo
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            ScreenTitle(
-                if (offset == 0) "השבוע" else "שבוע ${short(weekStart)}",
-                "${short(weekStart)} – ${short(weekStart + 6)}" + if (missing > 0) " · ⚠ $missing ללא איסוף" else ""
-            )
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { offset-- }) { Text("שבוע קודם") }
-                if (offset != 0) TextButton(onClick = { offset = 0 }) { Text("היום") }
-                TextButton(onClick = { offset++ }) { Text("שבוע הבא") }
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = mode == 0, onClick = { onMode(0) }, label = { Text("חוגים ופעילויות") })
+                FilterChip(selected = mode == 1, onClick = { onMode(1) }, label = { Text("מערכת שעות") })
             }
         }
-        if (activities.isEmpty()) {
-            item { EmptyState("📅", "עוד אין חוגים", "לחצו על \"חוג חדש\" כדי להוסיף חוג קבוע או מופע משתנה") }
-        }
-        for (i in 0..6) {
-            val day = weekStart + i
-            val list = occs.filter { it.date == day }
-            item(key = "h$day") {
-                Text(
-                    dayLabel(day) + if (day == today) " · היום" else "",
-                    fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                    color = if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp)
+        if (mode == 0) {
+            item {
+                ScreenTitle(
+                    if (offset == 0) "השבוע" else "שבוע ${short(weekStart)}",
+                    "${short(weekStart)} – ${short(weekStart + 6)}" + if (missing > 0) " · ⚠ $missing ללא איסוף" else ""
                 )
-                if (list.isEmpty()) Text("—", color = MaterialTheme.colorScheme.outline)
             }
-            items(list, key = { "o${it.key}" }) { o -> OccCard(o, today) { editing = o } }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { offset-- }) { Text("שבוע קודם") }
+                    if (offset != 0) TextButton(onClick = { offset = 0 }) { Text("היום") }
+                    TextButton(onClick = { offset++ }) { Text("שבוע הבא") }
+                }
+            }
+            if (activities.none { it.kind != SCHOOL }) {
+                item { EmptyState("📅", "עוד אין חוגים", "לחצו על \"חוג חדש\" כדי להוסיף חוג קבוע או מופע משתנה") }
+            }
+            for (i in 0..6) {
+                val day = weekStart + i
+                val list = occs.filter { it.date == day }
+                item(key = "h$day") {
+                    Text(
+                        dayLabel(day) + if (day == today) " · היום" else "",
+                        fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        color = if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    if (list.isEmpty()) Text("—", color = MaterialTheme.colorScheme.outline)
+                }
+                items(list, key = { "o${it.key}" }) { o -> OccCard(o, today) { editing = o } }
+            }
+        } else {
+            item { ScreenTitle("מערכת שעות", "בית ספר, לפי ילד") }
+            if (kidNames.isEmpty()) {
+                item { EmptyState("🎒", "עוד אין מערכת", "הוסיפו ילדים בהגדרות, או לחצו על \"שיעור חדש\"") }
+            } else {
+                item { Chips(kidNames.map { it to it }, selChild) { child = it } }
+            }
+            for (d in 0..5) {
+                val list = lessons.filter { it.who == selChild && it.weekday == d }.sortedBy { it.startMin }
+                item(key = "lh$d") {
+                    Text(
+                        "יום ${DAY_NAMES[d]}", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        color = if (weekdayOf(today) == d) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    if (list.isEmpty()) Text("—", color = MaterialTheme.colorScheme.outline)
+                }
+                items(list, key = { "l${it.key}" }) { l -> LessonCard(l) { editLesson = l } }
+            }
         }
     }
 
     editing?.let { o ->
         OccDialog(
-            o, people, onDismiss = { editing = null },
+            o, people, parents, onDismiss = { editing = null },
             onSave = { s ->
                 scope.launch(Dispatchers.IO) { ScheduleActions.saveSession(ctx, s) }
                 editing = null
@@ -353,9 +493,9 @@ fun WeekScreen(activities: List<Activity>, sessions: List<Session>, showAdd: Boo
             onEditActivity = { editActivity = o.activity; editing = null }
         )
     }
-    if (showAdd || editActivity != null) {
+    if (mode == 0 && (showAdd || editActivity != null)) {
         ActivityDialog(
-            initial = editActivity, names = flexNames, known = (whoNames + people).distinct(),
+            initial = editActivity, names = flexNames, known = (whoNames + parents + people).distinct(), parents = parents,
             onDismiss = { editActivity = null; onAddDone() },
             onCreate = { name, who, kind, weekday, start, end, place, drop, pickup, date ->
                 scope.launch(Dispatchers.IO) {
@@ -370,6 +510,25 @@ fun WeekScreen(activities: List<Activity>, sessions: List<Session>, showAdd: Boo
             onDelete = { a ->
                 scope.launch(Dispatchers.IO) { ScheduleActions.deleteActivity(ctx, a) }
                 editActivity = null
+            }
+        )
+    }
+    if (mode == 1 && (showAdd || editLesson != null)) {
+        LessonDialog(
+            initial = editLesson, kids = kidNames, defaultChild = selChild,
+            onDismiss = { editLesson = null; onAddDone() },
+            onCreate = { who, subject, days, start, end, room, note ->
+                scope.launch(Dispatchers.IO) { ScheduleActions.addLessons(ctx, who, subject, days, start, end, room, note) }
+                child = who.trim()
+                onAddDone()
+            },
+            onUpdate = { a ->
+                scope.launch(Dispatchers.IO) { ScheduleActions.saveActivity(ctx, a) }
+                editLesson = null
+            },
+            onDelete = { a ->
+                scope.launch(Dispatchers.IO) { ScheduleActions.deleteActivity(ctx, a) }
+                editLesson = null
             }
         )
     }

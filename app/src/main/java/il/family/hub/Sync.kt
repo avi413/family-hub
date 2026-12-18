@@ -13,6 +13,7 @@ import il.family.hub.data.AppDb
 import il.family.hub.data.Coupon
 import il.family.hub.data.CouponUse
 import il.family.hub.data.Delivery
+import il.family.hub.data.Member
 import il.family.hub.data.Session
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -159,9 +160,14 @@ object Sync {
         hashMapOf(
             "name" to a.name, "who" to a.who, "kind" to a.kind, "weekday" to a.weekday,
             "startMin" to a.startMin, "endMin" to a.endMin, "place" to a.place,
-            "defDrop" to a.defDrop, "defPickup" to a.defPickup, "owner" to a.owner,
+            "defDrop" to a.defDrop, "defPickup" to a.defPickup, "note" to a.note, "owner" to a.owner,
             "updatedAt" to a.updatedAt, "deleted" to deleted
         )
+    )
+
+    suspend fun pushMember(ctx: Context, m: Member, deleted: Boolean = false) = pushDoc(
+        ctx, "members", m.key,
+        hashMapOf("name" to m.name, "role" to m.role, "updatedAt" to m.updatedAt, "deleted" to deleted)
     )
 
     suspend fun pushSession(ctx: Context, s: Session, deleted: Boolean = false) = pushDoc(
@@ -180,6 +186,7 @@ object Sync {
         db.deliveries().everything().forEach { pushDelivery(ctx, it) }
         db.activities().everything().forEach { pushActivity(ctx, it) }
         db.sessions().everything().forEach { pushSession(ctx, it) }
+        db.members().everything().forEach { pushMember(ctx, it) }
     }
 
     // ------------------------------------------------------------------ pull (cloud -> local)
@@ -293,9 +300,26 @@ object Sync {
             kind = (m.lng("kind") ?: 0L).toInt(), weekday = (m.lng("weekday") ?: 0L).toInt(),
             startMin = (m.lng("startMin") ?: 0L).toInt(), endMin = (m.lng("endMin") ?: 0L).toInt(),
             place = m.str("place") ?: "", defDrop = m.str("defDrop") ?: "", defPickup = m.str("defPickup") ?: "",
+            note = m.str("note") ?: "",
             updatedAt = remoteUpdated, owner = m.str("owner") ?: ""
         )
         if (local == null) db.activities().insert(a) else db.activities().update(a)
+    }
+
+    private suspend fun applyMember(ctx: Context, key: String, m: Map<String, Any?>) {
+        val dao = AppDb.get(ctx).members()
+        val local = dao.byKey(key)
+        if (m.flag("deleted")) {
+            if (local != null) dao.delete(local)
+            return
+        }
+        val remoteUpdated = m.lng("updatedAt") ?: 0L
+        if (local != null && local.updatedAt >= remoteUpdated) return
+        val mem = Member(
+            id = local?.id ?: 0, key = key, name = m.str("name") ?: return,
+            role = m.str("role") ?: "parent", updatedAt = remoteUpdated
+        )
+        if (local == null) dao.insert(mem) else dao.update(mem)
     }
 
     private suspend fun applySession(ctx: Context, key: String, m: Map<String, Any?>) {
@@ -336,6 +360,9 @@ object Sync {
             }
             for (d in fam.collection("sessions").get().await().documents) {
                 applySession(ctx, d.id, d.data ?: continue)
+            }
+            for (d in fam.collection("members").get().await().documents) {
+                applyMember(ctx, d.id, d.data ?: continue)
             }
             FamilyWidget().updateAll(ctx)
             setStatus(ctx, "מסונכרן ${stamp()}")
@@ -383,6 +410,7 @@ object Sync {
         regs = listOf(
             listen("activities") { id, m -> applyActivity(appCtx, id, m) },
             listen("sessions") { id, m -> applySession(appCtx, id, m) },
+            listen("members") { id, m -> applyMember(appCtx, id, m) },
             fam.collection("coupons").addSnapshotListener { snap, err ->
                 if (err != null) {
                     setStatus(appCtx, "שגיאת האזנה: ${err.message}")

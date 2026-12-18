@@ -1,0 +1,51 @@
+package il.family.hub
+
+import android.content.Context
+import il.family.hub.data.AppDb
+import il.family.hub.data.Member
+import il.family.hub.sched.Occ
+
+/** Per-phone notification settings and who is using this phone. */
+object Alerts {
+    private fun p(ctx: Context) = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
+
+    /** Minutes before an activity at which a reminder is sent. Every entry is one more notification. */
+    fun offsets(ctx: Context): List<Int> =
+        p(ctx).getString("rem_offsets", "60")!!.split(",").mapNotNull { it.trim().toIntOrNull() }.distinct().sortedDescending()
+
+    fun setOffsets(ctx: Context, v: Collection<Int>) = p(ctx).edit().putString("rem_offsets", v.sortedDescending().joinToString(",")).apply()
+
+    fun activityOn(ctx: Context) = p(ctx).getBoolean("rem_on", true)
+    fun setActivityOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("rem_on", v).apply()
+
+    fun pickupOn(ctx: Context) = p(ctx).getBoolean("pickup_on", true)
+    fun setPickupOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("pickup_on", v).apply()
+
+    fun equipOn(ctx: Context) = p(ctx).getBoolean("equip_on", true)
+    fun setEquipOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("equip_on", v).apply()
+
+    /** Minutes after midnight at which tomorrow's school equipment is announced. */
+    fun equipMin(ctx: Context) = p(ctx).getInt("equip_min", 20 * 60)
+    fun setEquipMin(ctx: Context, v: Int) = p(ctx).edit().putInt("equip_min", v).apply()
+
+    fun meKey(ctx: Context): String? = p(ctx).getString("me", null)
+    fun setMe(ctx: Context, key: String?) {
+        val e = p(ctx).edit()
+        if (key == null) e.remove("me") else e.putString("me", key)
+        e.apply()
+    }
+
+    suspend fun me(ctx: Context): Member? = meKey(ctx)?.let { AppDb.get(ctx).members().byKey(it) }
+}
+
+private fun same(a: String, b: String) = a.isNotBlank() && a.trim().equals(b.trim(), true)
+
+/**
+ * Should the person using this phone hear about this occurrence? Unknown user: everything.
+ * Anyone named as participant, bringer or collector gets it; parents also get activities nobody collects.
+ */
+fun involves(o: Occ, meName: String?, meRole: String?): Boolean {
+    if (meName == null) return true
+    if (same(o.activity.who, meName) || same(o.dropoff, meName) || same(o.pickup, meName)) return true
+    return meRole == "parent" && !o.cancelled && o.pickup.isBlank()
+}
