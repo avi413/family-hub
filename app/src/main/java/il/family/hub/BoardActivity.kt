@@ -151,21 +151,20 @@ private fun Board(onClose: () -> Unit) {
 
 @Composable
 private fun Timeline(board: DayBoard, nowMin: Int, modifier: Modifier, fit: Boolean) {
+    // On a narrow screen only people with something that day get a column.
+    val people = if ((!fit && board.people.size > 4) || board.people.size > 8) board.people.filter { board.slots[it].orEmpty().isNotEmpty() }.ifEmpty { board.people } else board.people
     val all = board.slots.values.flatten()
     val startH = ((all.minOfOrNull { it.start } ?: 420) / 60).coerceAtMost(7)
     val endH = (((all.maxOfOrNull { it.end } ?: 1260) + 59) / 60).coerceAtLeast(20).coerceAtMost(24)
     val span = (endH - startH) * 60
     BoxWithConstraints(modifier) {
         val perMin: Dp = if (fit) ((maxHeight - 48.dp) / span).coerceAtLeast(0.5.dp) else 1.1.dp
-        val colMin = 96.dp
-        val cols = board.people.size
-        val needScroll = (maxWidth - 44.dp) / cols < colMin
         Column {
             // Person headers
-            Row(Modifier.fillMaxWidth().then(if (needScroll) Modifier else Modifier)) {
+            Row(Modifier.fillMaxWidth()) {
                 Spacer(Modifier.width(44.dp))
                 Row(Modifier.weight(1f)) {
-                    for (p in board.people) {
+                    for (p in people) {
                         val (a, _) = statusText(board.slots[p].orEmpty(), if (nowMin >= 0) nowMin else 0, nowMin >= 0)
                         Column(Modifier.weight(1f).padding(horizontal = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -189,7 +188,7 @@ private fun Timeline(board: DayBoard, nowMin: Int, modifier: Modifier, fit: Bool
                     }
                 }
                 Row(Modifier.fillMaxSize().padding(start = 44.dp)) {
-                    for (p in board.people) {
+                    for (p in people) {
                         val color = personColor(p)
                         Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 3.dp)) {
                             for (s in board.slots[p].orEmpty()) {
