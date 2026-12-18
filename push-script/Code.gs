@@ -38,7 +38,7 @@ function doPost(e) {
         url: 'https://fcm.googleapis.com/v1/projects/' + PROJECT + '/messages:send', method: 'post',
         contentType: 'application/json', headers: h, muteHttpExceptions: true,
         payload: JSON.stringify({ message: { token: v.token, android: { priority: 'HIGH' }, data: {
-          type: 'chat', id: id, kind: String(m.kind || 'msg'), from: String(m.from || ''), text: String(m.text || '').slice(0, 900),
+          type: 'chat', id: id, kind: String(m.kind || 'msg'), sender: String(m.from || ''), text: String(m.text || '').slice(0, 900),
           at: String(m.at || 0), dueAt: String(m.dueAt || 0), to: to.join('\n') } } })
       });
     });

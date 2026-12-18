@@ -149,7 +149,7 @@ class PushService : FirebaseMessagingService() {
         val m = FamilyChat.parse(
             d["id"] ?: return,
             mapOf(
-                "text" to d["text"], "from" to d["from"], "at" to d["at"]?.toLongOrNull(), "kind" to d["kind"],
+                "text" to d["text"], "from" to (d["sender"] ?: d["from"]), "at" to d["at"]?.toLongOrNull(), "kind" to d["kind"],
                 "to" to d["to"]?.split('\n')?.filter { it.isNotBlank() }, "dueAt" to d["dueAt"]?.toLongOrNull(),
                 "claimedBy" to "", "doneBy" to ""
             )
