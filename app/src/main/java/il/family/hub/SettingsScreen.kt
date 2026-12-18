@@ -75,6 +75,7 @@ fun SettingsScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ScreenTitle("הגדרות", "משפחה, הודעות והתאמות")
+        UpdateCard(full = true)
         FamilyCard()
         MembersCard()
         AlertsCard()

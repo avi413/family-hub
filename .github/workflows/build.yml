@@ -40,8 +40,9 @@ jobs:
         run: |
           cp app/build/outputs/apk/full/debug/app-full-debug.apk family-hub.apk
           cp app/build/outputs/apk/lite/debug/app-lite-debug.apk family-hub-lite.apk
+          echo "${{ github.run_number }}" > version.txt
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest family-hub.apk family-hub-lite.apk --title "Latest build" --notes "family-hub.apk = reads SMS automatically. family-hub-lite.apk = no SMS permissions (share messages to the app). Commit ${GITHUB_SHA::7}"
+          gh release create latest family-hub.apk family-hub-lite.apk version.txt --title "Latest build" --notes "family-hub.apk = reads SMS automatically. family-hub-lite.apk = no SMS permissions (share messages to the app). Commit ${GITHUB_SHA::7}"
 
       - name: Unit tests
         run: gradle testFullDebugUnitTest --no-daemon
