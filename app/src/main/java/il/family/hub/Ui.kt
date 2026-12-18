@@ -195,6 +195,7 @@ fun AddDialog(onDone: () -> Unit) {
             val msg = when (r) {
                 Ingest.Result.COUPON -> "נוסף קופון"
                 Ingest.Result.DELIVERY -> "נוסף משלוח"
+                Ingest.Result.UPDATED -> "הפרטים עודכנו"
                 Ingest.Result.DUPLICATE -> "ההודעה כבר קיימת"
                 Ingest.Result.IGNORED -> "לא זוהה כקופון או משלוח. נסו לבחור סוג ידנית"
             }
