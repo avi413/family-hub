@@ -405,6 +405,7 @@ fun WeekScreen(
     var editActivity by remember { mutableStateOf<Activity?>(null) }
     var editLesson by remember { mutableStateOf<Activity?>(null) }
     var child by remember { mutableStateOf("") }
+    var wakeFor by remember { mutableStateOf<String?>(null) }
 
     val today = LocalDate.now().toEpochDay()
     val weekStart = today - weekdayOf(today) + offset * 7L
@@ -489,6 +490,7 @@ fun WeekScreen(
                 item { EmptyState("🎒", "עוד אין מערכת", "הוסיפו ילדים בהגדרות, או לחצו על \"שיעור חדש\"") }
             } else {
                 item { Chips(kidNames.map { it to it }, selChild) { child = it } }
+                item { AssistChip(onClick = { wakeFor = selChild }, label = { Text("⏰ שעון מעורר לפי המערכת") }) }
             }
             for (d in 0..5) {
                 val list = lessons.filter { it.who == selChild && it.weekday == d }.sortedBy { it.startMin }
@@ -507,6 +509,9 @@ fun WeekScreen(
     }
     }
 
+    wakeFor?.let { p ->
+        WakeDialog(kidNames, p, activities) { wakeFor = null }
+    }
     editing?.takeIf { canEdit }?.let { o ->
         OccDialog(
             o, people, parents, onDismiss = { editing = null },
