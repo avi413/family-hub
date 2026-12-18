@@ -49,6 +49,7 @@ import il.family.hub.sched.ALONE
 import il.family.hub.sched.DAY_NAMES
 import il.family.hub.sched.FIXED
 import il.family.hub.sched.FLEX
+import il.family.hub.sched.NONE
 import il.family.hub.sched.Occ
 import il.family.hub.sched.SCHOOL
 import il.family.hub.sched.dayLabel
@@ -82,7 +83,7 @@ private fun Chips(options: List<Pair<String, String>>, selected: String, onSelec
 @Composable
 private fun PersonPicker(title: String, value: String, known: List<String>, parents: List<String>, onChange: (String) -> Unit) {
     val adults = if (parents.isEmpty()) listOf("אבא", "אמא") else parents
-    val base = listOf("לא נקבע" to "", "לבד / בלי איסוף" to ALONE) + adults.map { it to it }
+    val base = listOf("לא נקבע" to "", "לבד / בלי איסוף" to ALONE, "ללא הסעה (תזכורת בלבד)" to NONE) + adults.map { it to it }
     val options = base + known.filter { k -> base.none { it.second == k } }.map { it to it }
     var other by remember { mutableStateOf(if (options.none { it.second == value }) value else "") }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -264,6 +265,7 @@ private fun OccCard(o: Occ, today: Long, onClick: () -> Unit) {
                     else {
                         when (o.dropoff) {
                             "" -> {}
+                            NONE -> {}
                             ALONE -> Pill("מגיע/ה לבד", Palette.OkBg, Palette.OkFg)
                             else -> Pill("מביא: ${o.dropoff}", Palette.OkBg, Palette.OkFg)
                         }
@@ -273,6 +275,7 @@ private fun OccCard(o: Occ, today: Long, onClick: () -> Unit) {
                                 if (o.date >= today) Palette.UrgentBg else Palette.SoonBg,
                                 if (o.date >= today) Palette.UrgentFg else Palette.SoonFg
                             )
+                            NONE -> Pill("תזכורת בלבד", Palette.OkBg, Palette.OkFg)
                             ALONE -> Pill("חוזר/ת לבד", Palette.OkBg, Palette.OkFg)
                             else -> Pill("אוסף: ${o.pickup}", Palette.OkBg, Palette.OkFg)
                         }
@@ -406,7 +409,7 @@ fun WeekScreen(
     val people = remember(activities, sessions, parents) {
         (activities.flatMap { listOf(it.who, it.defDrop, it.defPickup) } + sessions.flatMap { listOf(it.dropoff, it.pickup) })
             .map { it.trim() }
-            .filter { it.isNotBlank() && it != ALONE && it != "אבא" && it != "אמא" && it !in parents }.distinct()
+            .filter { it.isNotBlank() && it != ALONE && it != NONE && it != "אבא" && it != "אמא" && it !in parents }.distinct()
     }
     val whoNames = remember(activities, kids) {
         (kids + activities.filter { it.kind != SCHOOL }.map { it.who }).filter { it.isNotBlank() }.distinct()
