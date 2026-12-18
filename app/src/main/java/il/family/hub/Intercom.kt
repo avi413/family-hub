@@ -24,11 +24,21 @@ import java.io.File
  * call, optionally with a short voice message (push-to-talk). Delivered through the chat (kind "call").
  */
 object Intercom {
-    private const val CHANNEL = "calls_v1"
+    const val CHANNEL = "calls_v1"
+
+    const val LIVE_CHANNEL = "calls_live_v1"
 
     private fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(LIVE_CHANNEL) == null) nm.createNotificationChannel(
+            NotificationChannel(LIVE_CHANNEL, "קריאות עם הודעה קולית", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "קריאה מבן משפחה. האפליקציה משמיעה צליל והקלטה בעוצמת השעון המעורר."
+                setSound(null, null)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 700, 300, 700, 300, 700)
+            }
+        )
         if (nm.getNotificationChannel(CHANNEL) != null) return
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "קריאות מבני משפחה", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -45,16 +55,30 @@ object Intercom {
 
     fun notifId(id: String) = 63_000 + (id.hashCode() and 0xFFF)
 
-    /** Rings on this phone: a full-screen call when allowed, otherwise a loud notification. */
-    fun ring(ctx: Context, m: ChatMsg) {
-        if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        ensureChannel(ctx)
+    private fun norm(x: String) = x.trim().lowercase()
+
+    /** The names this phone answers to: "who am I" in settings, the phone's name and the Google account's name. */
+    fun myNames(ctx: Context): List<String> {
+        val p = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
+        val acc = try { Account.name() } catch (_: Exception) { "" }
+        return listOf(p.getString("me_name", null).orEmpty(), Sync.deviceName(ctx), acc)
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    }
+
+    /** True when a call to [to] is for this phone. A first name alone also counts ("אבי" for "אבי דלל"). */
+    fun isForMe(ctx: Context, to: List<String>): Boolean {
+        val mine = myNames(ctx).map(::norm)
+        val firsts = mine.map { it.substringBefore(' ') }
+        return to.map(::norm).any { t -> t in mine || t.substringBefore(' ') in firsts }
+    }
+
+    internal fun notification(ctx: Context, m: ChatMsg, channel: String): android.app.Notification {
         val nid = notifId(m.id)
         val open = Intent(ctx, CallActivity::class.java)
             .putExtra("id", m.id).putExtra("from", m.from).putExtra("text", m.text).putExtra("nid", nid)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val pi = PendingIntent.getActivity(ctx, nid, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(ctx, CHANNEL)
+        return NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("📣 ${m.from} קורא/ת לך")
             .setContentText(m.text)
@@ -63,15 +87,32 @@ object Intercom {
             .setContentIntent(pi)
             .setFullScreenIntent(pi, true)
             .setAutoCancel(true)
-            .setTimeoutAfter(60_000)
             .build()
-        NotificationManagerCompat.from(ctx).notify(nid, n)
     }
 
-    /** Sends a call to [to], with an optional recorded voice clip. */
-    suspend fun call(ctx: Context, to: List<String>, text: String, audio: File?): Boolean {
-        val fam = Sync.familyRef(ctx) ?: return false
+    /** A call for this phone: rings and plays the voice message right away (no tap needed). */
+    fun ring(ctx: Context, m: ChatMsg) {
+        if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        ensureChannel(ctx)
+        val started = try {
+            androidx.core.content.ContextCompat.startForegroundService(
+                ctx, Intent(ctx, CallRingService::class.java).putExtra("id", m.id).putExtra("from", m.from).putExtra("text", m.text)
+            )
+            true
+        } catch (_: Exception) {
+            false // Android does not allow it from the background right now: a loud notification instead.
+        }
+        if (!started) NotificationManagerCompat.from(ctx).notify(notifId(m.id), notification(ctx, m, CHANNEL))
+    }
+
+    /** Calls whose voice is playing or was played by the ring service (the call screen then does not repeat it). */
+    val played = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /** Sends a call to [to]. Returns a line for the sender, starting with ✓ when the call went out. */
+    suspend fun call(ctx: Context, to: List<String>, text: String, audio: File?): String {
+        val fam = Sync.familyRef(ctx) ?: return "הקריאה לא נשלחה. אין חיבור"
         var voiceId = ""
+        var voiceError = ""
         if (audio != null && audio.length() in 1..600_000) {
             try {
                 val ref = fam.collection("voice").document()
@@ -84,9 +125,18 @@ object Intercom {
                 voiceId = ref.id
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) { }
+            } catch (e: Exception) {
+                voiceError = e.message.orEmpty()
+            }
         }
-        return FamilyChat.send(ctx, text, kind = "call", to = to, extra = if (voiceId.isNotEmpty()) mapOf("voiceId" to voiceId) else emptyMap())
+        val ok = FamilyChat.send(ctx, text, kind = "call", to = to, extra = if (voiceId.isNotEmpty()) mapOf("voiceId" to voiceId) else emptyMap())
+        val who = to.joinToString(", ")
+        return when {
+            !ok -> "הקריאה לא נשלחה. בדקו חיבור"
+            audio != null && voiceId.isEmpty() -> "✓ נקרא ל$who, אבל בלי ההקלטה ($voiceError)"
+            voiceId.isNotEmpty() -> "✓ נקרא ל$who עם הקלטה"
+            else -> "✓ נקרא ל$who"
+        }
     }
 
     /** The voice clip of a call, saved to a temporary file (null when there is none). */
@@ -100,6 +150,21 @@ object Intercom {
             throw e
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /** Plays a clip at alarm volume and returns when it ends (or after 20 seconds). */
+    suspend fun playAndWait(file: File) {
+        val mp = play(file) ?: return
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { c ->
+                    mp.setOnCompletionListener { if (c.isActive) c.resumeWith(Result.success(Unit)) }
+                    mp.setOnErrorListener { _, _, _ -> if (c.isActive) c.resumeWith(Result.success(Unit)); true }
+                }
+            }
+        } finally {
+            mp.release()
         }
     }
 

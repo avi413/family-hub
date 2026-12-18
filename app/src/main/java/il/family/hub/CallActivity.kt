@@ -80,7 +80,7 @@ private fun CallScreen(id: String, from: String, text: String, onPlay: (File) ->
     LaunchedEffect(id) {
         voice = withContext(Dispatchers.IO) { Intercom.voiceFile(ctx, id) }
         loading = false
-        voice?.let { delay(1500); onPlay(it) }
+        if (id !in Intercom.played) voice?.let { delay(1500); onPlay(it) }
     }
     fun answer(reply: String) {
         bgScope.launch { FamilyChat.send(ctx, reply) }
