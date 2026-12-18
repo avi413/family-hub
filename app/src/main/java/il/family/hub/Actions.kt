@@ -5,6 +5,7 @@ import androidx.glance.appwidget.updateAll
 import il.family.hub.data.AppDb
 import il.family.hub.data.Coupon
 import il.family.hub.data.CouponUse
+import il.family.hub.data.logged
 import il.family.hub.data.Delivery
 
 /** User actions: update the local database, push to the family, refresh the widget. Call from a background dispatcher. */
@@ -34,7 +35,12 @@ object Actions {
         if (spent > 0) {
             db.coupons().insertUse(CouponUse(couponId = c.id, amount = spent, usedAt = now, who = Sync.deviceName(ctx)))
         }
-        val updated = c.copy(remaining = newRem, used = full, updatedAt = now)
+        val what = when {
+            spent > 0 && full -> "נוצל ${fmtMoney(spent)} (השובר נוצל במלואו)"
+            spent > 0 -> "נוצל ${fmtMoney(spent)}" + (newRem?.let { ", נשאר ${fmtMoney(it)}" } ?: "")
+            else -> "סומן כנוצל"
+        }
+        val updated = c.copy(remaining = newRem, used = full, updatedAt = now).logged(Sync.deviceName(ctx), what, now)
         db.coupons().update(updated)
         Sync.pushCoupon(ctx, updated)
         FamilyWidget().updateAll(ctx)
@@ -55,6 +61,7 @@ object Actions {
             else -> initial
         }
         val updated = c.copy(used = false, remaining = newRem, updatedAt = now)
+            .logged(Sync.deviceName(ctx), "בוטל שימוש" + (last?.let { " של ${fmtMoney(it.amount)}" } ?: ""), now)
         db.coupons().update(updated)
         Sync.pushCoupon(ctx, updated)
         FamilyWidget().updateAll(ctx)
@@ -62,6 +69,7 @@ object Actions {
 
     suspend fun setBarcode(ctx: Context, c: Coupon, text: String, format: String) {
         val updated = c.copy(barcode = text, barcodeFormat = format, updatedAt = System.currentTimeMillis())
+            .logged(Sync.deviceName(ctx), "נוסף ברקוד")
         AppDb.get(ctx).coupons().update(updated)
         Sync.pushCoupon(ctx, updated)
     }
@@ -75,7 +83,7 @@ object Actions {
             store = store, code = code, initialAmount = amount, remaining = amount, expiry = expiry, rawText = raw,
             hash = il.family.hub.parse.SmsParser.hash("voucher|" + (code?.takeIf { it.isNotBlank() } ?: raw)),
             createdAt = now, updatedAt = now, owner = Sync.deviceName(ctx), barcode = barcode, barcodeFormat = format, note = note
-        )
+        ).logged(Sync.deviceName(ctx), "נוסף מתמונה" + (amount?.let { " (${fmtMoney(it)})" } ?: ""), now)
         val id = AppDb.get(ctx).coupons().insert(c)
         if (id == -1L) return false
         Sync.pushCoupon(ctx, c.copy(id = id))

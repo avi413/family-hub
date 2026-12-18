@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.glance.appwidget.updateAll
 import il.family.hub.data.AppDb
 import il.family.hub.data.Coupon
+import il.family.hub.data.logged
 import il.family.hub.data.Delivery
 import il.family.hub.parse.SmsParser
 import java.text.SimpleDateFormat
@@ -93,7 +94,7 @@ object Ingest {
                     // One message with several codes becomes several vouchers, each with its own identity.
                     hash = if (codes.size > 1) SmsParser.hash(body + "#" + code) else hash,
                     createdAt = at, updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx), note = p.note
-                )
+                ).logged(Sync.deviceName(ctx), "נקלט מהודעה" + (p.amount?.let { " (${fmtMoney(it)})" } ?: ""))
                 val id = db.coupons().insert(coupon)
                 if (id == -1L) {
                     // Already stored (for example added by hand with poor details): fill in what the full message knows.
@@ -110,8 +111,14 @@ object Ingest {
                             rawText = text
                         )
                         if (fixed != old) {
-                            db.coupons().update(fixed.copy(updatedAt = System.currentTimeMillis()))
-                            Sync.pushCoupon(ctx, fixed.copy(updatedAt = System.currentTimeMillis()))
+                            val now = System.currentTimeMillis()
+                            val changes = listOfNotNull(
+                                "חנות".takeIf { fixed.store != old.store }, "סכום".takeIf { fixed.initialAmount != old.initialAmount },
+                                "תוקף".takeIf { fixed.expiry != old.expiry }, "הערה".takeIf { fixed.note != old.note }
+                            ).joinToString(", ")
+                            val logged = fixed.logged(Sync.deviceName(ctx), "עודכן מהודעה" + if (changes.isNotEmpty()) ": $changes" else "", now).copy(updatedAt = now)
+                            db.coupons().update(logged)
+                            Sync.pushCoupon(ctx, logged)
                             updated++
                         }
                     }

@@ -110,7 +110,7 @@ object Sync {
                 "remaining" to c.remaining, "expiry" to c.expiry, "rawText" to c.rawText,
                 "createdAt" to c.createdAt, "used" to c.used, "owner" to c.owner,
                 "updatedAt" to c.updatedAt, "deleted" to deleted,
-                "barcode" to c.barcode, "barcodeFormat" to c.barcodeFormat, "note" to c.note,
+                "barcode" to c.barcode, "barcodeFormat" to c.barcodeFormat, "note" to c.note, "log" to c.log,
                 "uses" to uses.map { mapOf("amount" to it.amount, "usedAt" to it.usedAt, "who" to it.who) }
             )
             fam.collection("coupons").document(c.hash).set(data)
@@ -251,7 +251,8 @@ object Sync {
             owner = m.str("owner") ?: "",
             barcode = m.str("barcode"),
             barcodeFormat = m.str("barcodeFormat"),
-            note = m.str("note") ?: ""
+            note = m.str("note") ?: "",
+            log = m.str("log") ?: ""
         )
         val id: Long
         if (local == null) {

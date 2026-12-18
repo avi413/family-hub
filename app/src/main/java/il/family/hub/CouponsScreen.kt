@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import il.family.hub.data.Coupon
 import il.family.hub.data.CouponUse
+import il.family.hub.data.logEntries
 
 fun couponExpired(c: Coupon): Boolean = !c.used && c.expiry != null && c.expiry < System.currentTimeMillis()
 
@@ -293,6 +294,16 @@ fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit, onUndo:
                 if (c.owner.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text("התקבל אצל ${c.owner}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
+                val entries = remember(c.log) { c.logEntries() }
+                if (entries.isNotEmpty()) {
+                    var showLog by remember { mutableStateOf(false) }
+                    TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "▴ הסתר היסטוריה" else "📜 היסטוריה (${entries.size})") }
+                    if (showLog) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for ((at, who, what) in entries) {
+                            Text("${fmtDate(at)} ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))} · $who · $what", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
