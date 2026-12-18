@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ fun CouponsScreen(
     onBarcode: (Coupon, String, String) -> Unit,
     onScanVoucher: () -> Unit
 ) {
+    val canEdit = Access.role.collectAsState().value.canEdit()
     var query by remember { mutableStateOf("") }
     var byStore by remember { mutableStateOf(true) }
     var open by remember { mutableStateOf(setOf<String>()) }
@@ -101,7 +103,7 @@ fun CouponsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(selected = byStore, onClick = { byStore = true }, label = { Text("לפי חנות") })
                 FilterChip(selected = !byStore, onClick = { byStore = false }, label = { Text("לפי תוקף") })
-                AssistChip(onClick = onScanVoucher, label = { Text("📷 סריקה") })
+                if (canEdit) AssistChip(onClick = onScanVoucher, label = { Text("📷 סריקה") })
             }
         }
         if (active.isEmpty()) {
@@ -281,7 +283,9 @@ fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit, onUndo:
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!inactive) Button(onClick = onUseClick) { Text("השתמשתי") }
                     if (onUndo != null) Button(onClick = onUndo) { Text("↩ ביטול שימוש") }
-                    OutlinedButton(onClick = onBarcode) { Text(if (c.barcode != null) "▦ הצגת ברקוד" else "➕ ברקוד") }
+                    if (c.barcode != null || Access.role.collectAsState().value.canEdit()) {
+                        OutlinedButton(onClick = onBarcode) { Text(if (c.barcode != null) "▦ הצגת ברקוד" else "➕ ברקוד") }
+                    }
                 }
                 val link = Regex("""https?://[^\s]+""").find(c.rawText)?.value?.trimEnd('.', ',', ')', ';')
                 if (link != null) {

@@ -21,6 +21,10 @@ service cloud.firestore {
     function isAdmin(f) {
       return isMember(f) && myRole(f) == 'admin';
     }
+    // Everybody except a viewer may see vouchers and deliveries (children collect the post and use vouchers).
+    function seesMoney(f) {
+      return isMember(f) && myRole(f) in ['admin', 'parent', 'child'];
+    }
     // Parents and admins handle money-like data (vouchers, deliveries) and edit the schedule.
     function isParent(f) {
       return isMember(f) && myRole(f) in ['admin', 'parent'];
@@ -68,12 +72,20 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy']);
       }
 
-      // Shared with the parents.
+      // Shared items: parents manage them; a child may only tick a pickup or record a use.
       match /coupons/{id} {
-        allow read, write: if isParent(f);
+        allow read: if seesMoney(f);
+        allow create, delete: if isParent(f);
+        allow update: if isParent(f)
+          || (isMember(f) && myRole(f) == 'child'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['remaining', 'used', 'uses', 'log', 'updatedAt']));
       }
       match /deliveries/{id} {
-        allow read, write: if isParent(f);
+        allow read: if seesMoney(f);
+        allow create, delete: if isParent(f);
+        allow update: if isParent(f)
+          || (isMember(f) && myRole(f) == 'child'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collected', 'collectedAt', 'collectedBy', 'updatedAt']));
       }
       // Private items: only their owner reads or writes them (not even an admin).
       match /users/{uid}/{col}/{id} {

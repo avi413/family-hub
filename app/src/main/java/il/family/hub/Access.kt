@@ -24,7 +24,7 @@ import java.util.Date
 enum class Role(val key: String, val label: String, val blurb: String) {
     ADMIN("admin", "מנהל/ת", "מנהל/ת את המשפחה: מזמין/ה ומסיר/ה אנשים, רואה ועורך/ת הכול"),
     PARENT("parent", "הורה", "רואה ועורך/ת שוברים, משלוחים, לוז ומטלות"),
-    CHILD("child", "ילד/ה", "רואה את הלוז והמטלות, ומסמן/ת מטלות שבוצעו"),
+    CHILD("child", "ילד/ה", "רואה לוז, מטלות, שוברים ומשלוחים, ומסמן/ת מטלה, איסוף או שימוש בשובר"),
     VIEWER("viewer", "צופה", "רואה את הלוז והמטלות בלבד");
 
     companion object {
@@ -33,7 +33,8 @@ enum class Role(val key: String, val label: String, val blurb: String) {
 }
 
 fun Role?.canEdit() = this == Role.ADMIN || this == Role.PARENT
-fun Role?.canSeeMoney() = this == Role.ADMIN || this == Role.PARENT
+/** Vouchers and deliveries: children see them and can mark a pickup or a use, but only parents add, edit or delete. */
+fun Role?.canSeeMoney() = this == Role.ADMIN || this == Role.PARENT || this == Role.CHILD
 fun Role?.isAdmin() = this == Role.ADMIN
 
 object Account {
