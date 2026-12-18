@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import il.family.hub.data.AppDb
 import il.family.hub.sched.ALONE
+import il.family.hub.sched.NONE
 import il.family.hub.sched.SCHOOL
 import il.family.hub.sched.hm
 import il.family.hub.sched.occurrences
@@ -50,12 +51,13 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 }
                 val parts = buildList {
                     when (o.dropoff) {
-                        "" -> {}
+                        "", NONE -> {}
                         ALONE -> add("מגיע/ה לבד")
                         else -> add("מביא: ${o.dropoff}")
                     }
                     when (o.pickup) {
                         "" -> add("⚠ אין מי שאוסף")
+                        NONE -> {}
                         ALONE -> add("חוזר/ת לבד")
                         else -> add("אוסף: ${o.pickup} ב-${hm(o.endMin)}")
                     }

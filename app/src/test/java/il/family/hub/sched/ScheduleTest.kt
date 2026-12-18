@@ -74,3 +74,17 @@ class RoutingTest {
         assertTrue(il.family.hub.involves(o, "נועה", "child"))
     }
 }
+
+class NoRideTest {
+    private val act = Activity(key = "a", name = "שיעור פרטי", who = "נועה", kind = FLEX)
+    private val o = Occ("k", act, null, 0, 1, 2, "", NONE, false, "")
+
+    @Test fun reminderOnlyNeverNeedsPickup() {
+        assertFalse(o.needsPickup())
+    }
+
+    @Test fun parentsStillGetTheReminder() {
+        assertTrue(il.family.hub.involves(o, "דנה", "parent"))
+        assertFalse(il.family.hub.involves(o, "יוסי", "child"))
+    }
+}

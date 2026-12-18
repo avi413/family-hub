@@ -10,6 +10,8 @@ const val FLEX = 1
 /** A weekly school lesson (timetable); never shows up as an activity needing a ride. */
 const val SCHOOL = 2
 const val ALONE = "alone"
+/** No ride involved (private lesson at home, for example): the activity is only a reminder. */
+const val NONE = "none"
 
 /** One concrete happening of an activity on a given day. */
 data class Occ(
