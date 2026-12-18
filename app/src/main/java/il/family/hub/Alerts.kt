@@ -68,6 +68,9 @@ object Alerts {
     suspend fun me(ctx: Context): Member? = meKey(ctx)?.let { AppDb.get(ctx).members().byKey(it) }
 }
 
+/** An activity that the whole family attends (a bar mitzvah, say). */
+const val FAMILY = "כל המשפחה"
+
 private fun same(a: String, b: String) = a.isNotBlank() && a.trim().equals(b.trim(), true)
 
 /**
@@ -76,6 +79,26 @@ private fun same(a: String, b: String) = a.isNotBlank() && a.trim().equals(b.tri
  */
 fun involves(o: Occ, meName: String?, meRole: String?): Boolean {
     if (meName == null) return true
+    if (o.activity.who.trim() == FAMILY) return true
     if (same(o.activity.who, meName) || same(o.dropoff, meName) || same(o.pickup, meName)) return true
     return meRole == "parent" && !o.cancelled && (o.pickup.isBlank() || o.pickup == NONE)
+}
+
+/** School bell schedule: start/end minute of each period, used when a timetable shows period numbers instead of times. */
+object Bells {
+    private val DEFAULT = listOf(
+        480 to 530, 530 to 580, 615 to 660, 660 to 705, 720 to 765, 765 to 810, 825 to 870, 870 to 915, 915 to 960, 960 to 1005
+    )
+
+    fun get(ctx: Context): List<Pair<Int, Int>> {
+        val raw = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE).getString("bells", null) ?: return DEFAULT
+        val parsed = raw.split(",").mapNotNull { part ->
+            val ab = part.split("-").mapNotNull { it.trim().toIntOrNull() }
+            if (ab.size == 2) ab[0] to ab[1] else null
+        }
+        return if (parsed.size >= DEFAULT.size) parsed else parsed + DEFAULT.drop(parsed.size)
+    }
+
+    fun set(ctx: Context, v: List<Pair<Int, Int>>) =
+        ctx.getSharedPreferences("hub", Context.MODE_PRIVATE).edit().putString("bells", v.joinToString(",") { "${it.first}-${it.second}" }).apply()
 }

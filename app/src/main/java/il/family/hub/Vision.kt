@@ -39,9 +39,9 @@ object Vision {
     private val lessonSchema = Schema.obj(
         mapOf(
             "day" to Schema.integer(), "subject" to Schema.string(), "start" to Schema.string(),
-            "end" to Schema.string(), "room" to Schema.string(), "equipment" to Schema.string()
+            "end" to Schema.string(), "room" to Schema.string(), "equipment" to Schema.string(), "period" to Schema.integer()
         ),
-        optionalProperties = listOf("end", "room", "equipment")
+        optionalProperties = listOf("start", "end", "room", "equipment", "period")
     )
 
     private val schema = Schema.obj(
@@ -51,9 +51,9 @@ object Vision {
             "lessons" to Schema.array(lessonSchema),
             "celebrant" to Schema.string(),
             "partyDay" to Schema.integer(), "partyMonth" to Schema.integer(), "partyYear" to Schema.integer(),
-            "partyTime" to Schema.string(), "place" to Schema.string()
+            "partyTime" to Schema.string(), "place" to Schema.string(), "eventType" to Schema.string()
         ),
-        optionalProperties = listOf("childName", "lessons", "celebrant", "partyDay", "partyMonth", "partyYear", "partyTime", "place")
+        optionalProperties = listOf("childName", "lessons", "celebrant", "partyDay", "partyMonth", "partyYear", "partyTime", "place", "eventType")
     )
 
     private fun modelFor(name: String, withSchema: Boolean) =
@@ -71,10 +71,11 @@ object Vision {
     )
 
     private const val PROMPT = """You read a photo taken by an Israeli parent. The text is Hebrew, written right to left.
-Decide "kind": "timetable" for a weekly school timetable, "party" for an invitation to a birthday party or similar event, otherwise "other".
-Timetable: Hebrew timetables run from Sunday (יום א) to Friday (יום ו), usually with the first day on the RIGHT.
-Return every lesson cell as one entry in "lessons": day (Sunday=0, Monday=1, Tuesday=2, Wednesday=3, Thursday=4, Friday=5), subject exactly as written, start and end in 24-hour HH:mm (use the time column or the period times if the page shows them; if only a start is known leave end out), room or teacher if shown, equipment to bring if written. Skip empty cells and breaks. Put the child's name or class in childName if visible.
-Party invitation: celebrant is the child who celebrates, partyDay and partyMonth are numbers, partyYear only if written, partyTime in HH:mm, place is the venue or address.
+Decide "kind": "timetable" for a weekly school timetable, "party" for an invitation to any event (birthday party, bar mitzvah, bat mitzvah, wedding, family celebration), otherwise "other".
+Timetable: Hebrew timetables run from Sunday (יום א / ראשון) to Friday (יום ו / שישי), usually with the first day on the RIGHT.
+Return every non-empty lesson cell as one entry in "lessons": day (Sunday=0, Monday=1, Tuesday=2, Wednesday=3, Thursday=4, Friday=5), subject exactly as written (the bold first line of the cell), room = the smaller second line of the cell if any (teacher name or room), equipment to bring only if written.
+If the page shows clock times, give start and end in 24-hour HH:mm. If the rows are only numbered periods (1, 2, 3...), give "period" with that row number and leave start and end out. Skip empty cells and breaks. Put the class name (for example ח'3) in childName if visible.
+Event invitation: eventType is the kind of event as written (for example בר מצווה, בת מצווה, יום הולדת), celebrant is the person who celebrates, partyDay and partyMonth are numbers, partyYear only if written, partyTime in HH:mm, place is the venue or address.
 Never invent anything. Leave out optional fields that are not visible."""
 
     private fun loadBitmap(ctx: Context, uri: Uri): Bitmap? = try {
@@ -108,7 +109,7 @@ Never invent anything. Leave out optional fields that are not visible."""
         }
         for ((name, withSchema) in attempts) {
             try {
-                val prompt = if (withSchema) PROMPT else PROMPT + "\nAnswer with one JSON object only, using the keys kind, childName, lessons (day, subject, start, end, room, equipment), celebrant, partyDay, partyMonth, partyYear, partyTime, place."
+                val prompt = if (withSchema) PROMPT else PROMPT + "\nAnswer with one JSON object only, using the keys kind, childName, lessons (day, subject, period, start, end, room, equipment), eventType, celebrant, partyDay, partyMonth, partyYear, partyTime, place."
                 val resp = withTimeoutOrNull(45_000) { modelFor(name, withSchema).generateContent(content { image(bmp); text(prompt) }) }
                 if (resp == null) { errors += "$name: timeout"; continue }
                 val text = resp.text
