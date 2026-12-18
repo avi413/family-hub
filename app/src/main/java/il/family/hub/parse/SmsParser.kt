@@ -136,13 +136,17 @@ object SmsParser {
      * line) are skipped; the list ends at the first line that is not a code.
      */
     fun findCodes(text: String): List<String> {
-        val m = listMarker.find(text) ?: return emptyList()
         val out = mutableListOf<String>()
-        for (line in text.substring(m.range.last + 1).lines().take(20)) {
-            val tokens = line.split(',', ' ', '\t').map { it.trim() }.filter { it.isNotEmpty() }
-            if (tokens.isEmpty()) continue
-            if (tokens.all { codeToken.matches(it) && it.any(Char::isDigit) }) out += tokens else break
+        // A list after one marker: "...is: A, B" or one code per line.
+        listMarker.find(text)?.let { m ->
+            for (line in text.substring(m.range.last + 1).lines().take(20)) {
+                val tokens = line.split(',', ' ', '\t').map { it.trim() }.filter { it.isNotEmpty() }
+                if (tokens.isEmpty()) continue
+                if (tokens.all { codeToken.matches(it) && it.any(Char::isDigit) }) out += tokens else break
+            }
         }
+        // The same sentence repeated once per voucher: "... is 111", "... is 222".
+        afterIsRe.findAll(text).forEach { m -> m.groupValues[1].takeIf { c -> c.any(Char::isDigit) }?.let { out += it } }
         return out.distinct()
     }
 

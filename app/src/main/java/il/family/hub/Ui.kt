@@ -91,6 +91,7 @@ fun HubApp() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { }
     LaunchedEffect(Unit) { UpdateState.refresh() }
+    LaunchedEffect(coupons.size) { withContext(Dispatchers.IO) { Actions.mergeDuplicates(ctx) } }
     LaunchedEffect(Unit) {
         val wanted = buildList {
             if (BuildConfig.HAS_SMS) {
