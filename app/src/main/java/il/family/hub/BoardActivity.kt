@@ -18,6 +18,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -102,7 +107,7 @@ class BoardActivity : ComponentActivity() {
 private fun personColor(name: String): Color = storeColors(name).first()
 
 @Composable
-private fun Board(onClose: () -> Unit) {
+fun Board(onClose: (() -> Unit)?, tv: Boolean = false) {
     val ctx = LocalContext.current
     val db = remember { AppDb.get(ctx) }
     val activities by db.activities().all().collectAsState(initial = emptyList())
@@ -123,9 +128,23 @@ private fun Board(onClose: () -> Unit) {
     val dayChores = remember(day, chores, choreItems) { choreOccurrences(chores, choreItems, day, day) }
     val bdays = birthdays.filter { nextBirthday(it.month, it.day, day) == day }
     var drag by remember { mutableFloatStateOf(0f) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (tv) LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) { } }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(16.dp)
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(if (tv) 32.dp else 16.dp)
+            // TV remote: left = next day (right-to-left layout), right = previous day, OK = today.
+            .then(
+                if (!tv) Modifier else Modifier.focusRequester(focus).focusable().onKeyEvent { e ->
+                    if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onKeyEvent false
+                    when (e.key) {
+                        androidx.compose.ui.input.key.Key.DirectionLeft -> { offset = (offset + 1).coerceAtMost(13); true }
+                        androidx.compose.ui.input.key.Key.DirectionRight -> { offset = (offset - 1).coerceAtLeast(-7); true }
+                        androidx.compose.ui.input.key.Key.DirectionCenter, androidx.compose.ui.input.key.Key.Enter -> { offset = 0; true }
+                        else -> false
+                    }
+                }
+            )
             // Swipe between days: in a right-to-left layout the next day comes from the left.
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
@@ -146,7 +165,8 @@ private fun Board(onClose: () -> Unit) {
                     Text(dayLabel(day), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     if (bdays.isNotEmpty()) Text("🎂 " + bdays.joinToString(", ") { "יום הולדת ל${it.name}" }, color = MaterialTheme.colorScheme.primary)
                 }
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "סגירה") }
+                if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "סגירה") }
+                else Text("◀ ▶ מעבר בין ימים · OK להיום", fontSize = 13.sp, color = MaterialTheme.colorScheme.outline)
             }
             // Day navigation: arrows, a strip of the coming week, and swiping
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -316,7 +336,17 @@ private fun SidePanel(board: DayBoard, nowMin: Int, chores: List<ChoreOcc>, chat
                 )
             }
         }
-        val recent = chat.filter { it.kind != "system" }.takeLast(if (compact) 2 else 4)
+        val tasks = chat.filter { it.kind == "task" && !it.done }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }
+        if (tasks.isNotEmpty()) Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("📌 משימות", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                for (t in tasks.take(if (compact) 3 else 6)) {
+                    Text(t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                    Text(taskState(t), fontSize = 12.sp, color = if (t.open) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        val recent = chat.filter { it.kind != "system" && it.kind != "task" }.takeLast(if (compact) 2 else 4)
         if (recent.isNotEmpty()) Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("💬 צ'אט", fontWeight = FontWeight.Bold, fontSize = 16.sp)

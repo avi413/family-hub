@@ -12,8 +12,10 @@ service cloud.firestore {
     function accessPath(f) {
       return /databases/$(database)/documents/families/$(f)/access/$(request.auth.uid);
     }
+    // A member is anyone with an access document. Only people with an invitation (signed in with Google)
+    // or a screen paired by an admin (a TV, read-only) ever get one.
     function isMember(f) {
-      return signedIn() && exists(accessPath(f));
+      return request.auth != null && exists(accessPath(f));
     }
     function myRole(f) {
       return get(accessPath(f)).data.role;
@@ -30,6 +32,16 @@ service cloud.firestore {
       return isMember(f) && myRole(f) in ['admin', 'parent'];
     }
 
+    // Pairing codes shown on a family screen (TV). The TV writes its id; an admin of a family fills in the family.
+    match /families/_pairing/codes/{code} {
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'createdAt']);
+      allow get: if request.auth != null;
+      allow update: if signedIn() && isAdmin(request.resource.data.family)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['family', 'secure', 'by']);
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
     match /families/{f} {
       allow get: if isMember(f);
       // Anyone signed in may start a new family; the owner is the creator.
@@ -42,6 +54,10 @@ service cloud.firestore {
         allow get: if signedIn() && (request.auth.uid == uid || isParent(f));
         allow list: if isParent(f);
 
+        // A family screen (TV) paired by an admin: read-only viewer.
+        allow create: if isAdmin(f) && request.auth.uid != uid
+          && request.resource.data.role == 'viewer'
+          && request.resource.data.keys().hasOnly(['role', 'name', 'joinedAt', 'device']);
         allow create: if signedIn() && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['role', 'name', 'email', 'joinedAt', 'inviteCode'])
           && (

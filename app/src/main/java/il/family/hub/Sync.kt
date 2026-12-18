@@ -98,7 +98,8 @@ object Sync {
     private suspend fun ensureAuth(): Boolean {
         val auth = FirebaseAuth.getInstance()
         // Secure families never use an anonymous identity: only a signed-in person may reach the data.
-        if (Access.secure(appContext ?: return false)) return Account.signedIn()
+        val c = appContext ?: return false
+        if (Access.secure(c) && !Access.display(c)) return Account.signedIn()
         if (auth.currentUser != null) return true
         return withTimeoutOrNull(10_000) { auth.signInAnonymously().await() } != null
     }
