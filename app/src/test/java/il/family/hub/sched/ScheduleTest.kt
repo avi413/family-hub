@@ -161,4 +161,19 @@ class ScanParseTest {
         assertEquals(null, parseHm("abc"))
         assertEquals(null, parseHm(null))
     }
+
+    @Test fun periodOnlyTimetableKeepsLessons() {
+        val r = parseScan("""{"kind":"timetable","childName":"ח'3","lessons":[
+            {"day":0,"subject":"מדעים","period":4,"room":"ליאת גבור"},
+            {"day":1,"subject":"מתמטיקה","period":3},
+            {"day":2,"subject":"ללא שעה ובלי מספר"}]}""")
+        assertEquals(2, r.lessons.size)
+        assertEquals(-1, r.lessons[0].start)
+        assertEquals(4, r.lessons[0].period)
+    }
+
+    @Test fun eventTypeIsRead() {
+        val r = parseScan("""{"kind":"party","eventType":"בר מצווה","celebrant":"יואב","partyDay":5,"partyMonth":6}""")
+        assertEquals("בר מצווה", r.party!!.eventType)
+    }
 }

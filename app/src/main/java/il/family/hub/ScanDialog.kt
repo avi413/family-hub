@@ -55,6 +55,7 @@ import il.family.hub.data.Member
 import il.family.hub.sched.DAY_NAMES
 import il.family.hub.sched.FLEX
 import il.family.hub.sched.SCHOOL
+import il.family.hub.sched.ScanLesson
 import il.family.hub.sched.ScanParty
 import il.family.hub.sched.ScanResult
 import il.family.hub.sched.dayLabel
@@ -101,7 +102,7 @@ fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>,
                         modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
                     )
                     Text("2. התמונה", fontWeight = FontWeight.Bold)
-                    Text("מערכת שעות או הזמנה ליום הולדת. תוכלו לאשר ולתקן לפני השמירה.", fontSize = 14.sp)
+                    Text("מערכת שעות או הזמנה לאירוע (יום הולדת, בר/בת מצווה). תוכלו לאשר ולתקן לפני השמירה.", fontSize = 14.sp)
                     if (picked != null) {
                         Text("✅ התמונה מוכנה", fontSize = 14.sp)
                         Button(modifier = Modifier.fillMaxWidth(), enabled = who.isNotBlank(), onClick = { uri = picked }) { Text("קריאת התמונה") }
@@ -151,12 +152,12 @@ fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>,
             val r = s.result
             when {
                 r.kind == "timetable" && r.lessons.isNotEmpty() -> TimetableReview(r, who.trim(), activities, onDismiss)
-                r.kind == "party" && r.party != null -> PartyReview(r.party, who.trim(), onDismiss)
+                r.kind == "party" && r.party != null -> PartyReview(r.party, who.trim(), kids, onDismiss)
                 else -> AlertDialog(
                     onDismissRequest = onDismiss,
                     shape = MaterialTheme.shapes.extraLarge,
                     title = { Text("לא זיהיתי") },
-                    text = { Text("לא מצאתי בתמונה מערכת שעות או הזמנה ליום הולדת. נסו תמונה ברורה וישרה יותר.", fontSize = 14.sp) },
+                    text = { Text("לא מצאתי בתמונה מערכת שעות או הזמנה לאירוע. נסו תמונה ברורה וישרה יותר.", fontSize = 14.sp) },
                     confirmButton = { Button(onClick = { picked = uri ?: picked; uri = null; state = ScanState.Idle }) { Text("נסו שוב") } },
                     dismissButton = { TextButton(onClick = onDismiss) { Text("סגירה") } }
                 )
@@ -206,6 +207,11 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
     var bagTask by remember { mutableStateOf(true) }
     val chosen = checked.count { it }
     val byDay = remember(r) { r.lessons.withIndex().groupBy { it.value.day }.toSortedMap() }
+    val needsBells = r.lessons.any { it.start < 0 }
+    val maxPeriod = r.lessons.maxOf { it.period }
+    val bells = remember { mutableStateListOf<Int>().apply { Bells.get(ctx).forEach { add(it.first); add(it.second) } } }
+    fun st(l: ScanLesson) = if (l.start >= 0) l.start else bells[2 * (l.period - 1).coerceIn(0, bells.size / 2 - 1)]
+    fun en(l: ScanLesson) = if (l.start >= 0) l.end else bells[2 * (l.period - 1).coerceIn(0, bells.size / 2 - 1) + 1]
     ReviewFrame(
         title = "מערכת שעות של $who",
         subtitle = "${r.lessons.size} שיעורים ב-${byDay.size} ימים. בדקו שהכל נקרא נכון.",
@@ -216,19 +222,20 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
             scope.launch(Dispatchers.IO) {
                 var added = 0
                 val days = mutableSetOf<Int>()
+                if (needsBells) Bells.set(ctx, bells.chunked(2).map { it[0] to it[1] })
                 r.lessons.forEachIndexed { i, l ->
                     if (!checked[i]) return@forEachIndexed
                     days += l.day
                     val dup = existing.any {
                         it.kind == SCHOOL && it.who.trim().equals(who, true) && it.weekday == l.day &&
-                            it.startMin == l.start && it.name.trim() == l.subject
+                            it.startMin == st(l) && it.name.trim() == l.subject
                     }
                     if (dup) return@forEachIndexed
                     ScheduleActions.saveActivity(
                         ctx,
                         Activity(
                             key = UUID.randomUUID().toString(), name = l.subject, who = who, kind = SCHOOL, weekday = l.day,
-                            startMin = l.start, endMin = l.end, place = l.room, note = l.note
+                            startMin = st(l), endMin = en(l), place = l.room, note = l.note
                         )
                     )
                     added++
@@ -255,7 +262,7 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
                 byDay.forEach { (d, list) ->
                     val ls = list.map { it.value }
                     Text(
-                        "יום ${DAY_NAMES[d]}: ${hm(ls.minOf { it.start })}–${hm(ls.maxOf { it.end })} · ${ls.size} שיעורים",
+                        "יום ${DAY_NAMES[d]}: ${hm(ls.minOf { st(it) })}–${hm(ls.maxOf { en(it) })} · ${ls.size} שיעורים",
                         fontSize = 14.sp, color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
@@ -270,6 +277,25 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
             Column {
                 Text("🎒 משימת \"הכנת תיק\" בערב שלפני כל יום לימודים", fontSize = 14.sp)
                 Text("משויכת ל$who, עם התראה", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (needsBells) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("🔔 שעות הצלצול", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    Text(
+                        "במערכת שבתמונה אין שעות, רק מספרי שיעור. הכנסתי שעות צלצול רגילות, תקנו לפי בית הספר (נשמר לפעם הבאה).",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    for (n in 1..maxPeriod) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("שיעור $n", Modifier.width(64.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                            OutlinedButton(onClick = { pickTime(ctx, bells[2 * (n - 1)]) { bells[2 * (n - 1)] = it } }) { Text(hm(bells[2 * (n - 1)])) }
+                            Text("–", color = MaterialTheme.colorScheme.onTertiaryContainer)
+                            OutlinedButton(onClick = { pickTime(ctx, bells[2 * (n - 1) + 1]) { bells[2 * (n - 1) + 1] = it } }) { Text(hm(bells[2 * (n - 1) + 1])) }
+                        }
+                    }
+                }
             }
         }
         byDay.forEach { (d, list) ->
@@ -289,12 +315,12 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.width(54.dp)) {
-                                Text(hm(l.start), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                Text(hm(l.end), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(hm(st(l)), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text(hm(en(l)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(l.subject, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                if (l.room.isNotBlank()) Text("📍 ${l.room}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (l.room.isNotBlank()) Text(l.room, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (l.note.isNotBlank()) Text("🎒 ${l.note}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Checkbox(checked = checked[iv.index], onCheckedChange = { checked[iv.index] = it })
@@ -307,7 +333,7 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
 }
 
 @Composable
-private fun PartyReview(p: ScanParty, invitee: String, onDismiss: () -> Unit) {
+private fun PartyReview(p: ScanParty, who: String, kids: List<String>, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val today = LocalDate.now().toEpochDay()
@@ -321,9 +347,12 @@ private fun PartyReview(p: ScanParty, invitee: String, onDismiss: () -> Unit) {
     var start by remember { mutableIntStateOf(p.startMin ?: 16 * 60) }
     var place by remember { mutableStateOf(p.place) }
     var alsoBirthday by remember { mutableStateOf(false) }
+    var invitee by remember { mutableStateOf(who) }
+    var eventType by remember { mutableStateOf(p.eventType.ifBlank { "יום הולדת" }) }
+    val isBirthday = eventType.contains("הולדת")
     ReviewFrame(
-        title = "🎂 הזמנה ליום הולדת",
-        subtitle = "מוזמן/ת: $invitee",
+        title = "🎉 הזמנה: $eventType",
+        subtitle = "של ${name.ifBlank { "..." }} · משתתפים: $invitee",
         confirmText = "הוספה לשבוע",
         confirmEnabled = name.isNotBlank(),
         onDismiss = onDismiss,
@@ -331,10 +360,10 @@ private fun PartyReview(p: ScanParty, invitee: String, onDismiss: () -> Unit) {
             val d = LocalDate.ofEpochDay(date)
             scope.launch(Dispatchers.IO) {
                 ScheduleActions.addNew(
-                    ctx, "יום הולדת של ${name.trim()}", invitee, FLEX, 0, start, minOf(start + 120, 23 * 60 + 59),
+                    ctx, "$eventType של ${name.trim()}".trim(), invitee.trim(), FLEX, 0, start, minOf(start + 120, 23 * 60 + 59),
                     place, "", "", date
                 )
-                if (alsoBirthday) {
+                if (alsoBirthday && isBirthday) {
                     HomeActions.saveBirthday(ctx, Birthday(key = UUID.randomUUID().toString(), name = name.trim(), month = d.monthValue, day = d.dayOfMonth))
                 }
                 withContext(Dispatchers.Main) { toast(ctx, "נוסף לשבוע") }
@@ -343,9 +372,16 @@ private fun PartyReview(p: ScanParty, invitee: String, onDismiss: () -> Unit) {
         }
     ) {
         OutlinedTextField(
+            value = eventType, onValueChange = { eventType = it }, label = { Text("סוג האירוע") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+        )
+        Chips(listOf("יום הולדת", "בר מצווה", "בת מצווה", "חתונה").map { it to it }, eventType) { eventType = it }
+        OutlinedTextField(
             value = name, onValueChange = { name = it }, label = { Text("חוגג/ת") }, singleLine = true,
             modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
         )
+        Text("מי משתתף?", fontWeight = FontWeight.Bold)
+        Chips((kids + FAMILY).map { it to it }, invitee) { invitee = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { pickDate(ctx, date) { date = it } }) { Text("📅 ${dayLabel(date)}") }
             OutlinedButton(onClick = { pickTime(ctx, start) { start = it } }) { Text("🕓 ${hm(start)}") }
@@ -354,7 +390,7 @@ private fun PartyReview(p: ScanParty, invitee: String, onDismiss: () -> Unit) {
             value = place, onValueChange = { place = it }, label = { Text("מקום") }, singleLine = true,
             modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
         )
-        Row(Modifier.fillMaxWidth().clickable { alsoBirthday = !alsoBirthday }, verticalAlignment = Alignment.CenterVertically) {
+        if (isBirthday) Row(Modifier.fillMaxWidth().clickable { alsoBirthday = !alsoBirthday }, verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = alsoBirthday, onCheckedChange = { alsoBirthday = it })
             Text("להוסיף גם ליום ההולדת השנתי (בתאריך הזה)", fontSize = 14.sp)
         }

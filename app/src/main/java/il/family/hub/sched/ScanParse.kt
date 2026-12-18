@@ -2,9 +2,9 @@ package il.family.hub.sched
 
 import org.json.JSONObject
 
-data class ScanLesson(val day: Int, val subject: String, val start: Int, val end: Int, val room: String, val note: String)
+data class ScanLesson(val day: Int, val subject: String, val start: Int, val end: Int, val room: String, val note: String, val period: Int = 0)
 
-data class ScanParty(val celebrant: String, val day: Int, val month: Int, val year: Int, val startMin: Int?, val place: String)
+data class ScanParty(val celebrant: String, val day: Int, val month: Int, val year: Int, val startMin: Int?, val place: String, val eventType: String = "")
 
 data class ScanResult(val kind: String, val child: String, val lessons: List<ScanLesson>, val party: ScanParty?)
 
@@ -28,18 +28,21 @@ fun parseScan(raw: String): ScanResult {
             val l = arr.optJSONObject(i) ?: continue
             val day = l.optInt("day", -1)
             val subject = l.optString("subject", "").trim()
-            val start = parseHm(l.optString("start", "")) ?: continue
+            val period = l.optInt("period", 0).let { if (it in 1..12) it else 0 }
             if (day !in 0..6 || subject.isBlank()) continue
-            var end = parseHm(l.optString("end", "")) ?: (start + 45)
-            if (end <= start) end = start + 45
-            lessons += ScanLesson(day, subject, start, end, l.optString("room", "").trim(), l.optString("equipment", "").trim())
+            val parsed = parseHm(l.optString("start", ""))
+            // No clock time on the page: keep the lesson by its period number (start = -1 means "use the bell schedule").
+            val start = parsed ?: if (period > 0) -1 else continue
+            var end = if (start < 0) -1 else (parseHm(l.optString("end", "")) ?: (start + 45))
+            if (start >= 0 && end <= start) end = start + 45
+            lessons += ScanLesson(day, subject, start, end, l.optString("room", "").trim(), l.optString("equipment", "").trim(), period)
         }
     }
     val celebrant = o.optString("celebrant", "").trim()
     val dayN = o.optInt("partyDay", 0)
     val monthN = o.optInt("partyMonth", 0)
     val party = if (kind == "party" && celebrant.isNotBlank() && dayN in 1..31 && monthN in 1..12) {
-        ScanParty(celebrant, dayN, monthN, o.optInt("partyYear", 0), parseHm(o.optString("partyTime", "")), o.optString("place", "").trim())
+        ScanParty(celebrant, dayN, monthN, o.optInt("partyYear", 0), parseHm(o.optString("partyTime", "")), o.optString("place", "").trim(), o.optString("eventType", "").trim())
     } else null
     return ScanResult(kind, o.optString("childName", "").trim(), lessons, party)
 }
