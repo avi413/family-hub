@@ -25,13 +25,18 @@ import java.time.ZoneId
 class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val c = applicationContext
-        // The family TV: rides that are about to start pop up over whatever is on the screen.
-        if (Access.display(c)) {
+        // The family TV shows every reminder the admin has set, for the whole family, over whatever is on the screen.
+        val tv = Access.display(c)
+        if (tv) {
+            if (!TvOverlay.allowed(c)) return Result.success()
+            try { Alerts.pullShared(c) } catch (_: Exception) { }
             try { TvOverlay.rideCheck(c) } catch (_: Exception) { }
-            return Result.success()
+        }
+        fun say(id: Int, title: String, text: String) {
+            if (tv) TvOverlay.show(c, "🔔", title, text, TvOverlay.TEAL, 20_000) else Notifier.show(c, id, title, text)
         }
         val db = AppDb.get(c)
-        val me = Alerts.me(c)
+        val me = if (tv) null else Alerts.me(c)
         val prefs = c.getSharedPreferences("hub", Context.MODE_PRIVATE)
         val zone = ZoneId.systemDefault()
         val now = System.currentTimeMillis()
@@ -72,8 +77,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                     }
                     if (o.activity.place.isNotBlank()) add(o.activity.place)
                 }
-                Notifier.show(
-                    c, 40_000 + (o.key.hashCode() and 0xFFFF),
+                say(40_000 + (o.key.hashCode() and 0xFFFF),
                     "${o.activity.name} · ${o.activity.who} $whenText",
                     parts.joinToString(" · ").ifBlank { "${hm(o.startMin)}-${hm(o.endMin)}" }
                 )
@@ -104,7 +108,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                             add("מסיים ב-${hm(dayEnd)}")
                             if (gear.isNotBlank()) add("🎒 $gear")
                         }
-                        Notifier.show(c, 80_000 + (("f$who").hashCode() and 0xFFFF), "🏫 $who: בית הספר ${inText(mins)}", parts.joinToString(" · "))
+                        say(80_000 + (("f$who").hashCode() and 0xFFFF), "🏫 $who: בית הספר ${inText(mins)}", parts.joinToString(" · "))
                     }
                 }
                 if (Alerts.schoolLastOn(c) && sorted.size > 1 && (isParent || Alerts.schoolLastKids(c))) {
@@ -114,8 +118,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                         if (now < startMs - off * 60_000L || prefs.getBoolean(k, false)) continue
                         prefs.edit().putBoolean(k, true).apply()
                         val mins = ((startMs - now) / 60_000L).toInt()
-                        Notifier.show(
-                            c, 90_000 + (("l$who").hashCode() and 0xFFFF), "🏁 $who: השיעור האחרון ${inText(mins)}",
+                        say(90_000 + (("l$who").hashCode() and 0xFFFF), "🏁 $who: השיעור האחרון ${inText(mins)}",
                             "${last.name} ${hm(last.startMin)}-${hm(last.endMin)} · היום מסתיים ב-${hm(dayEnd)}"
                         )
                     }
@@ -134,7 +137,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                     .filter { me == null || me.role == "parent" || it.who.trim().equals(me.name.trim(), true) }
                     .groupBy { it.who }
                     .map { (who, l) -> "$who: " + l.sortedBy { it.startMin }.joinToString(", ") { "${it.name} - ${it.note}" } }
-                if (lines.isNotEmpty()) Notifier.show(c, 50_000, "ציוד לבית הספר מחר", lines.joinToString("\n"))
+                if (lines.isNotEmpty()) say(50_000, "ציוד לבית הספר מחר", lines.joinToString("\n"))
             }
         }
         if (Alerts.choresOn(c)) {
@@ -148,8 +151,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 val k = "cr_${o.key}"
                 if (!mine || prefs.getBoolean(k, false)) continue
                 prefs.edit().putBoolean(k, true).apply()
-                Notifier.show(
-                    c, 60_000 + (o.key.hashCode() and 0xFFFF), "מטלה: ${o.chore.name}",
+                say(60_000 + (o.key.hashCode() and 0xFFFF), "מטלה: ${o.chore.name}",
                     if (o.assignee.isBlank()) "⚠ אף אחד לא שויך" else "של ${o.assignee}"
                 )
             }
@@ -168,12 +170,12 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                     prefs.edit().putBoolean(k, true).apply()
                     val whenText = when (left) { 0 -> "היום"; 1 -> "מחר"; else -> "בעוד $left ימים" }
                     val age = turning(b.year, next)?.let { " · גיל $it" } ?: ""
-                    Notifier.show(c, 70_000 + (b.key.hashCode() and 0xFFFF), "🎂 יום הולדת ל${b.name}", whenText + age)
+                    say(70_000 + (b.key.hashCode() and 0xFFFF), "🎂 יום הולדת ל${b.name}", whenText + age)
                 }
             }
         }
         // The widget's "who is where now" changes with the clock.
-        try { FamilyWidget().updateAll(c) } catch (_: Exception) { }
+        try { updateWidgets(c) } catch (_: Exception) { }
         return Result.success()
     }
 }

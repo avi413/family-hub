@@ -72,7 +72,7 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             prefs.edit().putBoolean(k, true).apply()
         }
 
-        FamilyWidget().updateAll(applicationContext)
+        updateWidgets(applicationContext)
         return Result.success()
     }
 }

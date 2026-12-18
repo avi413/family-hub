@@ -19,7 +19,7 @@ object ScheduleActions {
         val upd = a.copy(id = existing?.id ?: 0, updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx))
         if (existing == null) dao.insert(upd) else dao.update(upd)
         Sync.pushActivity(ctx, upd)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
         return upd
     }
 
@@ -53,13 +53,13 @@ object ScheduleActions {
         val upd = s.copy(id = existing?.id ?: 0, updatedAt = System.currentTimeMillis())
         if (existing == null) dao.insert(upd) else dao.update(upd)
         Sync.pushSession(ctx, upd)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     suspend fun deleteSession(ctx: Context, s: Session) {
         Sync.pushSession(ctx, s.copy(updatedAt = System.currentTimeMillis()), deleted = true)
         AppDb.get(ctx).sessions().delete(s)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     suspend fun deleteActivity(ctx: Context, a: Activity) {
@@ -68,7 +68,7 @@ object ScheduleActions {
         db.sessions().deleteForActivity(a.key)
         Sync.pushActivity(ctx, a.copy(updatedAt = System.currentTimeMillis()), deleted = true)
         db.activities().delete(a)
-        FamilyWidget().updateAll(ctx)
+        updateWidgets(ctx)
     }
 
     /**

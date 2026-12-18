@@ -451,22 +451,23 @@ private fun TimelineBody(d: TvData) {
     val startH = ((all.minOfOrNull { it.start } ?: (8 * 60)) / 60).coerceIn(5, 12)
     val endH = maxOf(startH + 8, ((all.maxOfOrNull { it.end } ?: (18 * 60)) + 59) / 60).coerceAtMost(24)
     val span = (endH - startH) * 60f
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Panel(d.cardColor, Modifier.fillMaxWidth().weight(1f)) {
+    // The time line gets the full height (lanes need room for their words); rides, tasks and chat sit beside it.
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Panel(d.cardColor, Modifier.weight(2.3f).fillMaxHeight()) {
             if (d.busy.isEmpty()) {
                 Text("אין לוז ביום הזה", fontSize = 24.sp, color = Tv.ink2)
             } else BoxWithConstraints(Modifier.fillMaxSize()) {
-                val nameW = 92.dp
+                val nameW = 84.dp
                 val track = maxWidth - nameW - 10.dp
                 fun x(min: Int): Dp = track * ((min - startH * 60) / span).coerceIn(0f, 1f)
-                val laneH = minOf(54.dp, (maxHeight - 26.dp) / d.busy.size - 8.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val laneH = ((maxHeight - 30.dp) / d.busy.size - 10.dp).coerceIn(30.dp, 64.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row {
                         Spacer(Modifier.width(nameW + 10.dp))
-                        Box(Modifier.width(track).height(18.dp)) {
-                            for (h in startH..endH) Text(
-                                "%02d".format(h % 24), fontSize = 12.sp, color = Tv.ink3,
-                                modifier = Modifier.offset(x = x(h * 60) - 8.dp)
+                        Box(Modifier.width(track).height(20.dp)) {
+                            for (h in startH..endH step (if (endH - startH > 12) 2 else 1)) Text(
+                                "%02d".format(h % 24), fontSize = 13.sp, color = Tv.ink3,
+                                modifier = Modifier.offset(x = x(h * 60) - 9.dp)
                             )
                         }
                     }
@@ -474,10 +475,10 @@ private fun TimelineBody(d: TvData) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RidesPanel(d, 3, Modifier.weight(1.3f).fillMaxHeight())
-            if (d.todo.isNotEmpty()) TasksPanel(d, Modifier.weight(1f).fillMaxHeight(), per = 2)
-            if (d.msgs.isNotEmpty()) ChatPanel(d, Modifier.weight(1f).fillMaxHeight())
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            RidesPanel(d, 3, Modifier.fillMaxWidth().weight(1.3f))
+            if (d.todo.isNotEmpty()) TasksPanel(d, Modifier.fillMaxWidth().weight(1f), per = 2)
+            if (d.msgs.isNotEmpty()) ChatPanel(d, Modifier.fillMaxWidth().weight(0.8f))
         }
     }
 }
@@ -485,30 +486,34 @@ private fun TimelineBody(d: TvData) {
 @Composable
 private fun Lane(d: TvData, p: String, nameW: Dp, track: Dp, laneH: Dp, x: (Int) -> Dp) {
     val color = d.color(p)
+    val twoLines = laneH >= 48.dp
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(p, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, modifier = Modifier.width(nameW))
         Spacer(Modifier.width(10.dp))
         Box(Modifier.width(track).height(laneH).clip(RoundedCornerShape(10.dp)).background(Color(0xFF151B24))) {
             for (s in d.board.slots[p].orEmpty()) {
                 val w = (x(s.end) - x(s.start)).coerceAtLeast(6.dp)
+                val inside = w >= 90.dp
                 Box(
-                    Modifier.offset(x = x(s.start)).width(w).fillMaxHeight().padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = 0.20f))
-                        .border(1.5.dp, color, RoundedCornerShape(8.dp))
+                    Modifier.offset(x = x(s.start)).width(w).fillMaxHeight().padding(vertical = 3.dp)
+                        .clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = 0.16f))
+                        .border(1.dp, color.copy(alpha = 0.9f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    if (w >= 96.dp) Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
-                        Text(s.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Tv.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(range(s), fontSize = 11.sp, color = Tv.ink2, style = Tv.ltr, maxLines = 1)
+                    if (inside) Column(Modifier.padding(horizontal = 8.dp)) {
+                        Text(s.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Tv.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (twoLines) Text(range(s), fontSize = 12.sp, color = Tv.ink2, style = Tv.ltr, maxLines = 1)
                     }
                 }
                 // A short block gets its label beside it instead of a cut one inside.
-                if (w < 96.dp) Text(
-                    "${s.title} ${hm(s.start)}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1,
+                if (!inside) Text(
+                    "${s.title} ${hm(s.start)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1,
                     modifier = Modifier.align(Alignment.CenterStart).offset(x = x(s.start) + w + 6.dp)
                 )
             }
+            // Rides: a small dot at the bottom edge (amber = nobody is driving yet).
             for (r in d.board.rides.filter { it.who.trim() == p.trim() && it.driver != NONE }) Box(
-                Modifier.offset(x = x(r.time) - 6.dp).size(12.dp).clip(CircleShape)
+                Modifier.align(Alignment.BottomStart).offset(x = x(r.time) - 5.dp).size(10.dp).clip(CircleShape)
                     .background(if (r.driver.isBlank()) Tv.warn else Tv.ink2)
             )
             if (d.nowMin >= 0) {
