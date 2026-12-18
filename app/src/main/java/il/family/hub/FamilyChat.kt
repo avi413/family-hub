@@ -122,7 +122,7 @@ object FamilyChat {
     }
 
     /** Sends a message or a task. Returns false when offline or not in a family. */
-    suspend fun send(ctx: Context, text: String, kind: String = "msg", to: List<String> = emptyList(), dueAt: Long = 0L): Boolean {
+    suspend fun send(ctx: Context, text: String, kind: String = "msg", to: List<String> = emptyList(), dueAt: Long = 0L, extra: Map<String, Any> = emptyMap()): Boolean {
         val fam = Sync.familyRef(ctx) ?: return false
         val now = System.currentTimeMillis()
         return try {
@@ -132,7 +132,7 @@ object FamilyChat {
                     "text" to text.trim().take(1000), "from" to Sync.deviceName(ctx), "at" to now, "kind" to kind,
                     "to" to to, "acks" to emptyMap<String, String>(), "claimedBy" to "", "doneBy" to "", "dueAt" to dueAt,
                     "fromUid" to (FirebaseAuth.getInstance().currentUser?.uid ?: "")
-                )
+                ) + extra
             )
             // Once the message is in the cloud, ask the push script to deliver it right away.
             if (kind != "system") bgScope.launch {
@@ -187,6 +187,11 @@ object FamilyChat {
     fun notify(ctx: Context, m: ChatMsg) {
         val me = Sync.deviceName(ctx)
         if (m.from.trim().equals(me.trim(), true) || m.kind == "system") return
+        if (m.kind == "call") {
+            // A call rings only on the phones of the people it is for, even while the app is open.
+            if (m.to.any { it.trim().equals(me.trim(), true) } && firstTime(ctx, m.id)) Intercom.ring(ctx, m)
+            return
+        }
         if (chatOpen && Live.visible) return
         if (!firstTime(ctx, m.id)) return
         if (m.isTask) {
