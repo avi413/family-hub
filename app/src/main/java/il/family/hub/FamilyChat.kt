@@ -187,6 +187,11 @@ object FamilyChat {
     fun notify(ctx: Context, m: ChatMsg) {
         val me = Sync.deviceName(ctx)
         if (m.from.trim().equals(me.trim(), true) || m.kind == "system") return
+        // The family TV: messages, tasks and calls show over whatever is on the screen.
+        if (Access.display(ctx)) {
+            if (firstTime(ctx, m.id)) TvOverlay.onChat(ctx, m)
+            return
+        }
         if (m.kind == "call") {
             // A call rings only on the phones of the people it is for, even while the app is open.
             if (Intercom.isForMe(ctx, m.to) && firstTime(ctx, m.id)) Intercom.ring(ctx, m)

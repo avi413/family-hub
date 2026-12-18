@@ -25,6 +25,11 @@ import java.time.ZoneId
 class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val c = applicationContext
+        // The family TV: rides that are about to start pop up over whatever is on the screen.
+        if (Access.display(c)) {
+            try { TvOverlay.rideCheck(c) } catch (_: Exception) { }
+            return Result.success()
+        }
         val db = AppDb.get(c)
         val me = Alerts.me(c)
         val prefs = c.getSharedPreferences("hub", Context.MODE_PRIVATE)

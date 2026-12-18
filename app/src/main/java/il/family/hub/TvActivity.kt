@@ -164,7 +164,10 @@ private fun TvRoot(onPaired: () -> Unit) {
     var lastInput by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var ambient by remember { mutableStateOf(false) }
     var music by remember { mutableStateOf(false) }
-    val playing by TvMusic.now.collectAsState()
+    var menu by remember { mutableStateOf(false) }
+    var allTasks by remember { mutableStateOf(false) }
+    var refocus by remember { mutableIntStateOf(0) }
+    fun closed() { lastInput = System.currentTimeMillis(); refocus++ }
     LaunchedEffect(Unit) {
         while (true) {
             delay(10_000)
@@ -183,16 +186,23 @@ private fun TvRoot(onPaired: () -> Unit) {
                 }
                 ambient -> { ambient = false; true }
                 e.key == Key.DirectionDown -> { ambient = true; true }
-                e.key == Key.DirectionUp || e.key == Key.Menu -> { music = true; true }
+                e.key == Key.DirectionUp || e.key == Key.Menu -> { menu = true; true }
                 else -> false
             }
         }
     ) {
-        TvBoard()
+        TvBoard(refocus)
         if (ambient) TvAmbient()
         ChatPopup(Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
     }
-    if (music) MusicPanel { music = false; lastInput = System.currentTimeMillis() }
+    if (menu) TvMenu(
+        onDismiss = { menu = false; closed() },
+        onMusic = { menu = false; music = true },
+        onTasks = { menu = false; allTasks = true },
+        onAmbient = { menu = false; ambient = true; refocus++ }
+    )
+    if (music) MusicPanel { music = false; closed() }
+    if (allTasks) TvTasksDialog { allTasks = false; closed() }
 }
 
 private const val AMBIENT_AFTER_MS = 4 * 60_000L
