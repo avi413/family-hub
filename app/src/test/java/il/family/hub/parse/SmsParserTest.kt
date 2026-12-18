@@ -152,4 +152,15 @@ class SmsParserTest {
         assertEquals(null, p.amount)
         assertNotNull(p.expiry)
     }
+
+    @Test
+    fun gift_from_employer_with_link() {
+        val text = "אנו שמחים להעניק לך במתנה\nרומיאו ויוליה\nקוד השובר is9-842452\nבתוקף עד - 11/10/2028\nבמיוחד בשבילך,\nDeloitte\n\nלצפייה בשובר לחץ כאן\nhttps://happygift.co.il/#/landingPage?codeId=abc"
+        assertEquals("coupon", SmsParser.classify(text))
+        val p = SmsParser.parseCoupon("", text, now)
+        assertEquals("רומיאו ויוליה", p.store)
+        assertEquals(listOf("is9-842452"), p.codes)
+        assertEquals("מתנה מ-Deloitte", p.note)
+        assertNotNull(p.expiry)
+    }
 }

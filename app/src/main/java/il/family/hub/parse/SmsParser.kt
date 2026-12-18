@@ -38,7 +38,10 @@ object SmsParser {
         """(?:קוד|code|מספר\s*(?:שובר|כרטיס|קופון|הזמנה|משלוח)|pin)[^A-Za-z0-9\n]{0,15}([A-Za-z0-9][A-Za-z0-9\-]{3,23})""",
         RegexOption.IGNORE_CASE
     )
-    private val afterIsRe = Regex("""(?:הינו|הוא|is)\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-]{5,29})""", RegexOption.IGNORE_CASE)
+    // English "is" only as a word of its own: in "השובר is9-842452" the "is" belongs to the code.
+    private val afterIsRe = Regex("""(?:הינו|הוא|\bis(?=[\s:：]))\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-]{5,29})""", RegexOption.IGNORE_CASE)
+    private val giftRe = Regex("""להעניק לך במתנה\s+([^\n]{2,60})""")
+    private val giftFromRe = Regex("""בשבילך[,:]?\s*\n\s*([^\n]{2,40})""")
     private val trackingRe = Regex("""\b[A-Z]{2}\d{9}[A-Z]{2}\b""")
     private val brandRe = Regex("""(?:[לב]רשת(?:\s+חנויות)?|[בל]אתר(?:\s+הסחר)?)\s+(.{2,40}?)\s+(?:הינו|הוא)""")
     private val longNumberRe = Regex("""\b(?!0)\d{8,20}\b""")
@@ -106,6 +109,7 @@ object SmsParser {
         brandRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         val t = text.lowercase()
         knownNames.firstOrNull { t.contains(it.lowercase()) }?.let { return it }
+        giftRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         if (sender.any { it.isLetter() }) return sender.trim()
         val prefix = text.substringBefore(':', "").trim()
         if (prefix.length in 2..25 && !prefix.contains('\n')) return prefix
@@ -117,7 +121,8 @@ object SmsParser {
 
     /** Card-style vouchers print an expiry (month/year) and a CVV next to the number; kept as a note. */
     private fun findNote(text: String): String {
-        val cvv = cvvRe.find(text)?.groupValues?.get(1) ?: return ""
+        val from = giftFromRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { "מתנה מ-$it" } ?: ""
+        val cvv = cvvRe.find(text)?.groupValues?.get(1) ?: return from
         val exp = cardExpiryRe.find(text)?.let { "תוקף ${it.groupValues[1]}/${it.groupValues[2]} · " } ?: ""
         return exp + "CVV $cvv"
     }
