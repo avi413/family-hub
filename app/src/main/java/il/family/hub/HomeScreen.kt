@@ -174,6 +174,14 @@ fun HomeScreen(
             }
         }
 
+        if (board.holidays.isNotEmpty()) item {
+            Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                Text(
+                    "🏖 " + board.holidays.joinToString(", ") + " · אין לימודים",
+                    modifier = Modifier.padding(14.dp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+            }
+        }
         // Who is where
         item { SectionLabel(if (offset == 0) "מי איפה עכשיו" else "מי עסוק ב${if (offset == 1) "מחר" else "יום " + DAY_NAMES[weekdayOf(day)]}") }
         if (board.people.isEmpty()) {

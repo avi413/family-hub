@@ -75,7 +75,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
             }
         }
 
-        val todayLessons = acts.filter { it.kind == SCHOOL && it.weekday == weekdayOf(today) }
+        val todayLessons = acts.filter { it.kind == SCHOOL && it.weekday == weekdayOf(today) && il.family.hub.sched.offOn(today, it.who, "school", acts) == null }
         if (todayLessons.isNotEmpty() && (Alerts.schoolFirstOn(c) || Alerts.schoolLastOn(c))) {
             val dayStart = LocalDate.ofEpochDay(today).atStartOfDay(zone).toInstant().toEpochMilli()
             val isParent = me == null || me.role == "parent"
@@ -125,7 +125,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 prefs.edit().putBoolean(k, true).apply()
                 val tomorrow = weekdayOf(today + 1)
                 val lines = acts
-                    .filter { it.kind == SCHOOL && it.weekday == tomorrow && it.note.isNotBlank() }
+                    .filter { it.kind == SCHOOL && it.weekday == tomorrow && it.note.isNotBlank() && il.family.hub.sched.offOn(today + 1, it.who, "school", acts) == null }
                     .filter { me == null || me.role == "parent" || it.who.trim().equals(me.name.trim(), true) }
                     .groupBy { it.who }
                     .map { (who, l) -> "$who: " + l.sortedBy { it.startMin }.joinToString(", ") { "${it.name} - ${it.note}" } }
