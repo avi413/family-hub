@@ -50,4 +50,12 @@ class BoardTest {
         assertEquals("אחר כך: כדורגל ב-16:00", n)
         assertEquals("בית ספר עד 13:30", statusText(b.slots.getValue("יואב"), 600, true).first)
     }
+
+    @Test fun onlineLessonNeedsNoRide() {
+        val zoom = Activity(key = "z", name = "זום", who = "נועה", kind = FIXED, weekday = 2, startMin = 990, endMin = 1020)
+        val home = Activity(key = "h", name = "שיעור פרטי", who = "יואב", kind = FIXED, weekday = 2, startMin = 1000, endMin = 1060, place = "בבית")
+        val b = buildDay(tuesday, listOf(zoom, home), emptyList(), members)
+        assertTrue(b.rides.isEmpty())
+        assertEquals(1, b.slots.getValue("נועה").size)
+    }
 }
