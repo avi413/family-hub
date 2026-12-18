@@ -87,7 +87,7 @@ fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (Stri
 }
 
 @Composable
-private fun PersonPicker(title: String, value: String, known: List<String>, parents: List<String>, onChange: (String) -> Unit) {
+fun PersonPicker(title: String, value: String, known: List<String>, parents: List<String>, onChange: (String) -> Unit) {
     val adults = if (parents.isEmpty()) listOf("אבא", "אמא") else parents
     val base = listOf("לא נקבע" to "", "לבד / בלי איסוף" to ALONE, "ללא הסעה (תזכורת בלבד)" to NONE) + adults.map { it to it }
     val options = base + known.filter { k -> base.none { it.second == k } }.map { it to it }

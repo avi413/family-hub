@@ -113,6 +113,14 @@ service cloud.firestore {
         allow read: if isMember(f);
         allow write: if isParent(f);
       }
+      // Family chat: everybody in the family reads and writes; a message can only be changed by ticking seen/done.
+      match /chat/{id} {
+        allow read: if isMember(f);
+        allow create: if isMember(f) && request.resource.data.fromUid == request.auth.uid;
+        allow update: if isMember(f) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acks']);
+        allow delete: if isAdmin(f) || (isMember(f) && resource.data.fromUid == request.auth.uid);
+      }
+
       // A child may only tick a chore as done.
       match /choreItems/{id} {
         allow read: if isMember(f);

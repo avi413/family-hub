@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         Sync.pullOnce(applicationContext, notifyNew = true)
+        FamilyChat.checkNew(applicationContext)
         return Result.success()
     }
 }

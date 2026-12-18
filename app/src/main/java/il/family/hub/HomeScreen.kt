@@ -1,64 +1,129 @@
 package il.family.hub
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import il.family.hub.data.Activity
+import il.family.hub.data.Chore
+import il.family.hub.data.ChoreItem
 import il.family.hub.data.Coupon
 import il.family.hub.data.Delivery
+import il.family.hub.data.Member
+import il.family.hub.data.Session
+import il.family.hub.sched.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalTime
 import java.util.Calendar
 
 private fun greeting(): String {
     val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    return when {
-        h in 5..11 -> "בוקר טוב"
-        h in 12..17 -> "צהריים טובים"
-        h in 18..21 -> "ערב טוב"
+    return when (h) {
+        in 5..11 -> "בוקר טוב"
+        in 12..16 -> "צהריים טובים"
+        in 17..20 -> "ערב טוב"
         else -> "לילה טוב"
     }
+}
+
+/** Minutes since midnight, refreshed every minute so "now" stays true while the screen is open. */
+@Composable
+fun rememberNowMin(): Int {
+    var now by remember { mutableIntStateOf(LocalTime.now().let { it.hour * 60 + it.minute }) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = LocalTime.now().let { it.hour * 60 + it.minute }
+        }
+    }
+    return now
+}
+
+fun rideText(r: Ride): String = if (r.pickup) "איסוף ${r.who} מ${r.title}" else "הבאה של ${r.who} ל${r.title}"
+
+fun driverLabel(r: Ride): String = when {
+    r.driver == ALONE -> if (r.pickup) "חוזר/ת לבד" else "הולך/ת לבד"
+    r.driver.isBlank() -> "לא נקבע"
+    else -> r.driver
+}
+
+/** Saves who drives one leg of one day (only that day changes). */
+fun setDriver(ctx: android.content.Context, r: Ride, driver: String) {
+    val o = r.occ
+    val s = o.session ?: Session(
+        key = o.key, activityKey = o.activity.key, date = o.date, startMin = o.startMin, endMin = o.endMin,
+        dropoff = o.dropoff, pickup = o.pickup, note = o.note, cancelled = o.cancelled
+    )
+    val upd = if (r.pickup) s.copy(pickup = driver) else s.copy(dropoff = driver)
+    bgScope.launch {
+        ScheduleActions.saveSession(ctx, upd)
+        if (driver.isNotBlank() && driver != ALONE && o.date == LocalDate.now().toEpochDay()) {
+            FamilyChat.system(ctx, "🚗 $driver ${if (r.pickup) "אוסף/ת את ${r.who} מ${r.title}" else "מביא/ה את ${r.who} ל${r.title}"} ב-${hm(r.time)}")
+        }
+    }
+}
+
+fun peopleOf(members: List<Member>) = members.map { it.name to it.role }
+
+@Composable
+fun PersonDot(name: String, size: Int = 36) {
+    Box(
+        Modifier.size(size.dp).clip(CircleShape).background(storeBrush(name)),
+        contentAlignment = Alignment.Center
+    ) { Text(storeInitial(name), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = (size / 2.4).sp) }
 }
 
 @Composable
 fun HomeScreen(
     deliveries: List<Delivery>,
     coupons: List<Coupon>,
+    activities: List<Activity>,
+    sessions: List<Session>,
+    members: List<Member>,
+    chores: List<Chore>,
+    choreItems: List<ChoreItem>,
+    money: Boolean,
+    canEdit: Boolean,
     goTo: (Int) -> Unit,
+    onBoard: () -> Unit,
     onCollected: (Delivery) -> Unit,
     onUse: (Coupon) -> Unit
 ) {
     val ctx = LocalContext.current
-    val now = System.currentTimeMillis()
+    val nowMs = System.currentTimeMillis()
+    val nowMin = rememberNowMin()
+    val today = LocalDate.now().toEpochDay()
+    var offset by remember { mutableIntStateOf(0) }
+    val day = today + offset
+    val board = remember(day, activities, sessions, members) { buildDay(day, activities, sessions, peopleOf(members)) }
+    val me = remember(members) { Alerts.meKey(ctx)?.let { k -> members.firstOrNull { it.key == k }?.name } }
+    var editRide by remember { mutableStateOf<Ride?>(null) }
+
     val waiting = deliveries.filter { !it.collected }
     val active = coupons.filter { !it.used && !couponExpired(it) }
-    val balance = active.sumOf { it.remaining ?: 0.0 }
-    val urgentDeliveries = waiting.filter { d ->
-        (d.deadline != null && d.deadline - now < 3 * DAY_MS) || now - d.createdAt > 2 * DAY_MS
-    }
-    val expiring = active.filter { it.expiry != null && it.expiry - now < 14 * DAY_MS }
-        .sortedBy { it.expiry }
-    val nothingUrgent = urgentDeliveries.isEmpty() && expiring.isEmpty()
+    val urgentDeliveries = waiting.filter { d -> (d.deadline != null && d.deadline - nowMs < 3 * DAY_MS) || nowMs - d.createdAt > 2 * DAY_MS }
+    val expiring = active.filter { it.expiry != null && it.expiry - nowMs < 14 * DAY_MS }.sortedBy { it.expiry }
+    val dayChores = remember(day, chores, choreItems) { choreOccurrences(chores, choreItems, day, day) }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 110.dp),
@@ -66,108 +131,187 @@ fun HomeScreen(
     ) {
         item { UpdateCard(full = false) }
         item {
-            Column(Modifier.padding(top = 12.dp)) {
-                Text("${greeting()}, ${Sync.deviceName(ctx)} 👋", style = MaterialTheme.typography.headlineSmall)
-                Text("הנה מה שקורה אצל המשפחה היום", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${greeting()}${me?.let { ", $it" } ?: ""}", style = MaterialTheme.typography.headlineSmall)
+                    Text(dayLabel(day), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                }
+                IconButton(onClick = onBoard) { Icon(Icons.Rounded.Fullscreen, contentDescription = "תצוגת מסך מלא") }
+                IconButton(onClick = { goTo(5) }) { Icon(Icons.Rounded.Settings, contentDescription = "הגדרות") }
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile(
-                    "📦", "${waiting.size}", "משלוחים מחכים",
-                    MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer,
-                    Modifier.weight(1f)
-                ) { goTo(1) }
-                StatTile(
-                    "🎟", "${active.size}", "קופונים פעילים",
-                    MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer,
-                    Modifier.weight(1f)
-                ) { goTo(2) }
-                StatTile(
-                    "💰", fmtMoney(balance), "יתרה כוללת",
-                    MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer,
-                    Modifier.weight(1f)
-                ) { goTo(2) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (i in 0..6) {
+                    val label = when (i) { 0 -> "היום"; 1 -> "מחר"; else -> DAY_NAMES[weekdayOf(today + i)] }
+                    FilterChip(selected = offset == i, onClick = { offset = i }, label = { Text(label) })
+                }
             }
         }
         if (Sync.familyCode(ctx) == null) {
             item {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-                ) {
+                Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("👨‍👩‍👧‍👦", fontSize = 32.sp)
-                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("שתפו עם המשפחה", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "כל קופון ומשלוח יופיעו אצל כולם",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp
-                            )
+                            Text("חברו את המשפחה", style = MaterialTheme.typography.titleMedium)
+                            Text("כל אחד יראה את הלוז, השוברים והמשלוחים", fontSize = 13.sp)
                         }
-                        Button(onClick = { goTo(4) }) { Text("הצטרפות") }
+                        Button(onClick = { goTo(5) }) { Text("חיבור") }
                     }
                 }
             }
         }
-        if (nothingUrgent) {
+
+        // Who is where
+        item { SectionLabel(if (offset == 0) "מי איפה עכשיו" else "מי עסוק ב${if (offset == 1) "מחר" else "יום " + DAY_NAMES[weekdayOf(day)]}") }
+        if (board.people.isEmpty()) {
             item {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("🎉", fontSize = 44.sp)
-                        Text("הכול תחת שליטה", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                        Text(
-                            "אין חבילות שמחכות ואין קופונים שעומדים לפוג",
-                            color = MaterialTheme.colorScheme.onTertiaryContainer, fontSize = 13.sp
-                        )
+                Text(
+                    "עוד אין בני משפחה. מוסיפים בהגדרות ← בני משפחה, ואז חוגים ומערכת שעות בלשונית לוז.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp
+                )
+            }
+        }
+        items(board.people.chunked(2)) { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (p in pair) {
+                    val (a, b) = statusText(board.slots[p].orEmpty(), nowMin, offset == 0)
+                    val busyNow = offset == 0 && nowAndNext(board.slots[p].orEmpty(), nowMin).first != null
+                    Card(
+                        Modifier.weight(1f).clickable { goTo(1) },
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+                            PersonDot(p, 34)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(p, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(
+                                    a, fontSize = 13.sp, maxLines = 2,
+                                    color = if (busyNow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (b.isNotBlank()) Text(b, fontSize = 12.sp, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+
+        // Rides
+        item {
+            val open = board.rides.count { it.open && !(offset == 0 && it.time < nowMin) }
+            SectionLabel("הסעות ואיסופים" + if (open > 0) " · $open בלי נהג" else "")
+        }
+        if (board.rides.isEmpty()) {
+            item { Text("אין הסעות ${if (offset == 0) "היום" else "ביום הזה"}.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
+        } else item {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column {
+                    board.rides.forEachIndexed { i, r ->
+                        val past = offset == 0 && r.time < nowMin
+                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        Row(
+                            Modifier.fillMaxWidth().alpha(if (past) 0.45f else 1f)
+                                .clickable(enabled = canEdit) { editRide = r }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(hm(r.time), fontWeight = FontWeight.Bold, modifier = Modifier.width(52.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(rideText(r), maxLines = 2)
+                                if (r.place.isNotBlank()) Text(r.place, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                            when {
+                                r.open && canEdit && !past -> FilledTonalButton(
+                                    onClick = { if (me != null) setDriver(ctx, r, me) else editRide = r },
+                                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Palette.SoonBg, contentColor = Palette.SoonFg),
+                                    contentPadding = PaddingValues(horizontal = 12.dp)
+                                ) { Text(if (me != null) "אני לוקח" else "מי לוקח?") }
+                                r.open -> Pill("לא נקבע", Palette.SoonBg, Palette.SoonFg)
+                                r.driver == ALONE -> Pill(driverLabel(r), MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+                                else -> Pill(r.driver, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                        }
                     }
                 }
             }
-        } else {
-            item { Text("דורש תשומת לב", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+        }
+        items(board.clashes) { c ->
+            Text("⚠️ $c", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+        }
+
+        // Chores
+        if (dayChores.isNotEmpty()) item {
+            val done = dayChores.count { it.done }
+            Card(
+                Modifier.fillMaxWidth().clickable { goTo(1) },
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("🧹 מטלות · $done מתוך ${dayChores.size} בוצעו", fontWeight = FontWeight.Bold)
+                    dayChores.filter { !it.done }.take(4).forEach {
+                        Text("• ${it.chore.name}" + if (it.assignee.isNotBlank()) " · ${it.assignee}" else " · לא שובץ", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        // Needs attention (vouchers and deliveries)
+        if (money && offset == 0 && (urgentDeliveries.isNotEmpty() || expiring.isNotEmpty())) {
+            item { SectionLabel("דורש תשומת לב") }
             items(urgentDeliveries, key = { "d" + it.id }) { d ->
                 val (bg, fg) = if (d.deadline != null) dueColors(d.deadline) else Palette.SoonBg to Palette.SoonFg
-                val chip = if (d.deadline != null) dueText(d.deadline)
-                else "מחכה ${((now - d.createdAt) / DAY_MS).toInt()} ימים"
-                AttentionRow(
-                    d.carrier, d.pickupPoint ?: "חבילה ממתינה לאיסוף", chip, bg, fg,
-                    "נאסף"
-                ) { onCollected(d) }
+                val chip = if (d.deadline != null) dueText(d.deadline) else "מחכה ${((nowMs - d.createdAt) / DAY_MS).toInt()} ימים"
+                AttentionRow(d.carrier, d.pickupPoint ?: "חבילה ממתינה לאיסוף", chip, bg, fg, "נאסף") { onCollected(d) }
             }
-            items(expiring, key = { "c" + it.id }) { c ->
-                val (bg, fg) = dueColors(c.expiry ?: now)
-                AttentionRow(
-                    c.store,
-                    c.remaining?.let { "יתרה ${fmtMoney(it)}" } ?: "קופון עומד לפוג",
-                    dueText(c.expiry ?: now), bg, fg, "השתמשתי"
-                ) { onUse(c) }
+            items(expiring.take(3), key = { "c" + it.id }) { c ->
+                val (bg, fg) = dueColors(c.expiry ?: nowMs)
+                AttentionRow(c.store, c.remaining?.let { "יתרה ${fmtMoney(it)}" } ?: "שובר עומד לפוג", dueText(c.expiry ?: nowMs), bg, fg, "השתמשתי") { onUse(c) }
             }
+        }
+    }
+
+    editRide?.let { r ->
+        RideDialog(r, members, onDismiss = { editRide = null }) { driver ->
+            editRide = null
+            setDriver(ctx, r, driver)
         }
     }
 }
 
 @Composable
-private fun StatTile(
-    emoji: String, value: String, label: String,
-    container: Color, content: Color, modifier: Modifier, onClick: () -> Unit
-) {
-    Card(
-        modifier.clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = container)
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            Text(emoji, fontSize = 22.sp)
-            Spacer(Modifier.height(6.dp))
-            Text(value, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = content, maxLines = 1)
-            Text(label, fontSize = 12.sp, color = content.copy(alpha = 0.8f), maxLines = 1)
-        }
-    }
+fun SectionLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+}
+
+@Composable
+private fun RideDialog(r: Ride, members: List<Member>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var driver by remember { mutableStateOf(r.driver) }
+    val parents = members.filter { it.role == "parent" }.map { it.name }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text(rideText(r)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${dayLabel(r.occ.date)} · ${hm(r.time)}" + if (r.place.isNotBlank()) " · ${r.place}" else "", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PersonPicker(if (r.pickup) "מי אוסף" else "מי מביא", driver, members.map { it.name }, parents) { driver = it }
+                Text("משנה רק את היום הזה. לשינוי קבוע ערכו את החוג בלשונית לוז.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(driver) }) { Text("שמירה") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
+    )
 }
 
 @Composable
@@ -179,7 +323,7 @@ private fun AttentionRow(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             StoreAvatar(title, 42.dp)

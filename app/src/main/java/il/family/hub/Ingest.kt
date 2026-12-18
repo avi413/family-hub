@@ -42,24 +42,24 @@ object Notifier {
         }
     }
 
-    fun show(ctx: Context, id: Int, title: String, text: String) {
+    fun show(ctx: Context, id: Int, title: String, text: String, actions: List<NotificationCompat.Action> = emptyList(), openTab: Int = -1) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         ensureChannel(ctx)
         val pi = PendingIntent.getActivity(
-            ctx, 0, Intent(ctx, MainActivity::class.java),
+            ctx, if (openTab >= 0) 100 + openTab else 0, Intent(ctx, MainActivity::class.java).putExtra("tab", openTab),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val n = NotificationCompat.Builder(ctx, CHANNEL)
+        val b = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pi)
             .setAutoCancel(true)
-            .build()
-        NotificationManagerCompat.from(ctx).notify(id, n)
+        actions.forEach { b.addAction(it) }
+        NotificationManagerCompat.from(ctx).notify(id, b.build())
     }
 }
 

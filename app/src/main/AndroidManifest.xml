@@ -36,6 +36,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Full-screen family board for a tablet or a phone turned sideways -->
+        <activity
+            android:name=".BoardActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:label="לוח משפחה" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
@@ -49,6 +56,10 @@
 
         <receiver
             android:name=".UpdateReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ChatAckReceiver"
             android:exported="false" />
 
         <receiver
