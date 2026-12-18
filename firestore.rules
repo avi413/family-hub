@@ -121,6 +121,12 @@ service cloud.firestore {
         allow delete: if isAdmin(f) || (isMember(f) && resource.data.fromUid == request.auth.uid);
       }
 
+      // Family settings such as the address of the push script.
+      match /config/{id} {
+        allow read: if isMember(f);
+        allow write: if isParent(f);
+      }
+
       // Each phone keeps its own push token here (read only by the cloud function).
       match /devices/{uid} {
         allow read, write: if isMember(f) && request.auth.uid == uid;

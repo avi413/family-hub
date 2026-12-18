@@ -96,13 +96,18 @@ object FamilyChat {
         val fam = Sync.familyRef(ctx) ?: return false
         val now = System.currentTimeMillis()
         return try {
-            fam.collection("chat").add(
+            val ref = fam.collection("chat").document()
+            val write = ref.set(
                 hashMapOf(
                     "text" to text.trim().take(1000), "from" to Sync.deviceName(ctx), "at" to now, "kind" to kind,
                     "to" to to, "acks" to emptyMap<String, String>(), "claimedBy" to "", "doneBy" to "", "dueAt" to dueAt,
                     "fromUid" to (FirebaseAuth.getInstance().currentUser?.uid ?: "")
                 )
             )
+            // Once the message is in the cloud, ask the push script to deliver it right away.
+            if (kind != "system") bgScope.launch {
+                if (kotlinx.coroutines.withTimeoutOrNull(15_000) { write.await() } != null) Push.deliver(ctx, ref.id)
+            }
             true
         } catch (e: CancellationException) {
             throw e
