@@ -12,7 +12,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -109,40 +114,78 @@ private fun Board(onClose: () -> Unit) {
     val today = remember(nowMin) { LocalDate.now().toEpochDay() }
     var offset by remember { mutableIntStateOf(0) }
     val day = today + offset
+    val isToday = offset == 0
     val board = remember(day, activities, sessions, members) { buildDay(day, activities, sessions, peopleOf(members)) }
+    val busy = board.people.filter { board.slots[it].orEmpty().isNotEmpty() }
+    val free = board.people.filter { board.slots[it].orEmpty().isEmpty() }
     val dayChores = remember(day, chores, choreItems) { choreOccurrences(chores, choreItems, day, day) }
     val bdays = birthdays.filter { nextBirthday(it.month, it.day, day) == day }
+    var drag by remember { mutableFloatStateOf(0f) }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(16.dp)) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(16.dp)
+            // Swipe between days: in a right-to-left layout the next day comes from the left.
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (drag > 120f) offset = (offset + 1).coerceAtMost(13)
+                        if (drag < -120f) offset = (offset - 1).coerceAtLeast(-7)
+                        drag = 0f
+                    }
+                ) { _, d -> drag += d }
+            }
+    ) {
         val wide = maxWidth > 700.dp
         Column(Modifier.fillMaxSize()) {
-            // Header: clock, date, day switch, close
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(hm(nowMin), fontSize = if (wide) 56.sp else 40.sp, fontWeight = FontWeight.ExtraBold)
+                Text(hm(nowMin), fontSize = if (wide) 52.sp else 38.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(dayLabel(day), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     if (bdays.isNotEmpty()) Text("🎂 " + bdays.joinToString(", ") { "יום הולדת ל${it.name}" }, color = MaterialTheme.colorScheme.primary)
                 }
-                FilterChip(selected = offset == 0, onClick = { offset = 0 }, label = { Text("היום") })
-                Spacer(Modifier.width(6.dp))
-                FilterChip(selected = offset == 1, onClick = { offset = 1 }, label = { Text("מחר") })
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "סגירה") }
             }
-            Spacer(Modifier.height(10.dp))
+            // Day navigation: arrows, a strip of the coming week, and swiping
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { offset = (offset - 1).coerceAtLeast(-7) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "היום הקודם") }
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (i in 0..6) {
+                        val d = LocalDate.ofEpochDay(today + i)
+                        val label = when (i) { 0 -> "היום"; 1 -> "מחר"; else -> "${DAY_NAMES[weekdayOf(today + i)]} ${d.dayOfMonth}/${d.monthValue}" }
+                        FilterChip(selected = offset == i, onClick = { offset = i }, label = { Text(label) })
+                    }
+                }
+                IconButton(onClick = { offset = (offset + 1).coerceAtMost(13) }) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "היום הבא") }
+            }
+            Spacer(Modifier.height(8.dp))
             if (board.people.isEmpty()) {
                 EmptyState("📅", "עוד אין לוז", "מוסיפים בני משפחה, חוגים ומערכת שעות באפליקציה")
                 return@Column
             }
+            val timeline: @Composable (Modifier, Boolean) -> Unit = { m, fit ->
+                if (busy.isEmpty()) {
+                    Column(m, horizontalAlignment = Alignment.CenterHorizontally) {
+                        EmptyState("🌤", "יום פנוי", "לאף אחד אין חוגים או בית ספר ביום הזה")
+                    }
+                } else Column(m) {
+                    Timeline(board, busy, if (isToday) nowMin else -1, Modifier.weight(1f, fill = fit).fillMaxWidth(), fit)
+                    if (free.isNotEmpty()) Text("בלי לוז ביום הזה: " + free.joinToString(", "), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                    Text(
+                        "כל צבע הוא בן משפחה · בלוק בהיר = בית ספר" + if (isToday) " · הקו האדום = עכשיו" else "",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.outline
+                    )
+                }
+            }
             if (wide) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Timeline(board, if (offset == 0) nowMin else -1, Modifier.weight(1f).fillMaxHeight(), fit = true)
-                    SidePanel(board, if (offset == 0) nowMin else -1, dayChores, chat, Modifier.width(320.dp).fillMaxHeight())
+                    timeline(Modifier.weight(1f).fillMaxHeight(), true)
+                    SidePanel(board, if (isToday) nowMin else -1, dayChores, chat, Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()))
                 }
             } else {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SidePanel(board, if (offset == 0) nowMin else -1, dayChores, chat, Modifier.fillMaxWidth(), compact = true)
-                    Timeline(board, if (offset == 0) nowMin else -1, Modifier.fillMaxWidth(), fit = false)
+                    SidePanel(board, if (isToday) nowMin else -1, dayChores, chat, Modifier.fillMaxWidth(), compact = true)
+                    timeline(Modifier.fillMaxWidth(), false)
                 }
             }
         }
@@ -150,36 +193,33 @@ private fun Board(onClose: () -> Unit) {
 }
 
 @Composable
-private fun Timeline(board: DayBoard, nowMin: Int, modifier: Modifier, fit: Boolean) {
-    // On a narrow screen only people with something that day get a column.
-    val people = if ((!fit && board.people.size > 4) || board.people.size > 8) board.people.filter { board.slots[it].orEmpty().isNotEmpty() }.ifEmpty { board.people } else board.people
-    val all = board.slots.values.flatten()
-    val startH = ((all.minOfOrNull { it.start } ?: 420) / 60).coerceAtMost(7)
-    val endH = (((all.maxOfOrNull { it.end } ?: 1260) + 59) / 60).coerceAtLeast(20).coerceAtMost(24)
+private fun Timeline(board: DayBoard, people: List<String>, nowMin: Int, modifier: Modifier, fit: Boolean) {
+    val all = people.flatMap { board.slots[it].orEmpty() }
+    var first = all.minOf { it.start }
+    var last = all.maxOf { it.end }
+    if (nowMin >= 0) { first = minOf(first, nowMin); last = maxOf(last, nowMin) }
+    val startH = (first / 60).coerceIn(0, 23)
+    var endH = ((last + 59) / 60).coerceIn(startH + 1, 24)
+    if (endH - startH < 4) endH = (startH + 4).coerceAtMost(24)
     val span = (endH - startH) * 60
     BoxWithConstraints(modifier) {
-        val perMin: Dp = if (fit) ((maxHeight - 48.dp) / span).coerceAtLeast(0.5.dp) else 1.1.dp
+        val perMin: Dp = if (fit) ((maxHeight - 70.dp) / span).coerceIn(0.6.dp, 3.dp) else 1.2.dp
         Column {
-            // Person headers
-            Row(Modifier.fillMaxWidth()) {
-                Spacer(Modifier.width(44.dp))
-                Row(Modifier.weight(1f)) {
-                    for (p in people) {
-                        val (a, _) = statusText(board.slots[p].orEmpty(), if (nowMin >= 0) nowMin else 0, nowMin >= 0)
-                        Column(Modifier.weight(1f).padding(horizontal = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                PersonDot(p, 22)
-                                Spacer(Modifier.width(4.dp))
-                                Text(p, fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                            if (nowMin >= 0) Text(a, fontSize = 11.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+            Row(Modifier.fillMaxWidth().padding(start = 44.dp)) {
+                for (p in people) {
+                    val now = if (nowMin >= 0) nowAndNext(board.slots[p].orEmpty(), nowMin).first else null
+                    Column(Modifier.weight(1f).padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        PersonDot(p, 30)
+                        Text(p, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            now?.let { "עכשיו: ${it.title}" } ?: " ", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Box(Modifier.fillMaxWidth().height(perMin * span)) {
-                // Hour lines and labels
                 for (h in startH..endH) {
                     val y = perMin * ((h - startH) * 60)
                     Row(Modifier.offset(y = y).fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -193,20 +233,20 @@ private fun Timeline(board: DayBoard, nowMin: Int, modifier: Modifier, fit: Bool
                         Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 3.dp)) {
                             for (s in board.slots[p].orEmpty()) {
                                 val top = perMin * (s.start - startH * 60).coerceAtLeast(0)
-                                val h = perMin * (s.end - s.start).coerceAtLeast(20)
+                                val h = perMin * (s.end - s.start).coerceAtLeast(25)
                                 Box(
                                     Modifier.offset(y = top).height(h).fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                        .background(if (s.school) color.copy(alpha = 0.22f) else color.copy(alpha = 0.92f))
+                                        .background(if (s.school) color.copy(alpha = 0.3f) else color)
                                         .padding(horizontal = 6.dp, vertical = 3.dp)
                                 ) {
                                     Column {
                                         Text(
-                                            s.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                                            color = if (s.school) MaterialTheme.colorScheme.onSurface else Color.White
+                                            (if (s.school) "🏫 " else "") + s.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis, color = if (s.school) MaterialTheme.colorScheme.onSurface else Color.White
                                         )
-                                        if (h > 34.dp) Text(
+                                        if (h > 40.dp) Text(
                                             "${hm(s.start)}–${hm(s.end)}" + if (s.place.isNotBlank()) " · ${s.place}" else "",
-                                            fontSize = 11.sp, maxLines = 1,
+                                            fontSize = 11.sp, maxLines = 2,
                                             color = if (s.school) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.9f)
                                         )
                                     }
@@ -229,6 +269,19 @@ private fun Timeline(board: DayBoard, nowMin: Int, modifier: Modifier, fit: Bool
 @Composable
 private fun SidePanel(board: DayBoard, nowMin: Int, chores: List<ChoreOcc>, chat: List<ChatMsg>, modifier: Modifier, compact: Boolean = false) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val agenda = board.slots.values.flatten().distinctBy { it.who + it.title + it.start }.sortedBy { it.start }
+        if (agenda.isNotEmpty()) Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("📋 סדר היום", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                for (a in agenda) {
+                    val past = nowMin >= 0 && a.end <= nowMin
+                    Text(
+                        "${hm(a.start)}–${hm(a.end)} · ${a.who} · ${a.title}" + if (a.place.isNotBlank()) " (${a.place})" else "",
+                        fontSize = 13.sp, color = if (past) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
         Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("🚗 הסעות ואיסופים", fontWeight = FontWeight.Bold, fontSize = 16.sp)
