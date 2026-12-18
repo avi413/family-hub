@@ -40,11 +40,12 @@ object SmsParser {
         RegexOption.IGNORE_CASE
     )
     // English "is" only as a word of its own: in "השובר is9-842452" the "is" belongs to the code.
-    private val afterIsRe = Regex("""(?:הינו|הוא|\bis(?=[\s:：]))\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-]{5,29})""", RegexOption.IGNORE_CASE)
+    private val afterIsRe = Regex("""(?:הינו|הינם|הוא|\bis(?=[\s:：]))\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-]{5,29})""", RegexOption.IGNORE_CASE)
     private val giftRe = Regex("""להעניק לך במתנה\s+([^\n]{2,60})""")
     private val giftFromRe = Regex("""בשבילך[,:]?\s*\n\s*([^\n]{2,40})""")
     private val trackingRe = Regex("""\b[A-Z]{2}\d{9}[A-Z]{2}\b""")
-    private val brandRe = Regex("""(?:[לב]רשת(?:\s+חנויות)?|[בל]אתר(?:\s+הסחר)?)\s+(.{2,40}?)\s+(?:הינו|הוא|בשווי|בסך)""")
+    private val brandRe = Regex("""(?:[לב]רשת(?:\s+ה?חנויות)?|[בל]אתר(?:\s+הסחר)?)\s+(.{2,40}?)\s+(?:הינו|הינם|הוא|בשווי|בסך)""")
+    private val brandDashRe = Regex("""(?:בשווי|בסך)\s*\d[\d,.]*\s*(?:₪|ש"ח|ש״ח|שח)?\s*-\s*([^\n:]{2,40}?)\s+(?:הינו|הינם|הוא)""")
     private val longNumberRe = Regex("""\b(?!0)\d{8,20}(?:-\d{2,8})?\b""")
 
     /**
@@ -119,10 +120,11 @@ object SmsParser {
 
     private fun detectName(sender: String, text: String): String {
         brandRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        brandDashRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         val t = text.lowercase()
         knownNames.firstOrNull { t.contains(it.lowercase()) }?.let { return it }
         giftRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        if (sender.any { it.isLetter() }) return sender.trim()
+        if (sender.any { it.isLetter() } && sender.trim() !in setOf("ידני", "שיתוף")) return sender.trim()
         val prefix = text.substringBefore(':', "").trim()
         if (prefix.length in 2..25 && !prefix.contains('\n')) return prefix
         return "לא זוהה"
@@ -140,7 +142,7 @@ object SmsParser {
     }
 
     private val codeToken = Regex("""[A-Za-z0-9][A-Za-z0-9\-]{5,29}""")
-    private val listMarker = Regex("""(?:הינו|הוא|is|הקוד שלך|הקוד שלכם)\s*[:：]""", RegexOption.IGNORE_CASE)
+    private val listMarker = Regex("""(?:הינו|הינם|הוא|is|הקוד שלך|הקוד שלכם|הקודים שלך)\s*[:：]""", RegexOption.IGNORE_CASE)
 
     /**
      * A message can carry several vouchers in one list ("הקוד ... הינו: A, B, C"). Empty list items (a stray comma on its own

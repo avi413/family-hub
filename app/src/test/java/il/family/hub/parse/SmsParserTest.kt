@@ -204,4 +204,20 @@ class SmsParserTest {
         val p = SmsParser.parseCoupon("", "שובר מתנה בשווי 50 ₪ לרשת כלשהי\n146113495-7224\nבתוקף עד 01/01/2030", now)
         assertEquals("146113495-7224", p.code)
     }
+
+    @Test
+    fun dream_card_plural_codes_pasted_by_hand() {
+        val text = "איזה כיף שרכשת הטבה בלאומי בונוס.\nהקודים למימוש ההטבה תו קנייה בשווי 200 ש\"ח - DREAM CARD הינם:\n8765780036963848\n8765800381456439\nלברקודים לסריקה לחץ כאן https://barcodes.dolcemaster.co.il/v1/bsv/token/abc\nכדי לממש את ההטבה יש להציג את הקוד בבית העסק.תוקף למימוש ההטבה: 08-11-2031 בכפוף לתקנון התוכנית ופרטי ההטבה."
+        val p = SmsParser.parseCoupon("ידני", text, now)
+        assertEquals(listOf("8765780036963848", "8765800381456439"), p.codes)
+        assertEquals("DREAM CARD", p.store)
+        assertEquals(200.0, p.amount!!, 0.01)
+        assertNotNull(p.expiry)
+    }
+
+    @Test
+    fun store_after_hachanuyot() {
+        val p = SmsParser.parseCoupon("ידני", "הקוד למימוש ההטבה תו קנייה בשווי 20 ₪ ברשת החנויות Toys R Us הינו: 123456789", now)
+        assertEquals("Toys R Us", p.store)
+    }
 }
