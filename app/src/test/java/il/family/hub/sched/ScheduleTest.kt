@@ -176,4 +176,18 @@ class ScanParseTest {
         val r = parseScan("""{"kind":"party","eventType":"בר מצווה","celebrant":"יואב","partyDay":5,"partyMonth":6}""")
         assertEquals("בר מצווה", r.party!!.eventType)
     }
+
+    @Test fun voucherJsonIsRead() {
+        val r = parseScan("""{"kind":"voucher","store":"שובר לסרט","title":"Promo 99 - 1","code":"501184108450","validUntil":"07/01/2027","notes":"למימוש עד 30 יום"}""")
+        assertEquals("501184108450", r.voucher!!.code)
+        assertEquals("Promo 99 - 1", r.voucher!!.title)
+        assertTrue(r.voucher!!.expiry != null)
+        assertEquals(null, r.voucher!!.amount)
+    }
+
+    @Test fun dayFirstDates() {
+        assertTrue(parseDmy("07/01/2027") != null)
+        assertEquals(null, parseDmy("31/02/2027"))
+        assertEquals(null, parseDmy("abc"))
+    }
 }

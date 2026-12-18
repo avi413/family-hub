@@ -6,7 +6,23 @@ data class ScanLesson(val day: Int, val subject: String, val start: Int, val end
 
 data class ScanParty(val celebrant: String, val day: Int, val month: Int, val year: Int, val startMin: Int?, val place: String, val eventType: String = "")
 
-data class ScanResult(val kind: String, val child: String, val lessons: List<ScanLesson>, val party: ScanParty?)
+data class ScanVoucher(val store: String, val title: String, val code: String, val expiry: Long?, val amount: Double?, val notes: String)
+
+data class ScanResult(val kind: String, val child: String, val lessons: List<ScanLesson>, val party: ScanParty?, val voucher: ScanVoucher? = null)
+
+/** "07/01/2027" (day first) to the end of that day, local time; null when it is not a date. */
+fun parseDmy(s: String?): Long? {
+    val m = Regex("""(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})""").find(s ?: return null) ?: return null
+    val d = m.groupValues[1].toInt()
+    val mo = m.groupValues[2].toInt()
+    var y = m.groupValues[3].toInt()
+    if (y < 100) y += 2000
+    return try {
+        java.time.LocalDate.of(y, mo, d).atTime(23, 59).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    } catch (e: Exception) {
+        null
+    }
+}
 
 /** "08:00", "8:00" or "8.00" to minutes after midnight; null when it is not a time. */
 fun parseHm(s: String?): Int? {
@@ -44,5 +60,12 @@ fun parseScan(raw: String): ScanResult {
     val party = if (kind == "party" && celebrant.isNotBlank() && dayN in 1..31 && monthN in 1..12) {
         ScanParty(celebrant, dayN, monthN, o.optInt("partyYear", 0), parseHm(o.optString("partyTime", "")), o.optString("place", "").trim(), o.optString("eventType", "").trim())
     } else null
-    return ScanResult(kind, o.optString("childName", "").trim(), lessons, party)
+    val voucher = if (kind == "voucher") {
+        val amount = o.optDouble("amount", Double.NaN)
+        ScanVoucher(
+            o.optString("store", "").trim(), o.optString("title", "").trim(), o.optString("code", "").trim(),
+            parseDmy(o.optString("validUntil", "")), if (amount.isNaN() || amount <= 0) null else amount, o.optString("notes", "").trim()
+        )
+    } else null
+    return ScanResult(kind, o.optString("childName", "").trim(), lessons, party, voucher)
 }

@@ -28,7 +28,7 @@ object ScanInbox {
 sealed interface ScanState {
     data object Idle : ScanState
     data object Loading : ScanState
-    data class Done(val result: ScanResult) : ScanState
+    data class Done(val result: ScanResult, val barcode: Pair<String, String>? = null) : ScanState
     data class Failed(val message: String) : ScanState
 }
 
@@ -56,12 +56,31 @@ object Vision {
         optionalProperties = listOf("childName", "lessons", "celebrant", "partyDay", "partyMonth", "partyYear", "partyTime", "place", "eventType")
     )
 
-    private fun modelFor(name: String, withSchema: Boolean) =
+    private val voucherSchema = Schema.obj(
+        mapOf(
+            "kind" to Schema.enumeration(listOf("voucher", "other")),
+            "store" to Schema.string(), "title" to Schema.string(), "code" to Schema.string(),
+            "validUntil" to Schema.string(), "amount" to Schema.double(), "notes" to Schema.string()
+        ),
+        optionalProperties = listOf("store", "title", "code", "validUntil", "amount", "notes")
+    )
+
+    private const val VOUCHER_PROMPT = """You read a photo of a paper voucher, coupon or ticket voucher (for example for a movie) from Israel. The text is Hebrew or English.
+Return kind "voucher" if it is one, otherwise "other".
+store = the brand or place where it is redeemed if it is printed, otherwise a short Hebrew description of what it is (for example שובר לסרט).
+title = the headline as printed (for example Promo 99 - 1).
+code = the voucher number, usually after the word שובר or קוד, digits exactly as printed (not the order number).
+validUntil = the last valid date as dd/mm/yyyy (the date after עד, or "valid until"); leave out if there is none.
+amount = the value in shekels only if a sum is printed.
+notes = one short Hebrew sentence with the main conditions (up to 120 characters).
+Never invent anything. Leave out fields that are not visible."""
+
+    private fun modelFor(name: String, withSchema: Boolean, sch: Schema = schema) =
         Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
             modelName = name,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
-                if (withSchema) responseSchema = schema
+                if (withSchema) responseSchema = sch
             }
         )
 
@@ -78,7 +97,7 @@ If the page shows clock times, give start and end in 24-hour HH:mm. If the rows 
 Event invitation: eventType is the kind of event as written (for example בר מצווה, בת מצווה, יום הולדת), celebrant is the person who celebrates, partyDay and partyMonth are numbers, partyYear only if written, partyTime in HH:mm, place is the venue or address.
 Never invent anything. Leave out optional fields that are not visible."""
 
-    private fun loadBitmap(ctx: Context, uri: Uri): Bitmap? = try {
+    fun loadBitmap(ctx: Context, uri: Uri): Bitmap? = try {
         if (Build.VERSION.SDK_INT >= 28) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { d, info, _ ->
                 val longest = maxOf(info.size.width, info.size.height)
@@ -98,7 +117,7 @@ Never invent anything. Leave out optional fields that are not visible."""
         return e.javaClass.simpleName + ": " + (e.message ?: "") + if (c != null) " | " + c.javaClass.simpleName + ": " + (c.message ?: "") else ""
     }
 
-    suspend fun analyze(ctx: Context, uri: Uri): ScanState {
+    suspend fun analyze(ctx: Context, uri: Uri, voucher: Boolean = false): ScanState {
         val bmp = loadBitmap(ctx, uri) ?: return ScanState.Failed("לא הצלחתי לפתוח את התמונה")
         val errors = mutableListOf<String>()
         var offline = false
@@ -111,8 +130,12 @@ Never invent anything. Leave out optional fields that are not visible."""
         }
         for ((name, withSchema) in attempts) {
             try {
-                val prompt = if (withSchema) PROMPT else PROMPT + "\nAnswer with one JSON object only, using the keys kind, childName, lessons (day, subject, period, start, end, room, equipment), eventType, celebrant, partyDay, partyMonth, partyYear, partyTime, place."
-                val resp = withTimeoutOrNull(45_000) { modelFor(name, withSchema).generateContent(content { image(bmp); text(prompt) }) }
+                val base = if (voucher) VOUCHER_PROMPT else PROMPT
+                val prompt = if (withSchema) base else base + (
+                    if (voucher) "\nAnswer with one JSON object only, using the keys kind, store, title, code, validUntil, amount, notes."
+                    else "\nAnswer with one JSON object only, using the keys kind, childName, lessons (day, subject, period, start, end, room, equipment), eventType, celebrant, partyDay, partyMonth, partyYear, partyTime, place."
+                )
+                val resp = withTimeoutOrNull(45_000) { modelFor(name, withSchema, if (voucher) voucherSchema else schema).generateContent(content { image(bmp); text(prompt) }) }
                 if (resp == null) { errors += "$name: timeout"; continue }
                 val text = resp.text
                 if (text.isNullOrBlank()) { errors += "$name: empty"; continue }

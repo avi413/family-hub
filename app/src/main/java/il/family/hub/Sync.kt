@@ -58,6 +58,7 @@ object Sync {
     }
 
     fun deviceName(ctx: Context): String {
+        prefs(ctx).getString("me_name", null)?.takeIf { it.isNotBlank() }?.let { return it }
         val saved = prefs(ctx).getString("device", null)
         if (!saved.isNullOrBlank()) return saved
         val generated = Build.MODEL + "-" + SecureRandom().nextInt(9000).plus(1000)
@@ -109,6 +110,7 @@ object Sync {
                 "remaining" to c.remaining, "expiry" to c.expiry, "rawText" to c.rawText,
                 "createdAt" to c.createdAt, "used" to c.used, "owner" to c.owner,
                 "updatedAt" to c.updatedAt, "deleted" to deleted,
+                "barcode" to c.barcode, "barcodeFormat" to c.barcodeFormat, "note" to c.note,
                 "uses" to uses.map { mapOf("amount" to it.amount, "usedAt" to it.usedAt, "who" to it.who) }
             )
             fam.collection("coupons").document(c.hash).set(data)
@@ -246,7 +248,10 @@ object Sync {
             used = m.flag("used"),
             lastNotified = local?.lastNotified ?: 0L,
             updatedAt = remoteUpdated,
-            owner = m.str("owner") ?: ""
+            owner = m.str("owner") ?: "",
+            barcode = m.str("barcode"),
+            barcodeFormat = m.str("barcodeFormat"),
+            note = m.str("note") ?: ""
         )
         val id: Long
         if (local == null) {

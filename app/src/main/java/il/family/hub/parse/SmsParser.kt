@@ -3,7 +3,7 @@ package il.family.hub.parse
 import java.security.MessageDigest
 import java.util.Calendar
 
-data class CouponParse(val store: String, val code: String?, val amount: Double?, val expiry: Long?)
+data class CouponParse(val store: String, val code: String?, val amount: Double?, val expiry: Long?, val codes: List<String> = listOfNotNull(code), val note: String = "")
 data class DeliveryParse(val carrier: String, val pickupPoint: String?, val code: String?, val deadline: Long?)
 
 /** Pure-Kotlin parsing of Hebrew/English SMS texts. No Android dependencies, so it is unit-testable. */
@@ -21,7 +21,7 @@ object SmsParser {
     private val weakDelivery = listOf("משלוח", "delivery", "שליח")
     private val strongCoupon = listOf(
         "קופון", "שובר", "גיפט", "כרטיס מתנה", "תו קנייה", "תו הקנייה", "תו קניה",
-        "voucher", "gift card", "coupon", "הטבה", "בשווי"
+        "voucher", "gift card", "coupon", "הטבה", "בשווי", "love card", "lovecard"
     )
 
     private val knownNames = listOf(
@@ -29,7 +29,7 @@ object SmsParser {
         "זארה", "zara", "h&m", "איקאה", "ikea", "buyme", "ביי מי", "דרים קארד", "תו הזהב", "נופשונית",
         "דואר ישראל", "צ'יטה", "cheetah", "hfd", "בוקסיט", "boxit", "dhl", "fedex", "aliexpress",
         "amazon", "iherb", "temu", "shein", "שיין", "wolt", "וולט", "מקדונלדס", "ארומה", "קפה גרג", "גולברי",
-        "עזריאלי", "הום סנטר", "טרמינל x", "אופיס דיפו", "סטימצקי", "צומת ספרים"
+        "עזריאלי", "הום סנטר", "טרמינל x", "terminal x", "אושי אושי", "Love Card", "אופיס דיפו", "סטימצקי", "צומת ספרים"
     )
 
     private val amountAfter = Regex("""(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:₪|ש"ח|ש״ח|שח|שקלים|שקל|NIS)""", RegexOption.IGNORE_CASE)
@@ -40,7 +40,7 @@ object SmsParser {
     )
     private val afterIsRe = Regex("""(?:הינו|הוא|is)\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-]{5,29})""", RegexOption.IGNORE_CASE)
     private val trackingRe = Regex("""\b[A-Z]{2}\d{9}[A-Z]{2}\b""")
-    private val brandRe = Regex("""[לב]רשת(?:\s+חנויות)?\s+(.{2,40}?)\s+(?:הינו|הוא)""")
+    private val brandRe = Regex("""(?:[לב]רשת(?:\s+חנויות)?|[בל]אתר(?:\s+הסחר)?)\s+(.{2,40}?)\s+(?:הינו|הוא)""")
     private val longNumberRe = Regex("""\b(?!0)\d{8,20}\b""")
     private val expiryRe = Regex(
         """(?:תוקף|(?<![א-ת])עד(?![א-ת])|valid|expires?)[^0-9]{0,30}(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2,4}))?""",
@@ -76,11 +76,14 @@ object SmsParser {
     fun parseCoupon(sender: String, text: String, now: Long): CouponParse {
         val amount = (amountAfter.find(text)?.groupValues?.get(1) ?: amountBefore.find(text)?.groupValues?.get(1))
             ?.replace(',', '.')?.toDoubleOrNull()
+        val codes = findCodes(text)
         return CouponParse(
             store = detectName(sender, text),
-            code = findCode(text),
+            code = codes.firstOrNull() ?: findCode(text),
             amount = amount,
-            expiry = findExpiry(text, now)
+            expiry = findExpiry(text, now),
+            codes = codes.ifEmpty { listOfNotNull(findCode(text)) },
+            note = findNote(text)
         )
     }
 
@@ -109,6 +112,34 @@ object SmsParser {
         return "לא זוהה"
     }
 
+    private val cvvRe = Regex("""(?:CVV|CVC|קוד אימות)[^0-9]{0,20}(\d{3,4})""", RegexOption.IGNORE_CASE)
+    private val cardExpiryRe = Regex("""תוקף[^0-9\n]{0,10}(\d{1,2})/(\d{2})(?![\d/])""")
+
+    /** Card-style vouchers print an expiry (month/year) and a CVV next to the number; kept as a note. */
+    private fun findNote(text: String): String {
+        val cvv = cvvRe.find(text)?.groupValues?.get(1) ?: return ""
+        val exp = cardExpiryRe.find(text)?.let { "תוקף ${it.groupValues[1]}/${it.groupValues[2]} · " } ?: ""
+        return exp + "CVV $cvv"
+    }
+
+    private val codeToken = Regex("""[A-Za-z0-9][A-Za-z0-9\-]{5,29}""")
+    private val listMarker = Regex("""(?:הינו|הוא|is)\s*[:：]""", RegexOption.IGNORE_CASE)
+
+    /**
+     * A message can carry several vouchers in one list ("הקוד ... הינו: A, B, C"). Empty list items (a stray comma on its own
+     * line) are skipped; the list ends at the first line that is not a code.
+     */
+    fun findCodes(text: String): List<String> {
+        val m = listMarker.find(text) ?: return emptyList()
+        val out = mutableListOf<String>()
+        for (line in text.substring(m.range.last + 1).lines().take(20)) {
+            val tokens = line.split(',', ' ', '\t').map { it.trim() }.filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) continue
+            if (tokens.all { codeToken.matches(it) && it.any(Char::isDigit) }) out += tokens else break
+        }
+        return out.distinct()
+    }
+
     private fun findCode(text: String): String? =
         afterIsRe.find(text)?.groupValues?.get(1)?.takeIf { c -> c.any { it.isDigit() } }
             ?: trackingRe.find(text)?.value
@@ -120,6 +151,14 @@ object SmsParser {
         val d = m.groupValues[1].toIntOrNull() ?: return null
         val mo = m.groupValues[2].toIntOrNull() ?: return null
         val y = m.groupValues[3].toIntOrNull()
+        // "11/31" on a card is month/year, valid to the end of that month.
+        if (y == null && mo > 12 && d in 1..12) {
+            val cal = Calendar.getInstance()
+            cal.clear()
+            cal.set(2000 + mo, d - 1, 1, 23, 59, 59)
+            cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+            return cal.timeInMillis
+        }
         return toMillis(d, mo, y, now)
     }
 

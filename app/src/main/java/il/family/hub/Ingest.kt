@@ -83,19 +83,28 @@ object Ingest {
         val result: Result
         if (type == "coupon") {
             val p = SmsParser.parseCoupon(sender, body, at)
-            val coupon = Coupon(
-                store = p.store, code = p.code, initialAmount = p.amount, remaining = p.amount,
-                expiry = p.expiry, rawText = text, hash = hash, createdAt = at,
-                updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx)
-            )
-            val id = db.coupons().insert(coupon)
-            if (id == -1L) return Result.DUPLICATE
-            Sync.pushCoupon(ctx, coupon.copy(id = id))
-            if (notify) {
-                val amount = p.amount?.let { " בסך ${fmtMoney(it)}" } ?: ""
-                val exp = p.expiry?.let { " (בתוקף עד ${fmtDate(it)})" } ?: ""
-                Notifier.show(ctx, 10_000 + id.toInt(), "קופון חדש: ${p.store}", "נקלט קופון$amount$exp")
+            val codes = p.codes.ifEmpty { listOf(null) }
+            var saved = 0
+            for (code in codes) {
+                val coupon = Coupon(
+                    store = p.store, code = code, initialAmount = p.amount, remaining = p.amount,
+                    expiry = p.expiry, rawText = text,
+                    // One message with several codes becomes several vouchers, each with its own identity.
+                    hash = if (codes.size > 1) SmsParser.hash(body + "#" + code) else hash,
+                    createdAt = at, updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx), note = p.note
+                )
+                val id = db.coupons().insert(coupon)
+                if (id == -1L) continue
+                saved++
+                Sync.pushCoupon(ctx, coupon.copy(id = id))
+                if (notify && saved == 1) {
+                    val amount = p.amount?.let { " בסך ${fmtMoney(it)}" } ?: ""
+                    val exp = p.expiry?.let { " (בתוקף עד ${fmtDate(it)})" } ?: ""
+                    val many = if (codes.size > 1) " · ${codes.size} שוברים" else ""
+                    Notifier.show(ctx, 10_000 + id.toInt(), "קופון חדש: ${p.store}", "נקלט קופון$amount$exp$many")
+                }
             }
+            if (saved == 0) return Result.DUPLICATE
             result = Result.COUPON
         } else {
             val p = SmsParser.parseDelivery(sender, body, at)
