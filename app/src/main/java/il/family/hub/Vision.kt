@@ -67,7 +67,7 @@ object Vision {
 
     /** Tried in order until one answers. The last flag asks for JSON only in the prompt (no response schema). */
     private val attempts = listOf(
-        MODEL to true, MODEL to false, "gemini-3.5-flash-lite" to true, "gemini-2.5-flash" to true
+        MODEL to true, "gemini-3.5-flash-lite" to true, MODEL to false
     )
 
     private const val PROMPT = """You read a photo taken by an Israeli parent. The text is Hebrew, written right to left.
@@ -100,6 +100,12 @@ Never invent anything. Leave out optional fields that are not visible."""
     suspend fun analyze(ctx: Context, uri: Uri): ScanState {
         val bmp = loadBitmap(ctx, uri) ?: return ScanState.Failed("לא הצלחתי לפתוח את התמונה")
         val errors = mutableListOf<String>()
+        for (round in 0 until 3) {
+        if (round > 0) {
+            val busy = errors.takeLast(attempts.size).all { it.contains("overload", true) || it.contains("timeout", true) || it.contains("unavailable", true) || it.contains("Timed out", true) }
+            if (!busy) break
+            kotlinx.coroutines.delay(if (round == 1) 5_000L else 10_000L)
+        }
         for ((name, withSchema) in attempts) {
             try {
                 val prompt = if (withSchema) PROMPT else PROMPT + "\nAnswer with one JSON object only, using the keys kind, childName, lessons (day, subject, start, end, room, equipment), celebrant, partyDay, partyMonth, partyYear, partyTime, place."
@@ -114,7 +120,8 @@ Never invent anything. Leave out optional fields that are not visible."""
                 errors += "$name${if (withSchema) "" else " (no schema)"}: " + detail(e)
             }
         }
-        val all = errors.joinToString("\n").take(700)
+        }
+        val all = errors.takeLast(attempts.size).joinToString("\n").take(700)
         val setup = all.contains("App Check", true) || all.contains("PERMISSION", true) || all.contains("403") ||
             all.contains("not enabled", true) || all.contains("API has not been used", true)
         return ScanState.Failed(
