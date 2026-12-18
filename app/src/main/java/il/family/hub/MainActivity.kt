@@ -21,6 +21,12 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // On a TV (also when opened from an installer's "Open" button) the family screen is shown, not the phone app.
+        if (isTvDevice(this)) {
+            startActivity(Intent(this, TvActivity::class.java))
+            finish()
+            return
+        }
         if (savedInstanceState == null) handleShare(intent)
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -95,4 +101,11 @@ class MainActivity : ComponentActivity() {
         Live.release()
         super.onStop()
     }
+}
+
+
+fun isTvDevice(ctx: android.content.Context): Boolean {
+    val ui = ctx.getSystemService(android.app.UiModeManager::class.java)
+    return ui?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+        ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
 }
