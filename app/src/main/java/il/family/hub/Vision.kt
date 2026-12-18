@@ -1,0 +1,113 @@
+package il.family.hub
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import il.family.hub.sched.ScanResult
+import il.family.hub.sched.parseScan
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** A photo shared to the app from elsewhere (WhatsApp, gallery) waiting to be read. */
+object ScanInbox {
+    var uri by mutableStateOf<android.net.Uri?>(null)
+}
+
+sealed interface ScanState {
+    data object Idle : ScanState
+    data object Loading : ScanState
+    data class Done(val result: ScanResult) : ScanState
+    data class Failed(val message: String) : ScanState
+}
+
+/** Reads a photo of a school timetable or a party invitation with Gemini (through Firebase AI Logic). */
+object Vision {
+    private const val MODEL = "gemini-3.8-flash"
+
+    private val lessonSchema = Schema.obj(
+        mapOf(
+            "day" to Schema.integer(), "subject" to Schema.string(), "start" to Schema.string(),
+            "end" to Schema.string(), "room" to Schema.string(), "equipment" to Schema.string()
+        ),
+        optionalProperties = listOf("end", "room", "equipment")
+    )
+
+    private val schema = Schema.obj(
+        mapOf(
+            "kind" to Schema.enumeration(listOf("timetable", "party", "other")),
+            "childName" to Schema.string(),
+            "lessons" to Schema.array(lessonSchema),
+            "celebrant" to Schema.string(),
+            "partyDay" to Schema.integer(), "partyMonth" to Schema.integer(), "partyYear" to Schema.integer(),
+            "partyTime" to Schema.string(), "place" to Schema.string()
+        ),
+        optionalProperties = listOf("childName", "lessons", "celebrant", "partyDay", "partyMonth", "partyYear", "partyTime", "place")
+    )
+
+    private val model by lazy {
+        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = MODEL,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = schema
+            }
+        )
+    }
+
+    private const val PROMPT = """You read a photo taken by an Israeli parent. The text is Hebrew, written right to left.
+Decide "kind": "timetable" for a weekly school timetable, "party" for an invitation to a birthday party or similar event, otherwise "other".
+Timetable: Hebrew timetables run from Sunday (יום א) to Friday (יום ו), usually with the first day on the RIGHT.
+Return every lesson cell as one entry in "lessons": day (Sunday=0, Monday=1, Tuesday=2, Wednesday=3, Thursday=4, Friday=5), subject exactly as written, start and end in 24-hour HH:mm (use the time column or the period times if the page shows them; if only a start is known leave end out), room or teacher if shown, equipment to bring if written. Skip empty cells and breaks. Put the child's name or class in childName if visible.
+Party invitation: celebrant is the child who celebrates, partyDay and partyMonth are numbers, partyYear only if written, partyTime in HH:mm, place is the venue or address.
+Never invent anything. Leave out optional fields that are not visible."""
+
+    private fun loadBitmap(ctx: Context, uri: Uri): Bitmap? = try {
+        if (Build.VERSION.SDK_INT >= 28) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { d, info, _ ->
+                val longest = maxOf(info.size.width, info.size.height)
+                val f = if (longest > 1800) 1800f / longest else 1f
+                d.setTargetSize((info.size.width * f).toInt().coerceAtLeast(1), (info.size.height * f).toInt().coerceAtLeast(1))
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else {
+            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun friendly(e: Exception): String {
+        val raw = e.message ?: e.javaClass.simpleName
+        val setup = raw.contains("App Check", true) || raw.contains("PERMISSION", true) || raw.contains("403") ||
+            raw.contains("not enabled", true) || raw.contains("API has not been used", true)
+        return if (setup) {
+            "הקריאה עוד לא מופעלת בפרויקט: ב-Firebase צריך להפעיל AI Logic (Gemini Developer API) ולכבות אכיפת App Check.\n\n" + raw.take(160)
+        } else "הקריאה נכשלה: " + raw.take(200)
+    }
+
+    suspend fun analyze(ctx: Context, uri: Uri): ScanState {
+        return try {
+            val bmp = loadBitmap(ctx, uri) ?: return ScanState.Failed("לא הצלחתי לפתוח את התמונה")
+            val resp = withTimeoutOrNull(60_000) { model.generateContent(content { image(bmp); text(PROMPT) }) }
+                ?: return ScanState.Failed("הקריאה לקחה יותר מדי זמן, נסו שוב")
+            val text = resp.text ?: return ScanState.Failed("לא התקבלה תשובה")
+            ScanState.Done(parseScan(text))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ScanState.Failed(friendly(e))
+        }
+    }
+}

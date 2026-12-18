@@ -127,3 +127,38 @@ class ChoreBirthdayTest {
         assertEquals(null, turning(0, next))
     }
 }
+
+class ScanParseTest {
+    @Test fun timetableJson() {
+        val r = parseScan(
+            """{"kind":"timetable","childName":"נועה","lessons":[
+              {"day":0,"subject":"מתמטיקה","start":"8:00","end":"08:45","equipment":"מחברת"},
+              {"day":9,"subject":"לא תקין","start":"09:00"},
+              {"day":1,"subject":"","start":"09:00"},
+              {"day":2,"subject":"אנגלית","start":"10.15"}]}"""
+        )
+        assertEquals("timetable", r.kind)
+        assertEquals("נועה", r.child)
+        assertEquals(2, r.lessons.size)
+        assertEquals(480, r.lessons[0].start)
+        assertEquals("מחברת", r.lessons[0].note)
+        assertEquals(10 * 60 + 15 + 45, r.lessons[1].end)
+    }
+
+    @Test fun partyJsonInsideCodeFence() {
+        val r = parseScan("```json\n{\"kind\":\"party\",\"celebrant\":\"דני\",\"partyDay\":14,\"partyMonth\":3,\"partyTime\":\"16:30\",\"place\":\"גן המשחקים\"}\n```")
+        assertEquals(14, r.party!!.day)
+        assertEquals(16 * 60 + 30, r.party!!.startMin)
+        assertEquals(0, r.party!!.year)
+    }
+
+    @Test fun otherHasNoParty() {
+        assertEquals(null, parseScan("""{"kind":"other"}""").party)
+    }
+
+    @Test fun badTimesRejected() {
+        assertEquals(null, parseHm("25:00"))
+        assertEquals(null, parseHm("abc"))
+        assertEquals(null, parseHm(null))
+    }
+}
