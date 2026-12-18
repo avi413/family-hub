@@ -76,7 +76,8 @@ fun SettingsScreen() {
     ) {
         ScreenTitle("הגדרות", "משפחה, הודעות והתאמות")
         UpdateCard(full = true)
-        FamilyCard()
+        AccessCard()
+        if (!Access.secure(LocalContext.current)) FamilyCard()
         MembersCard()
         AlertsCard()
         AppCheckCard()

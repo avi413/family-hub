@@ -1,10 +1,114 @@
 rules_version = '2';
+
+// Family Hub security rules.
+// A person can reach a family only through a document families/{family}/access/{their uid}.
+// Only an admin (or a valid one-time invitation) can create that document, and its role decides what the person may do.
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Only signed-in (anonymous) devices that know the family code can reach that family's data.
-    // The code is the shared secret, so the collection of families itself can never be listed.
-    match /families/{family}/{document=**} {
-      allow read, write: if request.auth != null;
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+    function accessPath(f) {
+      return /databases/$(database)/documents/families/$(f)/access/$(request.auth.uid);
+    }
+    function isMember(f) {
+      return signedIn() && exists(accessPath(f));
+    }
+    function myRole(f) {
+      return get(accessPath(f)).data.role;
+    }
+    function isAdmin(f) {
+      return isMember(f) && myRole(f) == 'admin';
+    }
+    // Parents and admins handle money-like data (vouchers, deliveries) and edit the schedule.
+    function isParent(f) {
+      return isMember(f) && myRole(f) in ['admin', 'parent'];
+    }
+
+    match /families/{f} {
+      allow get: if isMember(f);
+      // Anyone signed in may start a new family; the owner is the creator.
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['ownerUid', 'createdAt']);
+      allow update, delete: if isAdmin(f);
+
+      match /access/{uid} {
+        allow get: if signedIn() && (request.auth.uid == uid || isParent(f));
+        allow list: if isParent(f);
+
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['role', 'name', 'email', 'joinedAt', 'inviteCode'])
+          && (
+            // The creator of a brand-new family (created in the same batch) becomes its admin.
+            (request.resource.data.role == 'admin'
+              && !exists(/databases/$(database)/documents/families/$(f))
+              && getAfter(/databases/$(database)/documents/families/$(f)).data.ownerUid == uid)
+            ||
+            // Everybody else needs an unused, unexpired invitation for exactly that role.
+            (request.resource.data.inviteCode is string
+              && get(/databases/$(database)/documents/families/$(f)/invites/$(request.resource.data.inviteCode)).data.used == false
+              && get(/databases/$(database)/documents/families/$(f)/invites/$(request.resource.data.inviteCode)).data.role == request.resource.data.role
+              && get(/databases/$(database)/documents/families/$(f)/invites/$(request.resource.data.inviteCode)).data.expiresAt > request.time)
+          );
+
+        allow update: if isAdmin(f);
+        allow delete: if isAdmin(f) || (signedIn() && request.auth.uid == uid);
+      }
+
+      match /invites/{code} {
+        allow get: if signedIn();          // the code itself is the secret
+        allow list: if isAdmin(f);
+        allow create, delete: if isAdmin(f);
+        allow update: if signedIn()
+          && resource.data.used == false
+          && request.resource.data.used == true
+          && request.resource.data.usedBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy']);
+      }
+
+      // Shared with the parents.
+      match /coupons/{id} {
+        allow read, write: if isParent(f);
+      }
+      match /deliveries/{id} {
+        allow read, write: if isParent(f);
+      }
+      // Private items: only their owner reads or writes them (not even an admin).
+      match /users/{uid}/{col}/{id} {
+        allow read, write: if signedIn() && request.auth.uid == uid && isParent(f);
+      }
+
+      // The schedule is visible to everybody in the family; parents edit it.
+      match /activities/{id} {
+        allow read: if isMember(f);
+        allow write: if isParent(f);
+      }
+      match /sessions/{id} {
+        allow read: if isMember(f);
+        allow write: if isParent(f);
+      }
+      match /members/{id} {
+        allow read: if isMember(f);
+        allow write: if isParent(f);
+      }
+      match /chores/{id} {
+        allow read: if isMember(f);
+        allow write: if isParent(f);
+      }
+      match /birthdays/{id} {
+        allow read: if isMember(f);
+        allow write: if isParent(f);
+      }
+      // A child may only tick a chore as done.
+      match /choreItems/{id} {
+        allow read: if isMember(f);
+        allow create, delete: if isParent(f);
+        allow update: if isParent(f)
+          || (isMember(f) && myRole(f) == 'child'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'doneBy', 'updatedAt']));
+      }
     }
   }
 }

@@ -85,6 +85,10 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-ai")
     implementation("com.google.firebase:firebase-appcheck-debug")
+    // Sign in with a Google account (Credential Manager), then hand the token to Firebase Auth.
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     // Barcodes and QR codes: read them from a photo (on device) and draw them for the cashier.
     implementation("com.google.mlkit:barcode-scanning:17.3.0")

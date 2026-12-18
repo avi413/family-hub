@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -398,6 +399,7 @@ fun WeekScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val canEdit = Access.role.collectAsState().value.canEdit()
     var offset by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Occ?>(null) }
     var editActivity by remember { mutableStateOf<Activity?>(null) }
@@ -436,7 +438,7 @@ fun WeekScreen(
         FilterChip(selected = mode == 1, onClick = { onMode(1) }, label = { Text("מערכת שעות") })
         FilterChip(selected = mode == 2, onClick = { onMode(2) }, label = { Text("מטלות") })
         FilterChip(selected = mode == 3, onClick = { onMode(3) }, label = { Text("ימי הולדת") })
-        AssistChip(onClick = onScan, label = { Text("📷 סריקה מתמונה") })
+        if (canEdit) AssistChip(onClick = onScan, label = { Text("📷 סריקה מתמונה") })
     }
     when (mode) {
     2 -> ChoresScreen(chores, choreItems, allNames, showAdd, onAddDone, Modifier.weight(1f))
@@ -501,7 +503,7 @@ fun WeekScreen(
     }
     }
 
-    editing?.let { o ->
+    editing?.takeIf { canEdit }?.let { o ->
         OccDialog(
             o, people, parents, onDismiss = { editing = null },
             onSave = { s ->
@@ -515,7 +517,7 @@ fun WeekScreen(
             onEditActivity = { editActivity = o.activity; editing = null }
         )
     }
-    if (mode == 0 && (showAdd || editActivity != null)) {
+    if (canEdit && mode == 0 && (showAdd || editActivity != null)) {
         ActivityDialog(
             initial = editActivity, names = flexNames, known = (whoNames + parents + people).distinct(), parents = parents,
             onDismiss = { editActivity = null; onAddDone() },
@@ -535,7 +537,7 @@ fun WeekScreen(
             }
         )
     }
-    if (mode == 1 && (showAdd || editLesson != null)) {
+    if (canEdit && mode == 1 && (showAdd || editLesson != null)) {
         LessonDialog(
             initial = editLesson, kids = kidNames, defaultChild = selChild,
             onDismiss = { editLesson = null; onAddDone() },

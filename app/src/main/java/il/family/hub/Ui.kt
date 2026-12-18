@@ -74,7 +74,12 @@ fun HubApp() {
     var showScan by remember { mutableStateOf(false) }
     var scanVoucher by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val role by Access.role.collectAsState()
+    val money = role.canSeeMoney()
+    val editor = role.canEdit()
     var tab by remember { mutableIntStateOf(0) }
+    // A child or viewer has no vouchers or deliveries: send them back to the home tab if one was selected.
+    if (!money && (tab == 1 || tab == 2)) tab = 0
     var showAdd by remember { mutableStateOf(false) }
     var showAddActivity by remember { mutableStateOf(false) }
 
@@ -112,7 +117,7 @@ fun HubApp() {
                     selected = tab == 0, onClick = { tab = 0 }, colors = navColors,
                     icon = { Icon(Icons.Rounded.Home, contentDescription = null) }, label = { Text("בית") }
                 )
-                NavigationBarItem(
+                if (money) NavigationBarItem(
                     selected = tab == 1, onClick = { tab = 1 }, colors = navColors,
                     icon = {
                         BadgedBox(badge = { if (waitingCount > 0) Badge { Text("$waitingCount") } }) {
@@ -121,7 +126,7 @@ fun HubApp() {
                     },
                     label = { Text("משלוחים") }
                 )
-                NavigationBarItem(
+                if (money) NavigationBarItem(
                     selected = tab == 2, onClick = { tab = 2 }, colors = navColors,
                     icon = { Icon(Icons.Rounded.ConfirmationNumber, contentDescription = null) }, label = { Text("קופונים") }
                 )
@@ -136,7 +141,7 @@ fun HubApp() {
             }
         },
         floatingActionButton = {
-            if (tab < 4) {
+            if (tab < 4 && editor) {
                 ExtendedFloatingActionButton(
                     onClick = { if (tab == 3) showAddActivity = true else showAdd = true },
                     containerColor = MaterialTheme.colorScheme.primary,
