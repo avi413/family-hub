@@ -296,5 +296,17 @@ private fun PushCard() {
                 toast(ctx, err ?: if (url.isBlank()) "ההתראות המיידיות כובו" else "מעולה, ההתראות המיידיות פעילות")
             }
         }) { Text(if (busy) "בודק…" else "שמירה ובדיקה") }
+        var report by remember { mutableStateOf("") }
+        OutlinedButton(enabled = !busy, onClick = {
+            busy = true
+            report = "בודק…"
+            scope.launch {
+                report = withContext(Dispatchers.IO) { Push.diagnose(ctx) }
+                busy = false
+            }
+        }) { Text("🔔 בדיקת התראות") }
+        if (report.isNotBlank()) Text(report, fontSize = 13.sp)
+        val last = ctx.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE).getString("push_last", null)
+        if (last != null && report.isBlank()) Text("שליחה אחרונה: $last", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

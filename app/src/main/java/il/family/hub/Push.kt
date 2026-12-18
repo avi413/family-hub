@@ -57,12 +57,12 @@ object Push {
         }
     }
 
-    /** Asks the family's push script to deliver a chat message that was just written. */
-    suspend fun deliver(ctx: Context, messageId: String) {
-        val url = url(ctx).ifBlank { return }
-        val fam = Sync.familyCode(ctx) ?: return
-        try {
-            val idToken = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token ?: return
+    /** Asks the family's push script to deliver a chat message that was just written. Returns the script's answer. */
+    suspend fun deliver(ctx: Context, messageId: String): String {
+        val url = url(ctx).ifBlank { return "אין כתובת סקריפט בטלפון הזה" }
+        val fam = Sync.familyCode(ctx) ?: return "לא מחובר למשפחה"
+        return try {
+            val idToken = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token ?: return "אין התחברות"
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
                 c.requestMethod = "POST"
@@ -71,12 +71,49 @@ object Push {
                 c.setRequestProperty("Content-Type", "application/json")
                 val body = org.json.JSONObject().put("idToken", idToken).put("fam", fam).put("id", messageId).toString()
                 c.outputStream.use { it.write(body.toByteArray()) }
-                c.responseCode
+                val code = c.responseCode
+                val text = try { (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty() } catch (_: Exception) { "" }
                 c.disconnect()
+                "HTTP $code: ${text.take(200)}"
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            "שגיאה: ${e.message}"
+        }
+    }
+
+    /** Step by step check of instant notifications, in Hebrew, for the settings screen. */
+    suspend fun diagnose(ctx: Context): String {
+        val lines = mutableListOf<String>()
+        loadUrl(ctx)
+        lines += if (url(ctx).isBlank()) "✗ אין כתובת סקריפט" else "✓ יש כתובת סקריפט"
+        val token = try { FirebaseMessaging.getInstance().token.await() } catch (e: Exception) { null }
+        lines += if (token == null) "✗ הטלפון לא קיבל מזהה התראות מגוגל" else "✓ לטלפון יש מזהה התראות"
+        if (token != null) save(ctx, token)
+        val fam = Sync.familyRef(ctx)
+        if (fam == null) {
+            lines += "✗ לא מחובר למשפחה"
+            return lines.joinToString("\n")
+        }
+        val devices = try { fam.collection("devices").get().await().size() } catch (e: Exception) { -1 }
+        lines += if (devices < 0) "• לא ניתן לספור טלפונים רשומים (תקין אחרי פרסום החוקים)" else "✓ טלפונים רשומים במשפחה: $devices"
+        val ref = fam.collection("chat").document()
+        try {
+            ref.set(
+                hashMapOf(
+                    "text" to "🔔 בדיקת התראות", "from" to Sync.deviceName(ctx), "at" to System.currentTimeMillis(), "kind" to "msg",
+                    "to" to emptyList<String>(), "acks" to emptyMap<String, String>(), "claimedBy" to "", "doneBy" to "", "dueAt" to 0L,
+                    "fromUid" to (FirebaseAuth.getInstance().currentUser?.uid ?: "")
+                )
+            ).await()
+            lines += "✓ הודעת בדיקה נכתבה לצ'אט"
+        } catch (e: Exception) {
+            lines += "✗ הודעת הבדיקה לא נכתבה: ${e.message}"
+            return lines.joinToString("\n")
+        }
+        lines += "תשובת הסקריפט: " + deliver(ctx, ref.id)
+        return lines.joinToString("\n")
     }
 
     suspend fun register(ctx: Context) {
