@@ -29,7 +29,12 @@ data class Coupon(
     val used: Boolean = false,
     val lastNotified: Long = 0,
     val updatedAt: Long = 0,
-    val owner: String = ""
+    val owner: String = "",
+    /** Data of the voucher's barcode or QR code (so the cashier can scan it from the phone) and its ZXing format name. */
+    val barcode: String? = null,
+    val barcodeFormat: String? = null,
+    /** Extra details printed with the code, for example the card's expiry and CVV. */
+    val note: String = ""
 )
 
 @Entity(tableName = "coupon_uses")
@@ -344,7 +349,7 @@ interface BirthdayDao {
     suspend fun delete(b: Birthday)
 }
 
-@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class, Chore::class, ChoreItem::class, Birthday::class], version = 5, exportSchema = false)
+@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class, Chore::class, ChoreItem::class, Birthday::class], version = 6, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun coupons(): CouponDao
     abstract fun deliveries(): DeliveryDao

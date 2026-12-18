@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,12 +54,17 @@ fun CouponsScreen(
     list: List<Coupon>,
     uses: List<CouponUse>,
     onUse: (Coupon, Double?) -> Unit,
-    onDelete: (Coupon) -> Unit
+    onDelete: (Coupon) -> Unit,
+    onUndo: (Coupon) -> Unit,
+    onBarcode: (Coupon, String, String) -> Unit,
+    onScanVoucher: () -> Unit
 ) {
     val active = list.filter { !it.used && !couponExpired(it) }
     val finished = list.filter { it.used || couponExpired(it) }
     var showFinished by remember { mutableStateOf(false) }
     var using by remember { mutableStateOf<Coupon?>(null) }
+    var showCode by remember { mutableStateOf<Coupon?>(null) }
+    var attachFor by remember { mutableStateOf<Coupon?>(null) }
     val total = active.sumOf { it.remaining ?: 0.0 }
 
     LazyColumn(
@@ -70,6 +77,7 @@ fun CouponsScreen(
                 if (active.isEmpty()) "אין קופונים פעילים" else "${active.size} פעילים · יתרה כוללת ${fmtMoney(total)}"
             )
         }
+        item { AssistChip(onClick = onScanVoucher, label = { Text("📷 סריקת שובר מתמונה") }) }
         if (active.isEmpty()) {
             item { EmptyState("🎟", "אין קופונים עדיין", "הודעות עם שוברים וקופונים יופיעו כאן אוטומטית") }
         }
@@ -77,7 +85,7 @@ fun CouponsScreen(
             SwipeCard(
                 actionLabel = "השתמשתי", onAction = { using = c }, onDelete = { onDelete(c) },
                 modifier = Modifier.animateItem()
-            ) { CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = { using = c }) }
+            ) { CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = { using = c }, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c }) }
         }
         if (finished.isNotEmpty()) {
             item {
@@ -88,13 +96,22 @@ fun CouponsScreen(
             if (showFinished) {
                 items(finished, key = { it.id }) { c ->
                     SwipeCard(actionLabel = null, onAction = null, onDelete = { onDelete(c) }, modifier = Modifier.animateItem()) {
-                        CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = {})
+                        CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = {}, onUndo = if (c.used) ({ onUndo(c) }) else null, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c })
                     }
                 }
             }
         }
     }
 
+    showCode?.let { c ->
+        BarcodeDialog(c.store, c.barcode ?: "", c.barcodeFormat ?: "QR_CODE") { showCode = null }
+    }
+    attachFor?.let { c ->
+        AttachBarcodeDialog(c.code.orEmpty(), onDismiss = { attachFor = null }) { text, format ->
+            attachFor = null
+            onBarcode(c, text, format)
+        }
+    }
     using?.let { c ->
         UseDialog(
             c,
@@ -108,7 +125,7 @@ fun CouponsScreen(
 }
 
 @Composable
-fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit) {
+fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit, onUndo: (() -> Unit)? = null, onBarcode: () -> Unit = {}) {
     val expired = couponExpired(c)
     val inactive = c.used || expired
     val gradient = if (inactive) Brush.linearGradient(listOf(Color(0xFF9E9488), Color(0xFFC9C0B4))) else storeBrush(c.store)
@@ -173,6 +190,10 @@ fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit) {
                 }
                 c.code?.let {
                     CodePill(it)
+                    Spacer(Modifier.height(if (c.note.isBlank()) 12.dp else 4.dp))
+                }
+                if (c.note.isNotBlank()) {
+                    Text(c.note, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     Spacer(Modifier.height(12.dp))
                 }
                 if (uses.isNotEmpty()) {
@@ -184,12 +205,14 @@ fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit) {
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!inactive) Button(onClick = onUseClick) { Text("השתמשתי") }
-                    Spacer(Modifier.weight(1f))
-                    if (c.owner.isNotBlank()) {
-                        Text("התקבל אצל ${c.owner}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    }
+                    if (onUndo != null) Button(onClick = onUndo) { Text("↩ ביטול שימוש") }
+                    OutlinedButton(onClick = onBarcode) { Text(if (c.barcode != null) "▦ הצגת ברקוד" else "➕ ברקוד") }
+                }
+                if (c.owner.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("התקבל אצל ${c.owner}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
         }

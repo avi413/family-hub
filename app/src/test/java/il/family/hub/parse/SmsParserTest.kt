@@ -99,4 +99,57 @@ class SmsParserTest {
         assertEquals("167112865-2965", p.code)
         assertEquals(100.0, p.amount!!, 0.001)
     }
+
+    @Test
+    fun message_with_three_codes_becomes_three_vouchers() {
+        val text = "תודה על רכישתך באתר ההטבות פיס פלוס.\nהקוד למימוש ההטבה תו קנייה בשווי 100 ₪ לאתר הסחר TERMINAL X הינו: 888805396777,\n 888839955698,\n 888870987532\nיש להזין את הקוד שהתקבל באתר.\nתוקף למימוש ההטבה: 26-11-2031.\nבכפוף לתקנון האתר."
+        assertEquals("coupon", SmsParser.classify(text))
+        val p = SmsParser.parseCoupon("", text, now)
+        assertEquals(listOf("888805396777", "888839955698", "888870987532"), p.codes)
+        assertEquals(100.0, p.amount!!, 0.001)
+        assertEquals("TERMINAL X", p.store)
+        assertNotNull(p.expiry)
+    }
+
+    @Test
+    fun empty_list_items_are_skipped() {
+        val text = "הקוד למימוש ההטבה תו קניה בשווי 100 ₪ למימוש באתר אושי אושי הינו: ,\n ,\n DV347894909,\n DV347894848\nעל מנת לממש את ההטבה יש להיכנס לאתר.\nתוקף למימוש ההטבה: 27-08-2031."
+        val p = SmsParser.parseCoupon("", text, now)
+        assertEquals(listOf("DV347894909", "DV347894848"), p.codes)
+        assertEquals("אושי אושי", p.store)
+        assertNotNull(p.expiry)
+    }
+
+    @Test
+    fun love_card_with_balance() {
+        val text = "Love card 1423224786323 יתרה 25 שח"
+        assertEquals("coupon", SmsParser.classify(text))
+        val p = SmsParser.parseCoupon("", text, now)
+        assertEquals("Love Card", p.store)
+        assertEquals("1423224786323", p.code)
+        assertEquals(25.0, p.amount!!, 0.001)
+    }
+
+    @Test
+    fun card_voucher_with_expiry_and_cvv() {
+        val text = "איזה כיף שרכשת הטבה בלאומי בונוס.\nהקוד למימוש ההטבה תו קנייה בשווי 200 ₪ לרשת חנויות FEMINA הינו: \n9376-7601-9067-8454\nתוקף:  11/31\nקוד אימות (CVV):  552\nיש להקליד במסופון האשראי בבית העסק את הקוד."
+        assertEquals("coupon", SmsParser.classify(text))
+        val p = SmsParser.parseCoupon("", text, now)
+        assertEquals("FEMINA", p.store)
+        assertEquals(listOf("9376-7601-9067-8454"), p.codes)
+        assertEquals(200.0, p.amount!!, 0.001)
+        assertNotNull(p.expiry)
+        assertEquals("תוקף 11/31 · CVV 552", p.note)
+    }
+
+    @Test
+    fun item_voucher_without_amount() {
+        val text = "איזה כיף שרכשת הטבה בלאומי בונוס.\nהקוד למימוש ההטבה  \nמשקה ברשת LARGE - REBAR  \n הינו 162500485-8790\nעל מנת לממש את ההטבה יש להציג את הקוד בבית העסק.\nתוקף למימוש: 31-12-2027.\n בכפוף לתקנון התוכנית ופרטי ההטבה"
+        assertEquals("coupon", SmsParser.classify(text))
+        val p = SmsParser.parseCoupon("", text, now)
+        assertEquals("LARGE - REBAR", p.store)
+        assertEquals(listOf("162500485-8790"), p.codes)
+        assertEquals(null, p.amount)
+        assertNotNull(p.expiry)
+    }
 }

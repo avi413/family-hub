@@ -72,6 +72,7 @@ fun HubApp() {
     val birthdays by db.birthdays().all().collectAsState(initial = emptyList())
     var weekMode by remember { mutableIntStateOf(0) }
     var showScan by remember { mutableStateOf(false) }
+    var scanVoucher by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
@@ -163,7 +164,10 @@ fun HubApp() {
                     2 -> CouponsScreen(
                         coupons, uses,
                         onUse = { c, amount -> inBackground { Actions.useCoupon(ctx, c, amount) } },
-                        onDelete = { c -> inBackground { Actions.deleteCoupon(ctx, c) } }
+                        onDelete = { c -> inBackground { Actions.deleteCoupon(ctx, c) } },
+                        onUndo = { c -> inBackground { Actions.undoUse(ctx, c) } },
+                        onBarcode = { c, text, format -> inBackground { Actions.setBarcode(ctx, c, text, format) } },
+                        onScanVoucher = { scanVoucher = true; showScan = true }
                     )
                     3 -> WeekScreen(activities, sessions, members, chores, choreItems, birthdays, weekMode, { weekMode = it }, { showScan = true }, showAddActivity) { showAddActivity = false }
                     else -> SettingsScreen()
@@ -174,7 +178,7 @@ fun HubApp() {
     if (showAdd) AddDialog(onDone = { showAdd = false })
     val sharedPhoto = ScanInbox.uri
     if (showScan || sharedPhoto != null) {
-        ScanDialog(sharedPhoto, members, activities) { showScan = false; ScanInbox.uri = null }
+        ScanDialog(sharedPhoto, members, activities, scanVoucher) { showScan = false; scanVoucher = false; ScanInbox.uri = null }
     }
 }
 

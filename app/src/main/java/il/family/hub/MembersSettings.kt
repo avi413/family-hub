@@ -50,7 +50,7 @@ fun MembersCard() {
         Text("הגדירו מי הורה ומי ילד, ובחרו מי משתמש בטלפון הזה. לפי זה ההתראות מנותבות.", fontSize = 14.sp)
         members.forEach { m ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = me == m.key, onClick = { me = m.key; Alerts.setMe(ctx, m.key) })
+                RadioButton(selected = me == m.key, onClick = { me = m.key; Alerts.setMe(ctx, m.key, m.name) })
                 Column(Modifier.weight(1f)) {
                     Text(m.name, fontWeight = FontWeight.Bold)
                     Text(

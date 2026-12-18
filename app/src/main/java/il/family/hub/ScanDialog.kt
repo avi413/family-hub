@@ -20,6 +20,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -58,6 +59,8 @@ import il.family.hub.sched.SCHOOL
 import il.family.hub.sched.ScanLesson
 import il.family.hub.sched.ScanParty
 import il.family.hub.sched.ScanResult
+import il.family.hub.sched.ScanVoucher
+import il.family.hub.sched.parseDmy
 import il.family.hub.sched.dayLabel
 import il.family.hub.sched.hm
 import il.family.hub.sched.parseScan
@@ -76,7 +79,7 @@ private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /** Photo in, entries out: first say who it is for, then read a timetable or a party invitation and confirm before anything is saved. */
 @Composable
-fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>, onDismiss: () -> Unit) {
+fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>, startVoucher: Boolean = false, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     var picked by remember { mutableStateOf(initial) }
@@ -84,6 +87,7 @@ fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>,
     var state by remember { mutableStateOf<ScanState>(ScanState.Idle) }
     val kids = remember(members) { members.filter { it.role == "child" }.map { it.name } }
     var who by remember { mutableStateOf(kids.singleOrNull() ?: "") }
+    var voucher by remember { mutableStateOf(startVoucher) }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) { picked = it; uri = it } }
     var camUri by remember { mutableStateOf<Uri?>(null) }
@@ -92,7 +96,18 @@ fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>,
     LaunchedEffect(uri) {
         val u = uri ?: return@LaunchedEffect
         state = ScanState.Loading
-        state = withContext(Dispatchers.IO) { Vision.analyze(ctx, u) }
+        state = withContext(Dispatchers.IO) {
+            if (voucher) {
+                // The barcode is read on the phone, the text by Gemini; a voucher with only a barcode is still worth saving.
+                val bc = Barcodes.read(ctx, u)
+                var st = Vision.analyze(ctx, u, voucher = true)
+                if (st is ScanState.Failed && bc != null) {
+                    st = ScanState.Done(ScanResult("voucher", "", emptyList(), null, ScanVoucher("", "", "", null, null, "")))
+                }
+                if (st is ScanState.Done) st = st.copy(barcode = bc)
+                st
+            } else Vision.analyze(ctx, u)
+        }
     }
 
     when (val s = state) {
@@ -102,21 +117,28 @@ fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>,
             title = { Text("סריקת תמונה") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("1. למי זה שייך?", fontWeight = FontWeight.Bold)
-                    if (kids.isNotEmpty()) Chips(kids.map { it to it }, who) { who = it }
-                    OutlinedTextField(
-                        value = who, onValueChange = { who = it }, label = { Text(if (kids.isEmpty()) "שם הילד/ה" else "או שם אחר") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                    Chips(listOf("📅 מערכת או הזמנה" to "0", "🎟 שובר או קופון" to "1"), if (voucher) "1" else "0") { voucher = it == "1" }
+                    if (!voucher) {
+                        Text("1. למי זה שייך?", fontWeight = FontWeight.Bold)
+                        if (kids.isNotEmpty()) Chips(kids.map { it to it }, who) { who = it }
+                        OutlinedTextField(
+                            value = who, onValueChange = { who = it }, label = { Text(if (kids.isEmpty()) "שם הילד/ה" else "או שם אחר") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                        )
+                        Text("2. התמונה", fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        if (voucher) "צלמו את השובר. אקרא את הפרטים ואת הברקוד או ה-QR, כדי שאפשר יהיה להציג אותם בקופה."
+                        else "מערכת שעות או הזמנה לאירוע (יום הולדת, בר/בת מצווה). תוכלו לאשר ולתקן לפני השמירה.",
+                        fontSize = 14.sp
                     )
-                    Text("2. התמונה", fontWeight = FontWeight.Bold)
-                    Text("מערכת שעות או הזמנה לאירוע (יום הולדת, בר/בת מצווה). תוכלו לאשר ולתקן לפני השמירה.", fontSize = 14.sp)
                     if (picked != null) {
                         Text("✅ התמונה מוכנה", fontSize = 14.sp)
-                        Button(modifier = Modifier.fillMaxWidth(), enabled = who.isNotBlank(), onClick = { uri = picked }) { Text("קריאת התמונה") }
+                        Button(modifier = Modifier.fillMaxWidth(), enabled = voucher || who.isNotBlank(), onClick = { uri = picked }) { Text("קריאת התמונה") }
                     }
                     Button(
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = who.isNotBlank(),
+                        enabled = voucher || who.isNotBlank(),
                         onClick = {
                             val dir = File(ctx.cacheDir, "scan").also { it.mkdirs() }
                             val f = File(dir, "scan_${System.currentTimeMillis()}.jpg")
@@ -124,8 +146,8 @@ fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>,
                             camera.launch(camUri!!)
                         }
                     ) { Text("📷 צילום") }
-                    OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = who.isNotBlank(), onClick = { gallery.launch("image/*") }) { Text("🖼 בחירה מהגלריה") }
-                    OutlinedButton(
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = voucher || who.isNotBlank(), onClick = { gallery.launch("image/*") }) { Text("🖼 בחירה מהגלריה") }
+                    if (!voucher) OutlinedButton(
                         modifier = Modifier.fillMaxWidth(), enabled = who.isNotBlank(),
                         onClick = {
                             val txt = clip.getText()?.text.orEmpty()
@@ -172,11 +194,12 @@ fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>,
             when {
                 r.kind == "timetable" && r.lessons.isNotEmpty() -> TimetableReview(r, who.trim(), activities, onDismiss)
                 r.kind == "party" && r.party != null -> PartyReview(r.party, who.trim(), kids, onDismiss)
+                r.kind == "voucher" && r.voucher != null -> VoucherReview(r.voucher, s.barcode, onDismiss)
                 else -> AlertDialog(
                     onDismissRequest = onDismiss,
                     shape = MaterialTheme.shapes.extraLarge,
                     title = { Text("לא זיהיתי") },
-                    text = { Text("לא מצאתי בתמונה מערכת שעות או הזמנה לאירוע. נסו תמונה ברורה וישרה יותר.", fontSize = 14.sp) },
+                    text = { Text("לא מצאתי בתמונה מערכת שעות, הזמנה לאירוע או שובר. נסו תמונה ברורה וישרה יותר.", fontSize = 14.sp) },
                     confirmButton = { Button(onClick = { picked = uri ?: picked; uri = null; state = ScanState.Idle }) { Text("נסו שוב") } },
                     dismissButton = { TextButton(onClick = onDismiss) { Text("סגירה") } }
                 )
@@ -440,5 +463,66 @@ private fun PartyReview(p: ScanParty, who: String, kids: List<String>, onDismiss
             "האירוע ייכנס לשבוע עם התראה. מי שמסיע ואוסף עוד לא נקבע, ולכן ההורים יקבלו התראה.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+private fun VoucherReview(v: ScanVoucher, barcode: Pair<String, String>?, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var store by remember { mutableStateOf(v.store.ifBlank { v.title }.ifBlank { "שובר" }) }
+    var code by remember { mutableStateOf(v.code) }
+    var amount by remember { mutableStateOf(v.amount?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "") }
+    var expiry by remember { mutableStateOf<Long?>(v.expiry?.let { it / 86_400_000L }) }
+    val bmp = remember(barcode) { barcode?.let { Barcodes.encode(it.first, it.second, 700) } }
+    ReviewFrame(
+        title = "🎟 שובר חדש",
+        subtitle = if (barcode != null) "נקרא גם הברקוד. בדקו שהפרטים נכונים." else "בדקו שהפרטים נכונים.",
+        confirmText = "שמירת השובר",
+        confirmEnabled = store.isNotBlank() && (code.isNotBlank() || barcode != null),
+        onDismiss = onDismiss,
+        onConfirm = {
+            val raw = listOf(v.title, v.notes, if (code.isNotBlank()) "שובר $code" else "").filter { it.isNotBlank() }.joinToString("\n")
+            val exp = expiry?.let { (it + 1) * 86_400_000L - 60_000L }
+            saveScope.launch {
+                val ok = Actions.addVoucher(
+                    ctx, store.trim(), code.trim().ifBlank { null }, amount.replace(',', '.').toDoubleOrNull(), exp,
+                    raw.ifBlank { store }, barcode?.first, barcode?.second
+                )
+                withContext(Dispatchers.Main) { toast(ctx, if (ok) "השובר נשמר" else "השובר הזה כבר שמור") }
+            }
+            onDismiss()
+        }
+    ) {
+        if (v.title.isNotBlank() && v.title != store) Text(v.title, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(
+            value = store, onValueChange = { store = it }, label = { Text("שם החנות או סוג השובר") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+        )
+        OutlinedTextField(
+            value = code, onValueChange = { code = it }, label = { Text("מספר השובר") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+        )
+        OutlinedTextField(
+            value = amount, onValueChange = { amount = it }, label = { Text("סכום ב-₪ (אם יש)") }, singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { pickDate(ctx, expiry ?: (System.currentTimeMillis() / 86_400_000L)) { expiry = it } }) {
+                Text(expiry?.let { "📅 בתוקף עד ${dayLabel(it)}" } ?: "📅 בחירת תוקף")
+            }
+            if (expiry != null) TextButton(onClick = { expiry = null }) { Text("ללא") }
+        }
+        if (v.notes.isNotBlank()) Text(v.notes, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (bmp != null) {
+            Card(colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.foundation.Image(bmp.asImageBitmap(), contentDescription = "ברקוד", modifier = Modifier.fillMaxWidth(0.7f))
+                    Text(barcode!!.first, fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.DarkGray)
+                }
+            }
+        } else {
+            Text("לא נמצא ברקוד או QR בתמונה. אפשר להוסיף אחר כך מכרטיס השובר.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

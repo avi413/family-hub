@@ -59,9 +59,11 @@ object Alerts {
     fun setSchoolLastKids(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("sl_kids", v).apply()
 
     fun meKey(ctx: Context): String? = p(ctx).getString("me", null)
-    fun setMe(ctx: Context, key: String?) {
+    fun setMe(ctx: Context, key: String?, name: String? = null) {
         val e = p(ctx).edit()
         if (key == null) e.remove("me") else e.putString("me", key)
+        // The person's own name is what shows as "received by" on coupons and deliveries.
+        if (key == null || name.isNullOrBlank()) e.remove("me_name") else e.putString("me_name", name.trim())
         e.apply()
     }
 
