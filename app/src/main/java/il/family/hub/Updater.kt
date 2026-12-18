@@ -65,7 +65,8 @@ object Updater {
     private suspend fun download(ctx: Context, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(ctx.cacheDir, "updates").also { it.mkdirs() }
         val f = File(dir, "update.apk")
-        val c = open(BASE + "family-hub-lite.apk")
+        // The TV build updates from its own small file.
+        val c = open(BASE + if (BuildConfig.BUILD_TYPE == "tv") "family-hub-tv.apk" else "family-hub-lite.apk")
         try {
             val total = c.contentLengthLong
             var done = 0L
