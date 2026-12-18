@@ -72,13 +72,13 @@ class MainActivity : ComponentActivity() {
         }
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
         lifecycleScope.launch {
-            val r = withContext(Dispatchers.IO) { Ingest.handle(ctx, "שיתוף", text, notify = false) }
+            val r = withContext(Dispatchers.IO) { Ingest.handle(ctx, "שיתוף", text, notify = false, allowAi = true) }
             val msg = when (r) {
                 Ingest.Result.COUPON -> "נוסף קופון"
                 Ingest.Result.DELIVERY -> "נוסף משלוח"
                 Ingest.Result.UPDATED -> "הפרטים עודכנו"
                 Ingest.Result.DUPLICATE -> "ההודעה כבר קיימת"
-                Ingest.Result.IGNORED -> "לא זוהה כקופון או משלוח. אפשר להוסיף ידנית בכפתור +"
+                Ingest.Result.IGNORED -> "לא זוהה כקופון או משלוח, גם לא בעזרת AI. אפשר להוסיף ידנית בכפתור +"
             }
             Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
         }

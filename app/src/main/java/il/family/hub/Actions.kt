@@ -144,4 +144,99 @@ object Actions {
         if (removed > 0) FamilyWidget().updateAll(ctx)
         return removed
     }
+
+    private val unknownStores = setOf("לא זוהה", "ידני", "שיתוף")
+
+    private fun newFromMessage(ctx: Context, base: Coupon, code: String, how: String): Coupon {
+        val now = System.currentTimeMillis()
+        return base.copy(
+            id = 0, code = code, hash = il.family.hub.parse.SmsParser.hash(base.rawText + "#" + code),
+            remaining = base.initialAmount, used = false, barcode = null, barcodeFormat = null, log = "",
+            createdAt = now, updatedAt = now, lastNotified = 0, owner = Sync.deviceName(ctx)
+        ).logged(Sync.deviceName(ctx), how)
+    }
+
+    /** Fills in what is missing (never overwrites what was already read) and adds codes of the message that were missed. */
+    suspend fun improveWithAi(ctx: Context, group: List<Coupon>, ai: il.family.hub.parse.AiRead) {
+        val db = AppDb.get(ctx)
+        val known = db.coupons().everything().mapNotNull { it.code }.toMutableSet()
+        var first: Coupon? = null
+        for (c in group) {
+            val code = when {
+                c.code.isNullOrBlank() -> ai.codes.firstOrNull { it !in known }
+                else -> ai.codes.firstOrNull { it.startsWith(c.code + "-") && it !in known }
+            }
+            code?.let { known += it }
+            val unused = c.remaining == c.initialAmount
+            val amount = if (c.initialAmount == null && unused) ai.amount else null
+            val fixed = c.copy(
+                code = code ?: c.code,
+                store = if (c.store in unknownStores && ai.store.isNotBlank()) ai.store else c.store,
+                initialAmount = amount ?: c.initialAmount,
+                remaining = amount ?: c.remaining,
+                expiry = c.expiry ?: ai.expiry,
+                note = c.note.ifBlank { ai.notes }
+            )
+            if (fixed != c) {
+                val changes = listOfNotNull(
+                    "קוד".takeIf { fixed.code != c.code }, "חנות".takeIf { fixed.store != c.store },
+                    "סכום".takeIf { fixed.initialAmount != c.initialAmount }, "תוקף".takeIf { fixed.expiry != c.expiry },
+                    "הערה".takeIf { fixed.note != c.note }
+                ).joinToString(", ")
+                val now = System.currentTimeMillis()
+                val saved = fixed.logged(Sync.deviceName(ctx), "שופר בעזרת AI: $changes", now).copy(updatedAt = now)
+                db.coupons().update(saved)
+                Sync.pushCoupon(ctx, saved)
+                if (first == null) first = saved
+            } else if (first == null) first = c
+        }
+        val base = first ?: return
+        for (code in ai.codes.filter { it !in known }) {
+            val n = newFromMessage(ctx, base, code, "נוסף בעזרת AI")
+            val id = db.coupons().insert(n)
+            if (id != -1L) Sync.pushCoupon(ctx, n.copy(id = id))
+        }
+        FamilyWidget().updateAll(ctx)
+    }
+
+    /** Saves a voucher edited by hand, and optionally more vouchers (codes) found in its message. */
+    suspend fun editCoupon(
+        ctx: Context, c: Coupon, store: String, code: String?, amount: Double?, expiry: Long?, note: String, extraCodes: List<String>
+    ) {
+        val db = AppDb.get(ctx)
+        val now = System.currentTimeMillis()
+        val remaining = when {
+            amount == c.initialAmount -> c.remaining
+            amount == null -> null
+            c.initialAmount == null || c.remaining == c.initialAmount -> amount
+            else -> maxOf(0.0, (c.remaining ?: 0.0) + amount - c.initialAmount)
+        }
+        val fixed = c.copy(store = store, code = code, initialAmount = amount, remaining = remaining, expiry = expiry, note = note)
+        if (fixed != c) {
+            val changes = listOfNotNull(
+                "חנות".takeIf { fixed.store != c.store }, "קוד".takeIf { fixed.code != c.code },
+                "סכום".takeIf { fixed.initialAmount != c.initialAmount }, "תוקף".takeIf { fixed.expiry != c.expiry },
+                "הערה".takeIf { fixed.note != c.note }
+            ).joinToString(", ")
+            val saved = fixed.logged(Sync.deviceName(ctx), "נערך: $changes", now).copy(updatedAt = now)
+            db.coupons().update(saved)
+            Sync.pushCoupon(ctx, saved)
+        }
+        val known = db.coupons().everything().mapNotNull { it.code }.toSet()
+        for (x in extraCodes.filter { it !in known }) {
+            val n = newFromMessage(ctx, fixed.copy(remaining = amount), x, "נוסף מההודעה")
+            val id = db.coupons().insert(n)
+            if (id != -1L) Sync.pushCoupon(ctx, n.copy(id = id))
+        }
+        FamilyWidget().updateAll(ctx)
+    }
 }
+
+/** Work that must finish even when the screen or dialog that started it closes. */
+val bgScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+fun dayToMs(day: Long): Long =
+    java.time.LocalDate.ofEpochDay(day).atTime(23, 59).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+fun msToDay(ms: Long): Long =
+    java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()

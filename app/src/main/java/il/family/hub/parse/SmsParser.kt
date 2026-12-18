@@ -80,6 +80,11 @@ object SmsParser {
         }
     }
 
+    /** True when a voucher message was only partly understood: no code, no store, or a validity that was not read. */
+    fun weakCoupon(p: CouponParse, raw: String): Boolean =
+        p.codes.isEmpty() || p.store == "לא זוהה" ||
+            (p.expiry == null && Regex("""תוקף|בתוקף|valid""", RegexOption.IGNORE_CASE).containsMatchIn(norm(raw)))
+
     fun hash(body: String): String {
         val normalized = body.trim().replace(Regex("\\s+"), " ")
         return MessageDigest.getInstance("SHA-256")

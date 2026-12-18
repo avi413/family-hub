@@ -4,6 +4,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.launch
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,6 +80,7 @@ fun CouponsScreen(
     var using by remember { mutableStateOf<Coupon?>(null) }
     var showCode by remember { mutableStateOf<Coupon?>(null) }
     var attachFor by remember { mutableStateOf<Coupon?>(null) }
+    var editing by remember { mutableStateOf<Coupon?>(null) }
     val total = allActive.sumOf { it.remaining ?: 0.0 }
     val groups = active.groupBy { it.store.trim().lowercase() }.toList().sortedBy { it.first }
 
@@ -120,14 +123,14 @@ fun CouponsScreen(
                     SwipeCard(
                         actionLabel = "השתמשתי", onAction = { using = c }, onDelete = { onDelete(c) },
                         modifier = Modifier.animateItem().padding(start = 12.dp)
-                    ) { CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = { using = c }, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c }) }
+                    ) { CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = { using = c }, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c }, onEdit = if (canEdit) ({ editing = c }) else null) }
                 }
             }
         } else items(active, key = { it.id }) { c ->
             SwipeCard(
                 actionLabel = "השתמשתי", onAction = { using = c }, onDelete = { onDelete(c) },
                 modifier = Modifier.animateItem()
-            ) { CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = { using = c }, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c }) }
+            ) { CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = { using = c }, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c }, onEdit = if (canEdit) ({ editing = c }) else null) }
         }
         if (finished.isNotEmpty()) {
             item {
@@ -138,13 +141,16 @@ fun CouponsScreen(
             if (showFinished) {
                 items(finished, key = { it.id }) { c ->
                     SwipeCard(actionLabel = null, onAction = null, onDelete = { onDelete(c) }, modifier = Modifier.animateItem()) {
-                        CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = {}, onUndo = if (c.used) ({ onUndo(c) }) else null, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c })
+                        CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = {}, onUndo = if (c.used) ({ onUndo(c) }) else null, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c }, onEdit = if (canEdit) ({ editing = c }) else null)
                     }
                 }
             }
         }
     }
 
+    editing?.let { c ->
+        EditCouponDialog(c, list.mapNotNull { it.code }.toSet()) { editing = null }
+    }
     showCode?.let { c ->
         BarcodeDialog(c.store, c.barcode ?: "", c.barcodeFormat ?: "QR_CODE") { showCode = null }
     }
@@ -200,7 +206,7 @@ private fun StoreHeader(items: List<Coupon>, expanded: Boolean, modifier: Modifi
 }
 
 @Composable
-fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit, onUndo: (() -> Unit)? = null, onBarcode: () -> Unit = {}) {
+fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit, onUndo: (() -> Unit)? = null, onBarcode: () -> Unit = {}, onEdit: (() -> Unit)? = null) {
     val expired = couponExpired(c)
     val inactive = c.used || expired
     val gradient = if (inactive) Brush.linearGradient(listOf(Color(0xFF9E9488), Color(0xFFC9C0B4))) else storeBrush(c.store)
@@ -300,9 +306,12 @@ fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit, onUndo:
                     Text("התקבל אצל ${c.owner}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
                 val entries = remember(c.log) { c.logEntries() }
+                var showLog by remember { mutableStateOf(false) }
+                if (entries.isNotEmpty() || onEdit != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onEdit != null) TextButton(onClick = onEdit) { Text("✏️ עריכה") }
+                    if (entries.isNotEmpty()) TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "▴ הסתר היסטוריה" else "📜 היסטוריה (${entries.size})") }
+                }
                 if (entries.isNotEmpty()) {
-                    var showLog by remember { mutableStateOf(false) }
-                    TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "▴ הסתר היסטוריה" else "📜 היסטוריה (${entries.size})") }
                     if (showLog) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         for ((at, who, what) in entries) {
                             Text("${fmtDate(at)} ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))} · $who · $what", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -340,3 +349,108 @@ fun UseDialog(c: Coupon, onDismiss: () -> Unit, onConfirm: (Double?) -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
     )
 }
+
+/** Edit a voucher by hand. "Fill from the message" asks AI to read the original message again. */
+@Composable
+fun EditCouponDialog(c: Coupon, knownCodes: Set<String>, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun money(v: Double?) = v?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }.orEmpty()
+    var store by remember { mutableStateOf(c.store) }
+    var code by remember { mutableStateOf(c.code.orEmpty()) }
+    var amount by remember { mutableStateOf(money(c.initialAmount)) }
+    var expiry by remember { mutableStateOf(c.expiry?.let { msToDay(it) }) }
+    var note by remember { mutableStateOf(c.note) }
+    var extras by remember { mutableStateOf(emptyList<String>()) }
+    var addExtras by remember { mutableStateOf(true) }
+    var aiBusy by remember { mutableStateOf(false) }
+    var aiMsg by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text("עריכת שובר") },
+        text = {
+            Column(
+                Modifier.androidx_verticalScroll(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (c.rawText.isNotBlank() && MessageAi.enabled(ctx)) {
+                    OutlinedButton(
+                        enabled = !aiBusy, modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            aiBusy = true
+                            aiMsg = ""
+                            scope.launch {
+                                val ai = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MessageAi.read(c.rawText) }
+                                aiBusy = false
+                                if (ai == null || ai.kind == "other") {
+                                    aiMsg = if (ai == null) MessageAi.lastError.ifBlank { "לא הצלחתי לקרוא את ההודעה" } else "ה-AI לא מצא שובר בהודעה"
+                                    return@launch
+                                }
+                                if (ai.store.isNotBlank()) store = ai.store
+                                val cur = code.trim()
+                                if (cur.isBlank() || cur !in ai.codes) {
+                                    ai.codes.firstOrNull { cur.isBlank() || it.startsWith(cur) || it !in knownCodes }?.let { code = it }
+                                }
+                                ai.amount?.let { amount = money(it) }
+                                ai.expiry?.let { expiry = msToDay(it) }
+                                if (ai.notes.isNotBlank() && note.isBlank()) note = ai.notes
+                                extras = ai.codes.filter { it != code && it !in knownCodes }
+                                aiMsg = "מולא מתוך ההודעה. בדקו ושמרו."
+                            }
+                        }
+                    ) { Text(if (aiBusy) "✨ קורא את ההודעה..." else "✨ מילוי אוטומטי מההודעה (AI)") }
+                    if (aiMsg.isNotBlank()) Text(aiMsg, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedTextField(
+                    value = store, onValueChange = { store = it }, singleLine = true, label = { Text("חנות או רשת") },
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                OutlinedTextField(
+                    value = code, onValueChange = { code = it.trim() }, singleLine = true, label = { Text("קוד השובר") },
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                OutlinedTextField(
+                    value = amount, onValueChange = { amount = it }, singleLine = true, label = { Text("סכום ב-₪ (אם יש)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { pickDate(ctx, expiry ?: msToDay(System.currentTimeMillis())) { expiry = it } }) {
+                        Text(expiry?.let { "📅 בתוקף עד ${il.family.hub.sched.dayLabel(it)}" } ?: "📅 בחירת תוקף")
+                    }
+                    if (expiry != null) TextButton(onClick = { expiry = null }) { Text("ללא") }
+                }
+                OutlinedTextField(
+                    value = note, onValueChange = { note = it }, label = { Text("הערה") },
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                if (extras.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked = addExtras, onCheckedChange = { addExtras = it })
+                        Text(
+                            "בהודעה יש עוד ${if (extras.size == 1) "שובר אחד" else "${extras.size} שוברים"}: ${extras.joinToString(", ")}. להוסיף גם ${if (extras.size == 1) "אותו" else "אותם"}?",
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = store.isNotBlank() && !aiBusy, onClick = {
+                val a = amount.replace(',', '.').toDoubleOrNull()
+                val ex = expiry?.let { dayToMs(it) }
+                val more = if (addExtras) extras else emptyList()
+                bgScope.launch { Actions.editCoupon(ctx, c, store.trim(), code.trim().ifBlank { null }, a, ex, note.trim(), more) }
+                toast(ctx, if (more.isEmpty()) "השובר עודכן" else "השובר עודכן ונוספו ${more.size} שוברים")
+                onDismiss()
+            }) { Text("שמירה") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
+    )
+}
+
+@Composable
+private fun Modifier.androidx_verticalScroll(): Modifier =
+    this.verticalScroll(androidx.compose.foundation.rememberScrollState())
