@@ -35,7 +35,7 @@ private val SHORT_DAYS = listOf("א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", 
 
 private fun daysSummary(f: Frame): String =
     f.days.groupBy { it.startMin to it.endMin }.entries.joinToString(" · ") { (t, l) ->
-        l.joinToString(",") { SHORT_DAYS[it.weekday] } + " ${hm(t.first)}–${hm(t.second)}"
+        l.joinToString(",") { SHORT_DAYS[it.weekday] } + " ${hm(t.first)}-${hm(t.second)}"
     }
 
 private fun who(v: String) = when (v) { "" -> "לא נקבע"; ALONE -> "לבד"; NONE -> "בלי הסעה"; else -> v }

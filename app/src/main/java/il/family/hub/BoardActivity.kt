@@ -271,7 +271,7 @@ private fun Timeline(board: DayBoard, people: List<String>, nowMin: Int, modifie
                                             overflow = TextOverflow.Ellipsis, color = if (s.school) MaterialTheme.colorScheme.onSurface else Color.White
                                         )
                                         if (h > 40.dp) Text(
-                                            "${hm(s.start)}–${hm(s.end)}" + if (s.place.isNotBlank()) " · ${s.place}" else "",
+                                            "${hm(s.start)}-${hm(s.end)}" + if (s.place.isNotBlank()) " · ${s.place}" else "",
                                             fontSize = 11.sp, maxLines = 2,
                                             color = if (s.school) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.9f)
                                         )
@@ -302,7 +302,7 @@ private fun SidePanel(board: DayBoard, nowMin: Int, chores: List<ChoreOcc>, chat
                 for (a in list) {
                     val past = nowMin >= 0 && a.end <= nowMin
                     Text(
-                        "${hm(a.start)}–${hm(a.end)} · ${a.who} · ${a.title}" + if (a.place.isNotBlank()) " (${a.place})" else "",
+                        "${hm(a.start)}-${hm(a.end)} · ${a.who} · ${a.title}" + if (a.place.isNotBlank()) " (${a.place})" else "",
                         fontSize = 13.sp, color = if (past) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -381,7 +381,7 @@ private fun PersonDay(name: String, slots: List<Slot>, nowMin: Int) {
                     Box(Modifier.width(4.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).background(personColor(name).copy(alpha = if (past) 0.3f else 1f)))
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        "${hm(s.start)}–${hm(s.end)}", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.width(96.dp),
+                        "${hm(s.start)}-${hm(s.end)}", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.width(96.dp),
                         color = if (past) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface
                     )
                     Column(Modifier.weight(1f)) {
