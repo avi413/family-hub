@@ -62,6 +62,10 @@ fun ChatScreen(members: List<Member>) {
     val list = rememberLazyListState()
     val inFamily = Sync.familyCode(ctx) != null
 
+    DisposableEffect(Unit) {
+        FamilyChat.chatOpen = true
+        onDispose { FamilyChat.chatOpen = false }
+    }
     LaunchedEffect(msgs.size) {
         if (msgs.isNotEmpty()) list.scrollToItem(msgs.size - 1)
         FamilyChat.markRead(ctx)

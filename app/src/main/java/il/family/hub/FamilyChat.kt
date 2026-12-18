@@ -141,10 +141,24 @@ object FamilyChat {
 
     const val NOTIF_CHAT = 60_000
 
+    /** True while the chat screen is on screen: no notification for messages the person is already looking at. */
+    @Volatile var chatOpen = false
+
+    /** Each message is notified once, whether it came by push or by the background check. */
+    @Synchronized private fun firstTime(ctx: Context, id: String): Boolean {
+        val p = prefs(ctx)
+        val seen = p.getString("notified_ids", "").orEmpty().split(',').filter { it.isNotBlank() }
+        if (id in seen) return false
+        p.edit().putString("notified_ids", (seen + id).takeLast(100).joinToString(",")).apply()
+        return true
+    }
+
     /** Shows the notification for one message (from a push, or from the background check). */
     fun notify(ctx: Context, m: ChatMsg) {
         val me = Sync.deviceName(ctx)
         if (m.from.trim().equals(me.trim(), true) || m.kind == "system") return
+        if (chatOpen && Live.visible) return
+        if (!firstTime(ctx, m.id)) return
         if (m.isTask) {
             if (!m.forMe(me)) return
             val nid = 61_000 + (m.id.hashCode() and 0xFFF)
@@ -194,11 +208,13 @@ object FamilyChat {
                 p.edit().putLong("chat_notified", list.last().at).apply()
             } else {
                 val me = Sync.deviceName(ctx)
-                val others = list.filter { !it.from.trim().equals(me.trim(), true) && it.kind != "system" }
+                val already = p.getString("notified_ids", "").orEmpty().split(',').toSet()
+                val others = list.filter { !it.from.trim().equals(me.trim(), true) && it.kind != "system" && it.id !in already }
                 others.filter { it.isTask }.forEach { notify(ctx, it) }
                 val plain = others.filter { !it.isTask }
                 if (plain.size == 1) notify(ctx, plain[0])
                 else if (plain.size > 1) {
+                    plain.forEach { firstTime(ctx, it.id) }
                     Notifier.show(ctx, NOTIF_CHAT, "💬 ${plain.size} הודעות חדשות במשפחה", plain.takeLast(6).joinToString("\n") { "${it.from}: ${it.text}" }, openTab = 2)
                 }
                 p.edit().putLong("chat_notified", list.last().at).apply()
