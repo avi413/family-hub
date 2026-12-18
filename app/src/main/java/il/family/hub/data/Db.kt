@@ -65,7 +65,7 @@ data class Activity(
     val key: String,
     val name: String,
     val who: String,
-    /** 0 = fixed weekly, 1 = flexible (every occurrence is a separate session) */
+    /** 0 = fixed weekly, 1 = flexible (every occurrence is a separate session), 2 = school lesson */
     val kind: Int,
     /** Sunday = 0 .. Saturday = 6 (fixed only) */
     val weekday: Int = 0,
@@ -75,6 +75,8 @@ data class Activity(
     /** "" = not decided, "alone", or a person's name */
     val defDrop: String = "",
     val defPickup: String = "",
+    /** School lessons: equipment to bring */
+    val note: String = "",
     val updatedAt: Long = 0,
     val owner: String = ""
 )
@@ -92,6 +94,16 @@ data class Session(
     val pickup: String = "",
     val note: String = "",
     val cancelled: Boolean = false,
+    val updatedAt: Long = 0
+)
+
+@Entity(tableName = "members", indices = [Index(value = ["key"], unique = true)])
+data class Member(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val key: String,
+    val name: String,
+    /** "parent" or "child" */
+    val role: String,
     val updatedAt: Long = 0
 )
 
@@ -203,12 +215,34 @@ interface SessionDao {
     suspend fun delete(s: Session)
 }
 
-@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class], version = 3, exportSchema = false)
+@Dao
+interface MemberDao {
+    @Query("SELECT * FROM members ORDER BY role ASC, name ASC")
+    fun all(): Flow<List<Member>>
+
+    @Query("SELECT * FROM members")
+    suspend fun everything(): List<Member>
+
+    @Query("SELECT * FROM members WHERE `key` = :k LIMIT 1")
+    suspend fun byKey(k: String): Member?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(m: Member): Long
+
+    @Update
+    suspend fun update(m: Member)
+
+    @Delete
+    suspend fun delete(m: Member)
+}
+
+@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class], version = 4, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun coupons(): CouponDao
     abstract fun deliveries(): DeliveryDao
     abstract fun activities(): ActivityDao
     abstract fun sessions(): SessionDao
+    abstract fun members(): MemberDao
 
     companion object {
         @Volatile

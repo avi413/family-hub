@@ -29,6 +29,11 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import il.family.hub.data.AppDb
+import il.family.hub.sched.hm
+import il.family.hub.sched.needsPickup
+import il.family.hub.sched.occurrences
+import java.time.LocalDate
+import java.time.LocalTime
 
 private val Cream = Color(0xFFFFF8F1)
 private val Ink = Color(0xFF2B2118)
@@ -44,11 +49,19 @@ class FamilyWidget : GlanceAppWidget() {
             .sortedBy { c -> c.expiry ?: Long.MAX_VALUE }
         val balance = coupons.sumOf { it.remaining ?: 0.0 }
 
+        val today = LocalDate.now().toEpochDay()
+        val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
+        val todays = occurrences(db.activities().everything(), db.sessions().everything(), today, today)
+            .filter { !it.cancelled && it.endMin >= nowMin }
+
         val lines = buildList {
-            deliveries.take(2).forEach { d ->
+            todays.take(3).forEach { o ->
+                add("📅 ${hm(o.startMin)} ${o.activity.name} · ${o.activity.who}" + if (o.needsPickup()) " ⚠" else "")
+            }
+            deliveries.take(if (todays.isEmpty()) 2 else 1).forEach { d ->
                 add("📦 ${d.carrier}" + (d.pickupPoint?.let { " · $it" } ?: ""))
             }
-            coupons.take(2).forEach { c ->
+            coupons.take(if (todays.isEmpty()) 2 else 1).forEach { c ->
                 add("🎟 ${c.store}" + (c.remaining?.let { " · ${fmtMoney(it)}" } ?: "") + (c.expiry?.let { " · עד ${fmtDate(it)}" } ?: ""))
             }
         }

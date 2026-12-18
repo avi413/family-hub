@@ -1,0 +1,142 @@
+package il.family.hub
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import il.family.hub.data.AppDb
+import il.family.hub.sched.hm
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MembersCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val members by AppDb.get(ctx).members().all().collectAsState(initial = emptyList())
+    var me by remember { mutableStateOf(Alerts.meKey(ctx)) }
+    var name by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf("parent") }
+    SectionCard("בני המשפחה", "👨‍👩‍👧‍👦") {
+        Text("הגדירו מי הורה ומי ילד, ובחרו מי משתמש בטלפון הזה. לפי זה ההתראות מנותבות.", fontSize = 14.sp)
+        members.forEach { m ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = me == m.key, onClick = { me = m.key; Alerts.setMe(ctx, m.key) })
+                Column(Modifier.weight(1f)) {
+                    Text(m.name, fontWeight = FontWeight.Bold)
+                    Text(
+                        (if (m.role == "parent") "הורה" else "ילד/ה") + if (me == m.key) " · הטלפון הזה" else "",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = {
+                    if (me == m.key) { me = null; Alerts.setMe(ctx, null) }
+                    scope.launch(Dispatchers.IO) { ScheduleActions.deleteMember(ctx, m) }
+                }) { Text("הסר") }
+            }
+        }
+        if (members.isNotEmpty() && members.none { it.key == me }) {
+            Text("טרם בחרתם מי משתמש בטלפון הזה, ועד אז תגיעו כל ההתראות.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+        }
+        OutlinedTextField(
+            value = name, onValueChange = { name = it }, label = { Text("שם") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = role == "parent", onClick = { role = "parent" }, label = { Text("הורה") })
+            FilterChip(selected = role == "child", onClick = { role = "child" }, label = { Text("ילד/ה") })
+        }
+        Button(
+            enabled = name.isNotBlank(),
+            onClick = {
+                val n = name
+                val r = role
+                scope.launch(Dispatchers.IO) { ScheduleActions.addMember(ctx, n, r) }
+                name = ""
+            }
+        ) { Text("הוספה") }
+    }
+}
+
+private val OFFSET_OPTIONS = listOf(
+    120 to "שעתיים", 90 to "שעה וחצי", 60 to "שעה", 45 to "45 דקות",
+    30 to "חצי שעה", 15 to "רבע שעה", 0 to "בתחילת החוג"
+)
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AlertsCard() {
+    val ctx = LocalContext.current
+    var activityOn by remember { mutableStateOf(Alerts.activityOn(ctx)) }
+    var offsets by remember { mutableStateOf(Alerts.offsets(ctx).toSet()) }
+    var pickupOn by remember { mutableStateOf(Alerts.pickupOn(ctx)) }
+    var equipOn by remember { mutableStateOf(Alerts.equipOn(ctx)) }
+    var equipMin by remember { mutableIntStateOf(Alerts.equipMin(ctx)) }
+    SectionCard("התראות", "🔔") {
+        SwitchRow("תזכורת לפני חוג או פעילות", activityOn) { activityOn = it; Alerts.setActivityOn(ctx, it) }
+        if (activityOn) {
+            Text(
+                "כמה זמן לפני? כל בחירה היא התראה נוספת, אפשר לבחור כמה שרוצים.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OFFSET_OPTIONS.forEach { (min, label) ->
+                    FilterChip(
+                        selected = min in offsets,
+                        onClick = {
+                            offsets = if (min in offsets) offsets - min else offsets + min
+                            Alerts.setOffsets(ctx, offsets)
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
+            if (offsets.isEmpty()) Text("לא נבחר זמן, ולכן לא יגיעו תזכורות.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+        }
+        SwitchRow("התרעה כשאין מי שאוסף (להורים)", pickupOn) { pickupOn = it; Alerts.setPickupOn(ctx, it) }
+        SwitchRow("ציוד לבית הספר, בערב שלפני", equipOn) { equipOn = it; Alerts.setEquipOn(ctx, it) }
+        if (equipOn) {
+            OutlinedButton(onClick = {
+                android.app.TimePickerDialog(ctx, { _, h, m -> equipMin = h * 60 + m; Alerts.setEquipMin(ctx, equipMin) }, equipMin / 60, equipMin % 60, true).show()
+            }) { Text("שעת ההתראה ${hm(equipMin)}") }
+        }
+        Text(
+            "התזכורות נבדקות בערך כל רבע שעה, לכן הזמן מדויק עד כ-15 דקות.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}

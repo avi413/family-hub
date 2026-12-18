@@ -7,6 +7,8 @@ import java.util.Locale
 
 const val FIXED = 0
 const val FLEX = 1
+/** A weekly school lesson (timetable); never shows up as an activity needing a ride. */
+const val SCHOOL = 2
 const val ALONE = "alone"
 
 /** One concrete happening of an activity on a given day. */
