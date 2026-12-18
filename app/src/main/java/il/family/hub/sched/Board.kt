@@ -70,7 +70,7 @@ fun buildDay(day: Long, activities: List<Activity>, sessions: List<Session>, mem
         if (lessons.isNotEmpty()) out += Slot(p, "בית ספר", "", lessons.minOf { it.startMin }, lessons.maxOf { it.endMin }, school = true)
         for (o in occs) {
             val w = o.activity.who.trim()
-            if (same(w, p) || w == EVERYONE) out += Slot(p, o.activity.name, o.activity.place, o.startMin, o.endMin, school = false, occ = o)
+            if (same(w, p) || w == EVERYONE) out += Slot(p, o.activity.name, o.activity.place, o.startMin, o.endMin, school = o.activity.key.startsWith("frame-"), occ = o)
         }
         out.sortedBy { it.start }
     }
