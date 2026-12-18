@@ -101,7 +101,9 @@ Never invent anything. Leave out optional fields that are not visible."""
     suspend fun analyze(ctx: Context, uri: Uri): ScanState {
         val bmp = loadBitmap(ctx, uri) ?: return ScanState.Failed("לא הצלחתי לפתוח את התמונה")
         val errors = mutableListOf<String>()
+        var offline = false
         for (round in 0 until 3) {
+        if (offline) break
         if (round > 0) {
             val busy = errors.takeLast(attempts.size).all { it.contains("overload", true) || it.contains("timeout", true) || it.contains("unavailable", true) || it.contains("Timed out", true) }
             if (!busy) break
@@ -119,8 +121,17 @@ Never invent anything. Leave out optional fields that are not visible."""
                 throw e
             } catch (e: Exception) {
                 errors += "$name${if (withSchema) "" else " (no schema)"}: " + detail(e)
+                if (generateSequence(e as Throwable?) { it.cause }.any { it is java.net.UnknownHostException || it is java.net.ConnectException }) {
+                    offline = true
+                    break
+                }
             }
         }
+        }
+        if (offline) {
+            return ScanState.Failed(
+                "הטלפון לא מצליח להגיע לשירות של גוגל מהרשת הזו.\n\nנסו לעבור לנתונים סלולריים (או לרשת Wi-Fi אחרת) ולנסות שוב. חלק מהרשתות, כמו רשת ביתית עם חסימות או רשת עבודה, חוסמות את השירות."
+            )
         }
         val all = errors.takeLast(attempts.size).joinToString("\n").take(700)
         val setup = all.contains("App Check", true) || all.contains("PERMISSION", true) || all.contains("403") ||
