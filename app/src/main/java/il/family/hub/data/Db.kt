@@ -34,8 +34,18 @@ data class Coupon(
     val barcode: String? = null,
     val barcodeFormat: String? = null,
     /** Extra details printed with the code, for example the card's expiry and CVV. */
-    val note: String = ""
+    val note: String = "",
+    /** History of the voucher, one line per event: time, who, what (tab separated). Shared with the family. */
+    val log: String = ""
 )
+
+fun Coupon.logged(who: String, text: String, at: Long = System.currentTimeMillis()): Coupon =
+    copy(log = (if (log.isBlank()) "" else log + "\n") + "$at\t${who.replace('\t', ' ')}\t${text.replace('\n', ' ').replace('\t', ' ')}")
+
+fun Coupon.logEntries(): List<Triple<Long, String, String>> = log.lines().mapNotNull { l ->
+    val p = l.split('\t')
+    if (p.size >= 3) p[0].toLongOrNull()?.let { Triple(it, p[1], p[2]) } else null
+}.reversed()
 
 @Entity(tableName = "coupon_uses")
 data class CouponUse(
@@ -349,7 +359,7 @@ interface BirthdayDao {
     suspend fun delete(b: Birthday)
 }
 
-@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class, Chore::class, ChoreItem::class, Birthday::class], version = 6, exportSchema = false)
+@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class, Chore::class, ChoreItem::class, Birthday::class], version = 7, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun coupons(): CouponDao
     abstract fun deliveries(): DeliveryDao
