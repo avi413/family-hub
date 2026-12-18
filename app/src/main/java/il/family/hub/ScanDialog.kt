@@ -60,6 +60,7 @@ import il.family.hub.sched.ScanParty
 import il.family.hub.sched.ScanResult
 import il.family.hub.sched.dayLabel
 import il.family.hub.sched.hm
+import il.family.hub.sched.parseScan
 import il.family.hub.sched.nextBirthday
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -72,6 +73,7 @@ import java.util.UUID
 @Composable
 fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     var picked by remember { mutableStateOf(initial) }
     var uri by remember { mutableStateOf<Uri?>(null) }
     var state by remember { mutableStateOf<ScanState>(ScanState.Idle) }
@@ -118,6 +120,18 @@ fun ScanDialog(initial: Uri?, members: List<Member>, activities: List<Activity>,
                         }
                     ) { Text("📷 צילום") }
                     OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = who.isNotBlank(), onClick = { gallery.launch("image/*") }) { Text("🖼 בחירה מהגלריה") }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(), enabled = who.isNotBlank(),
+                        onClick = {
+                            val txt = clip.getText()?.text.orEmpty()
+                            state = try {
+                                val r = parseScan(txt.substring(txt.indexOf('{').coerceAtLeast(0)))
+                                if (r.lessons.isEmpty() && r.party == null) ScanState.Failed("לא מצאתי במה שהועתק מערכת שעות או אירוע.") else ScanState.Done(r)
+                            } catch (e: Exception) {
+                                ScanState.Failed("הטקסט שהועתק לא נראה כמו מערכת מוכנה. העתיקו שוב את כל ההודעה.")
+                            }
+                        }
+                    ) { Text("📋 הדבקת מערכת מוכנה (מהלוח)") }
                     Text(
                         "התמונה נשלחת לשירות Gemini של גוגל לצורך הקריאה.",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
