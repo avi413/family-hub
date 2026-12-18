@@ -12,7 +12,20 @@
           "package_name": "Il.family.hub"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "250265335535-5fba4es8gs95qkcocsp9uj7qeka2s2ag.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "Il.family.hub",
+            "certificate_hash": "34bb79912ae34ad32d51da34f4268d86cb48d76e"
+          }
+        },
+        {
+          "client_id": "250265335535-tfbuqi68834tfgrna218git7ckruh5uu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCoTyCfm6aUB4ja4DZJS1B3HFoxQUX5wbc"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "250265335535-tfbuqi68834tfgrna218git7ckruh5uu.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
