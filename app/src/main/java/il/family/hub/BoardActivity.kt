@@ -166,7 +166,7 @@ fun Board(onClose: (() -> Unit)?, tv: Boolean = false) {
                     if (bdays.isNotEmpty()) Text("🎂 " + bdays.joinToString(", ") { "יום הולדת ל${it.name}" }, color = MaterialTheme.colorScheme.primary)
                 }
                 if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "סגירה") }
-                else Text("◀ ▶ מעבר בין ימים · OK להיום", fontSize = 13.sp, color = MaterialTheme.colorScheme.outline)
+                else Text("◀ ▶ ימים · OK היום · ▼ שומר מסך", fontSize = 13.sp, color = MaterialTheme.colorScheme.outline)
             }
             // Day navigation: arrows, a strip of the coming week, and swiping
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -16,6 +16,24 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import il.family.hub.data.AppDb
+import il.family.hub.sched.buildDay
+import il.family.hub.sched.dayLabel
+import il.family.hub.sched.hm
+import il.family.hub.sched.nextBirthday
+import il.family.hub.sched.statusText
+import java.time.LocalDate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
@@ -83,9 +101,129 @@ private fun TvRoot(onPaired: () -> Unit) {
         PairScreen { paired = true; onPaired() }
         return
     }
-    Box(Modifier.fillMaxSize()) {
+    // Screensaver: after a few minutes without the remote (or the Down key), a calm rotating display that keeps moving.
+    var lastInput by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var ambient by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(10_000)
+            if (!ambient && System.currentTimeMillis() - lastInput > AMBIENT_AFTER_MS) ambient = true
+        }
+    }
+    Box(
+        Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            lastInput = System.currentTimeMillis()
+            when {
+                ambient -> { ambient = false; true }
+                e.key == Key.DirectionDown -> { ambient = true; true }
+                else -> false
+            }
+        }
+    ) {
         Board(onClose = null, tv = true)
+        if (ambient) Ambient()
         ChatPopup(Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
+    }
+}
+
+private const val AMBIENT_AFTER_MS = 4 * 60_000L
+
+private val DAY_SKIES = listOf(
+    Color(0xFF3B1F4A) to Color(0xFFB4532A), Color(0xFF0F3D3E) to Color(0xFF2E7D6B), Color(0xFF1C2B4A) to Color(0xFF5B6FB5),
+    Color(0xFF4A2A12) to Color(0xFFC07A2C), Color(0xFF2A1B3D) to Color(0xFF8E4D8C), Color(0xFF13343B) to Color(0xFF3E8E9E)
+)
+private val NIGHT_SKIES = listOf(
+    Color(0xFF0B0B14) to Color(0xFF1B1530), Color(0xFF071A1C) to Color(0xFF0F2A2D), Color(0xFF120A0A) to Color(0xFF2A1410)
+)
+
+/** One rotating card of the screensaver: a title and a few lines. */
+private data class AmbientCard(val title: String, val lines: List<String>)
+
+@Composable
+private fun Ambient() {
+    val ctx = LocalContext.current
+    val db = remember { AppDb.get(ctx) }
+    val activities by db.activities().all().collectAsState(initial = emptyList())
+    val sessions by db.sessions().all().collectAsState(initial = emptyList())
+    val members by db.members().all().collectAsState(initial = emptyList())
+    val birthdays by db.birthdays().all().collectAsState(initial = emptyList())
+    val chat by FamilyChat.messages.collectAsState()
+    val nowMin = rememberNowMin()
+    val today = remember(nowMin) { LocalDate.now().toEpochDay() }
+    val board = remember(today, activities, sessions, members) { buildDay(today, activities, sessions, peopleOf(members)) }
+    val night = nowMin < 6 * 60 || nowMin >= 22 * 60
+
+    val cards = remember(board, chat, nowMin, birthdays) {
+        buildList {
+            val who = board.people.mapNotNull { p ->
+                val (a, b) = statusText(board.slots[p].orEmpty(), nowMin, true)
+                if (a == "אין לוז היום") null else "$p · $a" + if (b.isNotBlank()) " · $b" else ""
+            }
+            if (who.isNotEmpty()) add(AmbientCard("מי איפה", who.take(7)))
+            val rides = board.rides.filter { it.time >= nowMin - 5 }.take(4)
+                .map { "${hm(it.time)} · ${rideText(it)} · ${driverLabel(it)}" }
+            if (rides.isNotEmpty()) add(AmbientCard("🚗 הסעות", rides))
+            val tasks = chat.filter { it.kind == "task" && !it.done }.take(4).map { "${it.text} · ${taskState(it)}" }
+            if (tasks.isNotEmpty()) add(AmbientCard("📌 משימות", tasks))
+            val msgs = chat.filter { it.kind == "msg" }.takeLast(3).map { "${it.from}: ${it.text}" }
+            if (msgs.isNotEmpty()) add(AmbientCard("💬 בצ'אט", msgs))
+            val special = board.holidays.map { "🏖 $it" } + birthdays.filter { nextBirthday(it.month, it.day, today) == today }.map { "🎂 יום הולדת ל${it.name}" }
+            if (special.isNotEmpty()) add(AmbientCard("היום", special))
+            if (isEmpty()) add(AmbientCard("יום רגוע", listOf("אין אירועים מיוחדים")))
+        }
+    }
+    // Rotation of cards, backgrounds and position (against screen burn-in).
+    var cardIndex by remember { mutableIntStateOf(0) }
+    var skyIndex by remember { mutableIntStateOf(0) }
+    var dx by remember { mutableStateOf(0.dp) }
+    var dy by remember { mutableStateOf(0.dp) }
+    var clockTop by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        var tick = 0
+        while (true) {
+            delay(12_000)
+            tick++
+            cardIndex++
+            if (tick % 4 == 0) skyIndex++
+            if (tick % 5 == 0) {
+                dx = (-120..120).random().dp
+                dy = (-70..70).random().dp
+            }
+            if (tick % 25 == 0) clockTop = !clockTop
+        }
+    }
+    val skies = if (night) NIGHT_SKIES else DAY_SKIES
+    val (c1, c2) = skies[skyIndex % skies.size]
+    val a by animateColorAsState(c1, tween(5000), label = "sky1")
+    val b by animateColorAsState(c2, tween(5000), label = "sky2")
+    val ox by animateDpAsState(dx, tween(4000), label = "dx")
+    val oy by animateDpAsState(dy, tween(4000), label = "dy")
+    val ink = Color.White.copy(alpha = if (night) 0.75f else 0.95f)
+    val card = cards[cardIndex % cards.size]
+
+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(a, b)))) {
+        Column(
+            Modifier.align(if (clockTop) Alignment.TopCenter else Alignment.BottomCenter).offset(x = ox, y = oy).padding(48.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(hm(nowMin), fontSize = 120.sp, fontWeight = FontWeight.Light, color = ink)
+            Text(dayLabel(today), fontSize = 28.sp, color = ink.copy(alpha = 0.8f))
+        }
+        Crossfade(
+            targetState = card, animationSpec = tween(1200), label = "card",
+            modifier = Modifier.align(if (clockTop) Alignment.BottomCenter else Alignment.TopCenter).offset(x = -ox, y = -oy).padding(56.dp)
+        ) { c ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(c.title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = ink)
+                Spacer(Modifier.height(10.dp))
+                for (l in c.lines) Text(l, fontSize = 24.sp, color = ink.copy(alpha = 0.9f), maxLines = 1)
+            }
+        }
+        Text(
+            "כל מקש בשלט חוזר ללוח", fontSize = 14.sp, color = ink.copy(alpha = 0.4f),
+            modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
+        )
     }
 }
 
