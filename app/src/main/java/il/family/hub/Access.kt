@@ -129,7 +129,10 @@ object Access {
             }
             if (!snap.exists()) {
                 val project = com.google.firebase.FirebaseApp.getInstance().options.projectId
-                return "הקוד לא נמצא בשרת. בדקו שהקוד זהה למסך. אם כן: בטלוויזיה לוחצים OK לקוד חדש ומנסים שוב. (פרויקט: $project)"
+                val u = FirebaseAuth.getInstance().currentUser
+                val who = (u?.providerData?.lastOrNull()?.providerId ?: "none") + " " + (u?.uid?.take(5) ?: "-")
+                return "הקוד לא נמצא בשרת. בדקו שהקוד זהה למסך. אם כן: בטלוויזיה לוחצים OK לקוד חדש ומנסים שוב.\n" +
+                    "פרטים: $project · ${ref.path} · $who · cache=${snap.metadata.isFromCache}"
             }
             val uid = snap.getString("uid") ?: return "הקוד לא תקין"
             if (secure(ctx)) {
