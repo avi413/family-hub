@@ -2,6 +2,7 @@
 // The app calls it after sending a chat message; it checks the sender and pushes the message to the family's phones.
 const PROJECT = 'family-hub-9c084';
 const FS = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents/';
+const API_KEY = 'AIzaSyCoTyCfm6aUB4ja4DZJS1B3HFoxQUX5wbc'; // the app's public Firebase key (also in the app itself)
 
 function doGet() {
   return ContentService.createTextOutput('ok');
@@ -50,8 +51,13 @@ function verify_(idToken, h) {
   const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/projects/' + PROJECT + '/accounts:lookup', {
     method: 'post', contentType: 'application/json', headers: h, muteHttpExceptions: true, payload: JSON.stringify({ idToken: idToken })
   });
-  if (r.getResponseCode() !== 200) return null;
-  const u = JSON.parse(r.getContentText()).users;
+  let u = r.getResponseCode() === 200 ? JSON.parse(r.getContentText()).users : null;
+  if (!u) {
+    const r2 = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + API_KEY, {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ idToken: idToken })
+    });
+    u = r2.getResponseCode() === 200 ? JSON.parse(r2.getContentText()).users : null;
+  }
   return u && u[0] ? u[0].localId : null;
 }
 
