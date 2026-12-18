@@ -45,7 +45,16 @@ object SmsParser {
     private val giftFromRe = Regex("""בשבילך[,:]?\s*\n\s*([^\n]{2,40})""")
     private val trackingRe = Regex("""\b[A-Z]{2}\d{9}[A-Z]{2}\b""")
     private val brandRe = Regex("""(?:[לב]רשת(?:\s+חנויות)?|[בל]אתר(?:\s+הסחר)?)\s+(.{2,40}?)\s+(?:הינו|הוא|בשווי|בסך)""")
-    private val longNumberRe = Regex("""\b(?!0)\d{8,20}\b""")
+    private val longNumberRe = Regex("""\b(?!0)\d{8,20}(?:-\d{2,8})?\b""")
+
+    /**
+     * Text copied from WhatsApp or an RTL app often carries invisible direction marks around numbers, and dashes
+     * that are not the plain "-". Both would cut a code like 146113495-7224 short, so they are cleaned first.
+     */
+    fun norm(text: String): String = text
+        .replace(Regex("[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u200B\u061C]"), "")
+        .replace(Regex("[\u2010-\u2015\u2212\uFE63\uFF0D]"), "-")
+        .replace('\u00A0', ' ')
     private val expiryRe = Regex(
         """(?:תוקף|(?<![א-ת])עד(?![א-ת])|valid|expires?)[^0-9]{0,30}(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2,4}))?""",
         RegexOption.IGNORE_CASE
@@ -57,8 +66,8 @@ object SmsParser {
     )
 
     /** Returns "coupon", "delivery", or null when the text looks like neither. */
-    fun classify(text: String): String? {
-        val t = text.lowercase()
+    fun classify(raw: String): String? {
+        val t = norm(raw).lowercase()
         if (notActionable.any { t.contains(it) }) return null
         val d = strongDelivery.count { t.contains(it) } + 0.5 * weakDelivery.count { t.contains(it) }
         val c = strongCoupon.count { t.contains(it) }.toDouble()
@@ -77,7 +86,8 @@ object SmsParser {
             .joinToString("") { "%02x".format(it) }
     }
 
-    fun parseCoupon(sender: String, text: String, now: Long): CouponParse {
+    fun parseCoupon(sender: String, raw: String, now: Long): CouponParse {
+        val text = norm(raw)
         val amount = (amountAfter.find(text)?.groupValues?.get(1) ?: amountBefore.find(text)?.groupValues?.get(1))
             ?.replace(',', '.')?.toDoubleOrNull()
         val codes = findCodes(text)
@@ -91,7 +101,8 @@ object SmsParser {
         )
     }
 
-    fun parseDelivery(sender: String, text: String, now: Long): DeliveryParse {
+    fun parseDelivery(sender: String, raw: String, now: Long): DeliveryParse {
+        val text = norm(raw)
         val point = pointRe.find(text)?.groupValues?.get(1)
             ?.replace(Regex("""^\s*נקודת איסוף[\s:\-]*"""), "")
             ?.trim()

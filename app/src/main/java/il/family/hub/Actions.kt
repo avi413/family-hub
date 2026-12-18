@@ -106,11 +106,20 @@ object Actions {
     suspend fun mergeDuplicates(ctx: Context): Int {
         val db = AppDb.get(ctx)
         var removed = 0
-        val groups = db.coupons().everything().filter { !it.code.isNullOrBlank() }.groupBy { it.code }.filter { it.value.size > 1 }
+        val all = db.coupons().everything().filter { !it.code.isNullOrBlank() }
+        val codes = all.mapNotNull { it.code }.toSet()
+        // A code saved short (146113495) belongs to the full one (146113495-7224) when both exist.
+        fun key(c: Coupon): String {
+            val code = c.code!!
+            if (code.contains('-')) return code
+            return codes.filter { it.startsWith("$code-") }.singleOrNull() ?: code
+        }
+        val groups = all.groupBy { key(it) }.filter { it.value.size > 1 }
         for ((_, list) in groups) {
             if (list.any { it.used || it.remaining != it.initialAmount || db.coupons().usesFor(it.id).isNotEmpty() }) continue
             fun score(c: Coupon) = (if (c.expiry != null) 4 else 0) + (if (c.initialAmount != null) 2 else 0) +
-                (if (c.store != "לא זוהה" && c.store != "ידני") 2 else 0) + (if (c.barcode != null) 1 else 0)
+                (if (c.store != "לא זוהה" && c.store != "ידני") 2 else 0) + (if (c.barcode != null) 1 else 0) +
+                (if (c.code!!.contains('-')) 8 else 0)
             val keep = list.sortedWith(compareByDescending<Coupon> { score(it) }.thenBy { it.createdAt }).first()
             val merged = keep.copy(
                 expiry = keep.expiry ?: list.firstNotNullOfOrNull { it.expiry },

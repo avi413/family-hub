@@ -190,4 +190,18 @@ class SmsParserTest {
         assertEquals("LARGE - REBAR", p.store)
         assertNotNull(p.expiry)
     }
+
+    @Test
+    fun whatsapp_copy_with_direction_marks() {
+        val text = "\u200Fקיבלת שובר כספי לרשת GOOD PHARM בשווי 100 ₪\n\u200Fהקוד שלך:\n\u200E146113495\u20117224\u200E\n\n\nקוד השובר ישלח למייל ובסמס לנייד\nתוקף השובר: 5 שנים"
+        val p = SmsParser.parseCoupon("", text, now)
+        assertEquals(listOf("146113495-7224"), p.codes)
+        assertEquals("GOOD PHARM", p.store)
+    }
+
+    @Test
+    fun long_number_keeps_its_suffix() {
+        val p = SmsParser.parseCoupon("", "שובר מתנה בשווי 50 ₪ לרשת כלשהי\n146113495-7224\nבתוקף עד 01/01/2030", now)
+        assertEquals("146113495-7224", p.code)
+    }
 }
