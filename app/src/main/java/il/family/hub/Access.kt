@@ -1,0 +1,250 @@
+package il.family.hub
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.tasks.await
+import java.util.Date
+
+/** What a person in the family may do. The same rules are enforced in the cloud (firestore.rules), not only here. */
+enum class Role(val key: String, val label: String, val blurb: String) {
+    ADMIN("admin", "מנהל/ת", "מנהל/ת את המשפחה: מזמין/ה ומסיר/ה אנשים, רואה ועורך/ת הכול"),
+    PARENT("parent", "הורה", "רואה ועורך/ת שוברים, משלוחים, לוז ומטלות"),
+    CHILD("child", "ילד/ה", "רואה את הלוז והמטלות, ומסמן/ת מטלות שבוצעו"),
+    VIEWER("viewer", "צופה", "רואה את הלוז והמטלות בלבד");
+
+    companion object {
+        fun of(key: String?) = values().firstOrNull { it.key == key }
+    }
+}
+
+fun Role?.canEdit() = this == Role.ADMIN || this == Role.PARENT
+fun Role?.canSeeMoney() = this == Role.ADMIN || this == Role.PARENT
+fun Role?.isAdmin() = this == Role.ADMIN
+
+object Account {
+    /** The signed-in Google user (anonymous users do not count). */
+    fun user() = FirebaseAuth.getInstance().currentUser?.takeIf { !it.isAnonymous }
+    fun signedIn() = user() != null
+    fun name(): String = user()?.displayName?.takeIf { it.isNotBlank() } ?: user()?.email?.substringBefore('@').orEmpty()
+    fun email(): String? = user()?.email
+
+    private fun activityOf(ctx: Context): Activity? {
+        var c = ctx
+        while (c is ContextWrapper) {
+            if (c is Activity) return c
+            c = c.baseContext
+        }
+        return null
+    }
+
+    /** Null when signed in, otherwise a message for the person. */
+    suspend fun signIn(ctx: Context): String? {
+        val act = activityOf(ctx) ?: return "לא ניתן לפתוח את חלון ההתחברות"
+        val id = ctx.resources.getIdentifier("default_web_client_id", "string", ctx.packageName)
+        if (id == 0) return "ההתחברות עם גוגל עדיין לא הוגדרה בפרויקט (צריך google-services.json מעודכן)"
+        return try {
+            val option = GetGoogleIdOption.Builder()
+                .setServerClientId(ctx.getString(id))
+                .setFilterByAuthorizedAccounts(false)
+                .build()
+            val res = CredentialManager.create(act).getCredential(act, GetCredentialRequest.Builder().addCredentialOption(option).build())
+            val cred = res.credential
+            if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val g = GoogleIdTokenCredential.createFrom(cred.data)
+                FirebaseAuth.getInstance().signInWithCredential(GoogleAuthProvider.getCredential(g.idToken, null)).await()
+                null
+            } else "סוג ההתחברות לא נתמך"
+        } catch (e: GetCredentialCancellationException) {
+            "ההתחברות בוטלה"
+        } catch (e: NoCredentialException) {
+            "לא נמצא חשבון גוגל במכשיר. אפשר להוסיף חשבון בהגדרות הטלפון"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "ההתחברות נכשלה: ${e.message}"
+        }
+    }
+
+    suspend fun signOut(ctx: Context) {
+        FirebaseAuth.getInstance().signOut()
+        try { CredentialManager.create(ctx).clearCredentialState(ClearCredentialStateRequest()) } catch (_: Exception) { }
+    }
+}
+
+data class Person(val uid: String, val name: String, val role: Role, val email: String?)
+
+/**
+ * Family membership. A family is families/{code}. Who may enter it is decided by a document per person,
+ * families/{code}/access/{uid}, which only an admin (or a valid one-time invitation) can create.
+ * Until a person signs in and creates or joins a family this way, the app keeps working in the old shared-code mode.
+ */
+object Access {
+    private const val PREFS = "hub"
+    private val fs get() = FirebaseFirestore.getInstance()
+    val role = MutableStateFlow<Role?>(Role.ADMIN)
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun fam(code: String) = fs.collection("families").document(code)
+
+    /** True once this phone works with a signed-in account and roles. */
+    fun secure(ctx: Context) = prefs(ctx).getBoolean("secure", false)
+
+    /** Call at startup: in the old mode everybody is treated as an admin. */
+    fun load(ctx: Context) {
+        role.value = if (!secure(ctx)) Role.ADMIN else Role.of(prefs(ctx).getString("role", null))
+    }
+
+    private fun save(ctx: Context, family: String, r: Role?) {
+        prefs(ctx).edit().putString("family", family).putBoolean("secure", true).putString("role", r?.key).apply()
+        role.value = r
+    }
+
+    /** Creates a family (or takes over an existing shared-code family) with this account as its admin. Null = ok. */
+    suspend fun createFamily(ctx: Context, existingCode: String? = null): String? {
+        val u = Account.user() ?: return "צריך להתחבר עם גוגל קודם"
+        val code = existingCode?.trim()?.uppercase() ?: Sync.newCode()
+        return try {
+            val now = Timestamp.now()
+            val b = fs.batch()
+            b.set(fam(code), mapOf("ownerUid" to u.uid, "createdAt" to now))
+            b.set(
+                fam(code).collection("access").document(u.uid),
+                mapOf("role" to Role.ADMIN.key, "name" to Account.name(), "email" to u.email, "joinedAt" to now)
+            )
+            b.commit().await()
+            Sync.setFamily(ctx, code)
+            save(ctx, code, Role.ADMIN)
+            Sync.setDeviceName(ctx, prefs(ctx).getString("me_name", null) ?: Account.name())
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (existingCode != null) "לא ניתן לקחת את המשפחה הקיימת. ייתכן שכבר יש לה מנהל, או שחוקי האבטחה עוד לא פורסמו (${e.message})"
+            else "יצירת המשפחה נכשלה: ${e.message}"
+        }
+    }
+
+    /** Joins with a code of the form FAMILY-INVITE. Null = ok. */
+    suspend fun join(ctx: Context, raw: String): String? {
+        val u = Account.user() ?: return "צריך להתחבר עם גוגל קודם"
+        val parts = raw.trim().uppercase().split('-')
+        if (parts.size != 2 || parts[0].length < 6 || parts[1].length < 4) return "קוד ההזמנה לא תקין"
+        val (code, inv) = parts
+        return try {
+            val inviteRef = fam(code).collection("invites").document(inv)
+            val snap = inviteRef.get().await()
+            if (!snap.exists()) return "ההזמנה לא נמצאה"
+            if (snap.getBoolean("used") == true) return "ההזמנה כבר נוצלה"
+            val exp = snap.getTimestamp("expiresAt")
+            if (exp != null && exp.toDate().before(Date())) return "ההזמנה פגה. בקשו הזמנה חדשה"
+            val r = Role.of(snap.getString("role")) ?: return "ההזמנה לא תקינה"
+            val label = snap.getString("name").orEmpty().ifBlank { Account.name() }
+            val b = fs.batch()
+            b.set(
+                fam(code).collection("access").document(u.uid),
+                mapOf("role" to r.key, "name" to label, "email" to u.email, "inviteCode" to inv, "joinedAt" to Timestamp.now())
+            )
+            b.update(inviteRef, mapOf("used" to true, "usedBy" to u.uid))
+            b.commit().await()
+            Sync.setFamily(ctx, code)
+            save(ctx, code, r)
+            Sync.setDeviceName(ctx, label)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "ההצטרפות נכשלה: ${e.message}"
+        }
+    }
+
+    /** Re-reads this person's role (an admin may have changed or removed it). Keeps the old one when offline. */
+    suspend fun refresh(ctx: Context) {
+        val u = Account.user() ?: return
+        val code = Sync.familyCode(ctx) ?: return
+        if (!secure(ctx)) return
+        try {
+            val snap = fam(code).collection("access").document(u.uid).get().await()
+            val r = if (snap.exists()) Role.of(snap.getString("role")) else null
+            prefs(ctx).edit().putString("role", r?.key).apply()
+            role.value = r
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { }
+    }
+
+    suspend fun people(ctx: Context): List<Person> {
+        val code = Sync.familyCode(ctx) ?: return emptyList()
+        val me = Account.user()?.uid
+        return try {
+            fam(code).collection("access").get().await().documents.mapNotNull { d ->
+                val r = Role.of(d.getString("role")) ?: return@mapNotNull null
+                Person(d.id, d.getString("name").orEmpty().ifBlank { d.getString("email").orEmpty() }, r, d.getString("email"))
+            }.sortedWith(compareBy({ it.uid != me }, { it.role.ordinal }, { it.name }))
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun setRole(ctx: Context, uid: String, r: Role): Boolean = try {
+        val code = Sync.familyCode(ctx) ?: return false
+        fam(code).collection("access").document(uid).update("role", r.key).await()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) { false }
+
+    suspend fun remove(ctx: Context, uid: String): Boolean = try {
+        val code = Sync.familyCode(ctx) ?: return false
+        fam(code).collection("access").document(uid).delete().await()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) { false }
+
+    /** One-time invitation valid for a week. Returns the code to send (FAMILY-INVITE), or null on failure. */
+    suspend fun invite(ctx: Context, r: Role, label: String): String? {
+        val u = Account.user() ?: return null
+        val code = Sync.familyCode(ctx) ?: return null
+        val inv = Sync.newCode().take(8)
+        return try {
+            val exp = Timestamp(Date(System.currentTimeMillis() + 7L * 24 * 3600 * 1000))
+            fam(code).collection("invites").document(inv).set(
+                mapOf(
+                    "role" to r.key, "name" to label.trim(), "createdBy" to u.uid,
+                    "createdAt" to Timestamp.now(), "expiresAt" to exp, "used" to false
+                )
+            ).await()
+            "$code-$inv"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { null }
+    }
+
+    /** Leaves the family (removes this person's access) and returns the phone to the not-joined state. */
+    suspend fun leave(ctx: Context) {
+        val u = Account.user()
+        val code = Sync.familyCode(ctx)
+        if (u != null && code != null) {
+            try { fam(code).collection("access").document(u.uid).delete().await() } catch (_: Exception) { }
+        }
+        Sync.stop()
+        Sync.setFamily(ctx, null)
+        prefs(ctx).edit().remove("role").apply()
+        role.value = null
+    }
+}

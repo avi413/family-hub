@@ -87,7 +87,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val ctx = applicationContext
-        lifecycleScope.launch(Dispatchers.IO) { Sync.start(ctx) }
+        Access.load(ctx)
+        lifecycleScope.launch(Dispatchers.IO) { Access.refresh(ctx); Sync.start(ctx) }
     }
 
     override fun onStop() {

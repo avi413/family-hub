@@ -46,6 +46,7 @@ object Sync {
     private const val PREFS = "hub"
     private var regs: List<ListenerRegistration> = emptyList()
     private var listenScope: CoroutineScope? = null
+    private var appContext: Context? = null
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -84,13 +85,19 @@ object Sync {
         return (1..10).map { alphabet[r.nextInt(alphabet.length)] }.joinToString("")
     }
 
+    /** Vouchers and deliveries are only for parents (and admins) in a secure family. */
+    private fun money(ctx: Context): Boolean = !Access.secure(ctx) || Access.role.value.canSeeMoney()
+
     private fun family(ctx: Context): DocumentReference? {
+        appContext = ctx.applicationContext
         val code = familyCode(ctx) ?: return null
         return FirebaseFirestore.getInstance().collection("families").document(code)
     }
 
     private suspend fun ensureAuth(): Boolean {
         val auth = FirebaseAuth.getInstance()
+        // Secure families never use an anonymous identity: only a signed-in person may reach the data.
+        if (Access.secure(appContext ?: return false)) return Account.signedIn()
         if (auth.currentUser != null) return true
         return withTimeoutOrNull(10_000) { auth.signInAnonymously().await() } != null
     }
@@ -437,11 +444,13 @@ object Sync {
                 setStatus(ctx, "שגיאה: אין התחברות (בדוק חיבור ושהתחברות אנונימית פעילה ב-Firebase)")
                 return
             }
-            for (d in fam.collection("coupons").get().await().documents) {
-                applyCoupon(ctx, d.id, d.data ?: continue, notifyNew)
-            }
-            for (d in fam.collection("deliveries").get().await().documents) {
-                applyDelivery(ctx, d.id, d.data ?: continue, notifyNew)
+            if (money(ctx)) {
+                for (d in fam.collection("coupons").get().await().documents) {
+                    applyCoupon(ctx, d.id, d.data ?: continue, notifyNew)
+                }
+                for (d in fam.collection("deliveries").get().await().documents) {
+                    applyDelivery(ctx, d.id, d.data ?: continue, notifyNew)
+                }
             }
             for (d in fam.collection("activities").get().await().documents) {
                 applyActivity(ctx, d.id, d.data ?: continue)
@@ -511,6 +520,7 @@ object Sync {
             listen("chores") { id, m -> applyChore(appCtx, id, m) },
             listen("choreItems") { id, m -> applyChoreItem(appCtx, id, m) },
             listen("birthdays") { id, m -> applyBirthday(appCtx, id, m) },
+            *(if (!money(appCtx)) emptyArray() else arrayOf(
             fam.collection("coupons").addSnapshotListener { snap, err ->
                 if (err != null) {
                     setStatus(appCtx, "שגיאת האזנה: ${err.message}")
@@ -543,6 +553,7 @@ object Sync {
                     setStatus(appCtx, "מסונכרן ${stamp()}")
                 }
             }
+            ))
         )
     }
 
