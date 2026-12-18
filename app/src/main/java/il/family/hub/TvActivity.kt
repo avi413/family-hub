@@ -342,14 +342,17 @@ private fun PairScreen(onPaired: () -> Unit) {
             snap.reference.delete()
             onPaired()
         }
-        onDispose { reg?.remove() }
+        onDispose {
+            reg?.remove()
+            // A code that was not used is removed when it is replaced or the screen closes.
+            if (c != null && !Access.display(ctx)) bgScope.launch { try { Access.pairingRef(c).delete().await() } catch (_: Exception) { } }
+        }
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) { } }
     Column(
         Modifier.fillMaxSize().focusRequester(focus).focusable().onPreviewKeyEvent { e ->
             if (e.type == KeyEventType.KeyDown && (e.key == Key.DirectionCenter || e.key == Key.Enter)) {
-                code?.let { old -> bgScope.launch { try { Access.pairingRef(old).delete().await() } catch (_: Exception) { } } }
                 attempt++
                 true
             } else false
@@ -365,7 +368,9 @@ private fun PairScreen(onPaired: () -> Unit) {
             Modifier.clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 48.dp, vertical = 20.dp)
         ) {
             Text(
+                // Left-to-right on purpose: in the Hebrew (right-to-left) layout "123 456" was shown as "456 123".
                 code?.chunked(3)?.joinToString(" ") ?: "…", fontSize = 72.sp, fontWeight = FontWeight.ExtraBold,
+                style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onPrimaryContainer
             )
         }
