@@ -74,6 +74,49 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
             }
         }
 
+        val todayLessons = acts.filter { it.kind == SCHOOL && it.weekday == weekdayOf(today) }
+        if (todayLessons.isNotEmpty() && (Alerts.schoolFirstOn(c) || Alerts.schoolLastOn(c))) {
+            val dayStart = LocalDate.ofEpochDay(today).atStartOfDay(zone).toInstant().toEpochMilli()
+            val isParent = me == null || me.role == "parent"
+            for ((who, ls) in todayLessons.groupBy { it.who.trim() }) {
+                if (who.isBlank()) continue
+                if (!isParent && !who.equals(me?.name?.trim(), true)) continue
+                val sorted = ls.sortedBy { it.startMin }
+                val first = sorted.first()
+                val last = sorted.last()
+                val dayEnd = sorted.maxOf { it.endMin }
+                val gear = sorted.filter { it.note.isNotBlank() }.joinToString(", ") { it.note }
+                if (Alerts.schoolFirstOn(c)) {
+                    val startMs = dayStart + first.startMin * 60_000L
+                    if (now <= startMs + 5 * 60_000L) for (off in Alerts.schoolFirstOffsets(c)) {
+                        val k = "sf_${who}_${today}_$off"
+                        if (now < startMs - off * 60_000L || prefs.getBoolean(k, false)) continue
+                        prefs.edit().putBoolean(k, true).apply()
+                        val mins = ((startMs - now) / 60_000L).toInt()
+                        val parts = buildList {
+                            add("שיעור ראשון: ${first.name} ב-${hm(first.startMin)}" + if (first.place.isNotBlank()) " (${first.place})" else "")
+                            add("מסיים ב-${hm(dayEnd)}")
+                            if (gear.isNotBlank()) add("🎒 $gear")
+                        }
+                        Notifier.show(c, 80_000 + (("f$who").hashCode() and 0xFFFF), "🏫 $who: בית הספר ${inText(mins)}", parts.joinToString(" · "))
+                    }
+                }
+                if (Alerts.schoolLastOn(c) && sorted.size > 1 && (isParent || Alerts.schoolLastKids(c))) {
+                    val startMs = dayStart + last.startMin * 60_000L
+                    if (now <= startMs + 5 * 60_000L) for (off in Alerts.schoolLastOffsets(c)) {
+                        val k = "sl_${who}_${today}_$off"
+                        if (now < startMs - off * 60_000L || prefs.getBoolean(k, false)) continue
+                        prefs.edit().putBoolean(k, true).apply()
+                        val mins = ((startMs - now) / 60_000L).toInt()
+                        Notifier.show(
+                            c, 90_000 + (("l$who").hashCode() and 0xFFFF), "🏁 $who: השיעור האחרון ${inText(mins)}",
+                            "${last.name} ${hm(last.startMin)}–${hm(last.endMin)} · היום מסתיים ב-${hm(dayEnd)}"
+                        )
+                    }
+                }
+            }
+        }
+
         if (Alerts.equipOn(c)) {
             val nowMin = LocalTime.now(zone).let { it.hour * 60 + it.minute }
             val k = "eq_$today"
@@ -125,4 +168,11 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
         }
         return Result.success()
     }
+}
+
+private fun inText(mins: Int): String = when {
+    mins <= 1 -> "מתחיל עכשיו"
+    mins < 60 -> "בעוד $mins דקות"
+    mins % 60 == 0 -> if (mins == 60) "בעוד שעה" else "בעוד ${mins / 60} שעות"
+    else -> "בעוד ${mins / 60} ש' ו-${mins % 60} ד'"
 }

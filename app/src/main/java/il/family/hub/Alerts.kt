@@ -41,6 +41,23 @@ object Alerts {
 
     fun setBdOffsets(ctx: Context, v: Collection<Int>) = p(ctx).edit().putString("bd_offsets", v.sortedDescending().joinToString(",")).apply()
 
+    private fun ints(ctx: Context, key: String, def: String): List<Int> =
+        p(ctx).getString(key, def)!!.split(",").mapNotNull { it.trim().toIntOrNull() }.distinct().sortedDescending()
+
+    /** Notification before the first school lesson of the day (the child gets own, parents get every child's). */
+    fun schoolFirstOn(ctx: Context) = p(ctx).getBoolean("sf_on", true)
+    fun setSchoolFirstOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("sf_on", v).apply()
+    fun schoolFirstOffsets(ctx: Context): List<Int> = ints(ctx, "sf_offsets", "45")
+    fun setSchoolFirstOffsets(ctx: Context, v: Collection<Int>) = p(ctx).edit().putString("sf_offsets", v.sortedDescending().joinToString(",")).apply()
+
+    /** Notification before the last school lesson of the day (parents by default). */
+    fun schoolLastOn(ctx: Context) = p(ctx).getBoolean("sl_on", true)
+    fun setSchoolLastOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("sl_on", v).apply()
+    fun schoolLastOffsets(ctx: Context): List<Int> = ints(ctx, "sl_offsets", "30")
+    fun setSchoolLastOffsets(ctx: Context, v: Collection<Int>) = p(ctx).edit().putString("sl_offsets", v.sortedDescending().joinToString(",")).apply()
+    fun schoolLastKids(ctx: Context) = p(ctx).getBoolean("sl_kids", false)
+    fun setSchoolLastKids(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("sl_kids", v).apply()
+
     fun meKey(ctx: Context): String? = p(ctx).getString("me", null)
     fun setMe(ctx: Context, key: String?) {
         val e = p(ctx).edit()
