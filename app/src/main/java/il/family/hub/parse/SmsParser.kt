@@ -48,7 +48,7 @@ object SmsParser {
     )
     private val withinDaysRe = Regex("""(?:תוך|within)\s*(\d{1,3})\s*(?:ימים|יום|days?)""", RegexOption.IGNORE_CASE)
     private val pointRe = Regex(
-        """(?:נקודת איסוף|נקודת החלוקה|לאיסוף (?:ב|מ)|ממתינה? (?:לך )?ב|pickup point|locker)[\s:\-]*([^\n.,]{3,40})""",
+        """(?:נקודת איסוף|נקודת החלוקה|לאיסוף (?:ב|מ)|(?:ממתין|ממתינה) (?:לך )?ב|pickup point|locker)[\s:\-]*([^\n.,]{3,40})""",
         RegexOption.IGNORE_CASE
     )
 
