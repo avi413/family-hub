@@ -219,7 +219,10 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
     val scope = rememberCoroutineScope()
     val checked = remember { mutableStateListOf<Boolean>().apply { addAll(r.lessons.map { true }) } }
     var bagTask by remember { mutableStateOf(true) }
-    val old = remember(existing, who) { existing.filter { it.kind == SCHOOL && it.who.trim().equals(who, true) } }
+    // Also lessons saved earlier under the class label from the photo (for example "ח'3") instead of the child's name.
+    val old = remember(existing, who) {
+        existing.filter { it.kind == SCHOOL && (it.who.trim().equals(who, true) || (r.child.isNotBlank() && it.who.trim().equals(r.child.trim(), true))) }
+    }
     var replaceOld by remember { mutableStateOf(old.isNotEmpty()) }
     val chosen = checked.count { it }
     val byDay = remember(r) { r.lessons.withIndex().groupBy { it.value.day }.toSortedMap() }
@@ -239,7 +242,14 @@ private fun TimetableReview(r: ScanResult, who: String, existing: List<Activity>
                 var added = 0
                 val days = mutableSetOf<Int>()
                 val keep = if (replaceOld) emptyList() else existing
-                if (replaceOld) old.forEach { ScheduleActions.deleteActivity(ctx, it) }
+                if (replaceOld) {
+                    old.forEach { ScheduleActions.deleteActivity(ctx, it) }
+                    if (r.child.isNotBlank() && !r.child.trim().equals(who, true)) {
+                        AppDb.get(ctx).chores().everything()
+                            .filter { it.days != 0 && it.name.trim().equals("הכנת תיק ל${r.child.trim()}", true) }
+                            .forEach { HomeActions.deleteChore(ctx, it) }
+                    }
+                }
                 if (needsBells) Bells.set(ctx, bells.chunked(2).map { it[0] to it[1] })
                 r.lessons.forEachIndexed { i, l ->
                     if (!checked[i]) return@forEachIndexed
