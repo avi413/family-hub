@@ -118,7 +118,7 @@ Never invent anything. Leave out optional fields that are not visible."""
         val setup = all.contains("App Check", true) || all.contains("PERMISSION", true) || all.contains("403") ||
             all.contains("not enabled", true) || all.contains("API has not been used", true)
         return ScanState.Failed(
-            (if (setup) "הקריאה עוד לא מופעלת בפרויקט: ב-Firebase צריך להפעיל AI Logic (Gemini Developer API) ולכבות אכיפת App Check.\n\n" else "הקריאה נכשלה בכל הניסיונות:\n") + all
+            (if (setup) "גוגל עוד לא אישרה את הטלפון הזה. בהגדרות, בכרטיס \"אימות מול גוגל\", יש מזהה להעתיק ולהוסיף פעם אחת ב-Firebase (App Check).\n\n" else "הקריאה נכשלה בכל הניסיונות:\n") + all
         )
     }
 }
