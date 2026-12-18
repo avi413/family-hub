@@ -16,6 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.launch
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -95,9 +99,58 @@ class TvActivity : ComponentActivity() {
     }
 }
 
+/** The TV stays on for days: it looks for a newer build now and then and offers it with one press. */
+@Composable
+private fun TvUpdate() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var available by remember { mutableStateOf<Int?>(null) }
+    var later by remember { mutableStateOf(0) }
+    var progress by remember { mutableIntStateOf(-1) }
+    var msg by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val l = Updater.latestBuild()
+            if (l != null && l > Updater.current && l != later) available = l
+            delay(6 * 60 * 60_000L)
+        }
+    }
+    val v = available ?: return
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(v) { delay(200); try { focus.requestFocus() } catch (_: Exception) { } }
+    AlertDialog(
+        onDismissRequest = { later = v; available = null },
+        title = { Text("⬆ גרסה חדשה זמינה") },
+        text = {
+            Text(
+                when {
+                    msg.isNotBlank() -> msg
+                    progress >= 0 -> "מוריד… $progress%"
+                    else -> "הגרסה כאן ${Updater.current}, החדשה $v. העדכון שומר את החיבור למשפחה."
+                }
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    msg = ""
+                    progress = 0
+                    scope.launch {
+                        val problem = Updater.updateNow(ctx) { progress = it }
+                        if (problem != null) { msg = problem; progress = -1 }
+                    }
+                },
+                enabled = progress < 0, modifier = Modifier.focusRequester(focus)
+            ) { Text("עדכון") }
+        },
+        dismissButton = { TextButton(onClick = { later = v; available = null }) { Text("אחר כך") } }
+    )
+}
+
 @Composable
 private fun TvRoot(onPaired: () -> Unit) {
     val ctx = LocalContext.current
+    TvUpdate()
     var paired by remember { mutableStateOf(Sync.familyCode(ctx) != null && Access.display(ctx)) }
     if (!paired) {
         PairScreen { paired = true; onPaired() }

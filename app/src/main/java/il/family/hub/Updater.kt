@@ -114,10 +114,15 @@ object Updater {
     /** Downloads and installs the newest build. Returns a message to show when something needs the person's attention. */
     suspend fun updateNow(ctx: Context, onProgress: (Int) -> Unit): String? {
         if (!ctx.packageManager.canRequestPackageInstalls()) {
-            ctx.startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            return "אשרו לאפליקציה \"התקנת אפליקציות\" במסך שנפתח, חזרו לכאן ולחצו עדכון שוב."
+            return try {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                "אשרו לאפליקציה \"התקנת אפליקציות\" במסך שנפתח, חזרו לכאן ולחצו עדכון שוב."
+            } catch (_: Exception) {
+                // Some TVs have no such screen: the setting is under Security & restrictions → Unknown sources.
+                "צריך לאשר לאפליקציה להתקין עדכונים: הגדרות ← העדפות מכשיר ← אבטחה והגבלות ← מקורות לא ידועים ← משפחה. אחר כך לחצו עדכון שוב."
+            }
         }
         return try {
             val apk = download(ctx, onProgress)
