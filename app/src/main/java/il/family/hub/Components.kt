@@ -25,6 +25,8 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,6 +135,7 @@ fun SwipeCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val canDelete = Access.role.collectAsState().value.canEdit()
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = { v ->
             when (v) {
@@ -152,6 +155,7 @@ fun SwipeCard(
         state = state,
         modifier = modifier,
         enableDismissFromStartToEnd = onAction != null,
+        enableDismissFromEndToStart = canDelete,
         backgroundContent = {
             val dir = state.dismissDirection
             val isAction = dir == SwipeToDismissBoxValue.StartToEnd

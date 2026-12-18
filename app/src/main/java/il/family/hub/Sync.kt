@@ -85,8 +85,9 @@ object Sync {
         return (1..10).map { alphabet[r.nextInt(alphabet.length)] }.joinToString("")
     }
 
-    /** Vouchers and deliveries are only for parents (and admins) in a secure family. */
-    private fun money(ctx: Context): Boolean = !Access.secure(ctx) || Access.role.value.canSeeMoney()
+    /** Vouchers and deliveries are not for viewers in a secure family. */
+    private fun money(ctx: Context): Boolean =
+        !Access.secure(ctx) || Role.of(prefs(ctx).getString("role", null)).canSeeMoney()
 
     private fun family(ctx: Context): DocumentReference? {
         appContext = ctx.applicationContext
