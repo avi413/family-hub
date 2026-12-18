@@ -117,8 +117,13 @@ service cloud.firestore {
       match /chat/{id} {
         allow read: if isMember(f);
         allow create: if isMember(f) && request.resource.data.fromUid == request.auth.uid;
-        allow update: if isMember(f) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acks']);
+        allow update: if isMember(f) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acks', 'claimedBy', 'doneBy']);
         allow delete: if isAdmin(f) || (isMember(f) && resource.data.fromUid == request.auth.uid);
+      }
+
+      // Each phone keeps its own push token here (read only by the cloud function).
+      match /devices/{uid} {
+        allow read, write: if isMember(f) && request.auth.uid == uid;
       }
 
       // A child may only tick a chore as done.

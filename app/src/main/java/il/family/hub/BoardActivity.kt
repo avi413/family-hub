@@ -51,7 +51,7 @@ object Live {
         if (count == 1) {
             val app = ctx.applicationContext
             Access.load(app)
-            CoroutineScope(Dispatchers.IO).launch { Access.refresh(app); Sync.start(app); FamilyChat.start(app) }
+            CoroutineScope(Dispatchers.IO).launch { Access.refresh(app); Sync.start(app); FamilyChat.start(app); Push.register(app) }
         }
     }
 

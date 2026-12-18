@@ -15,7 +15,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
-/** One message in the family chat. kind: "msg", "remind" (a targeted reminder with seen/done) or "system". */
+/**
+ * One message in the family chat.
+ * kind: "msg"; "task" (something to do: for named people [to], or open for whoever takes it); "remind" (older
+ * reminders with seen/done); "system" (automatic notes such as "Dad takes Noa to football").
+ */
 data class ChatMsg(
     val id: String,
     val text: String,
@@ -23,14 +27,25 @@ data class ChatMsg(
     val at: Long,
     val kind: String,
     val to: List<String>,
-    val acks: Map<String, String>
+    val acks: Map<String, String>,
+    val claimedBy: String = "",
+    val doneBy: String = "",
+    val dueAt: Long = 0L
 ) {
-    fun forMe(me: String) = kind == "remind" && (to.isEmpty() || to.any { it.trim().equals(me.trim(), true) })
+    private fun same(a: String, b: String) = a.trim().equals(b.trim(), true)
+    val isTask get() = kind == "task" || kind == "remind"
+    val open get() = kind == "task" && to.isEmpty() && claimedBy.isBlank()
+    val done get() = doneBy.isNotBlank() || (kind == "remind" && to.isNotEmpty() && to.all { acks[it] == "done" })
+    /** Who is responsible right now ("" = nobody yet). */
+    val owner get() = claimedBy.ifBlank { to.joinToString(", ") }
+    fun forMe(me: String) = isTask && (to.isEmpty() || to.any { same(it, me) } || same(claimedBy, me))
+    fun mine(me: String) = same(claimedBy, me) || to.any { same(it, me) }
 }
 
 /**
  * The family chat lives in Firestore (families/{code}/chat). While the app is open a listener keeps [messages]
- * current; in the background the 15-minute sync checks for new messages and reminders and notifies.
+ * current. Notifications come instantly through Firebase Cloud Messaging when the cloud function is deployed,
+ * and otherwise from the 15-minute background sync.
  */
 object FamilyChat {
     val messages = MutableStateFlow<List<ChatMsg>>(emptyList())
@@ -41,12 +56,13 @@ object FamilyChat {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
 
     @Suppress("UNCHECKED_CAST")
-    private fun parse(id: String, m: Map<String, Any?>): ChatMsg? {
+    fun parse(id: String, m: Map<String, Any?>): ChatMsg? {
         val text = m["text"] as? String ?: return null
         return ChatMsg(
             id, text, m["from"] as? String ?: "", (m["at"] as? Number)?.toLong() ?: 0L, m["kind"] as? String ?: "msg",
             (m["to"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
-            (m["acks"] as? Map<String, Any?>)?.mapValues { it.value as? String ?: "" } ?: emptyMap()
+            (m["acks"] as? Map<String, Any?>)?.mapValues { it.value as? String ?: "" } ?: emptyMap(),
+            m["claimedBy"] as? String ?: "", m["doneBy"] as? String ?: "", (m["dueAt"] as? Number)?.toLong() ?: 0L
         )
     }
 
@@ -75,15 +91,15 @@ object FamilyChat {
         NotificationManagerCompat.from(ctx).cancel(NOTIF_CHAT)
     }
 
-    /** Sends a message. [to] names the people a reminder is for (empty = everybody). Returns false when offline or not in a family. */
-    suspend fun send(ctx: Context, text: String, kind: String = "msg", to: List<String> = emptyList()): Boolean {
+    /** Sends a message or a task. Returns false when offline or not in a family. */
+    suspend fun send(ctx: Context, text: String, kind: String = "msg", to: List<String> = emptyList(), dueAt: Long = 0L): Boolean {
         val fam = Sync.familyRef(ctx) ?: return false
         val now = System.currentTimeMillis()
         return try {
             fam.collection("chat").add(
                 hashMapOf(
                     "text" to text.trim().take(1000), "from" to Sync.deviceName(ctx), "at" to now, "kind" to kind,
-                    "to" to to, "acks" to emptyMap<String, String>(),
+                    "to" to to, "acks" to emptyMap<String, String>(), "claimedBy" to "", "doneBy" to "", "dueAt" to dueAt,
                     "fromUid" to (FirebaseAuth.getInstance().currentUser?.uid ?: "")
                 )
             )
@@ -99,69 +115,137 @@ object FamilyChat {
         send(ctx, text, kind = "system")
     }
 
-    /** "seen" or "done" by this person. */
-    suspend fun ack(ctx: Context, id: String, state: String) {
+    private suspend fun update(ctx: Context, id: String, field: FieldPath, value: Any) {
         val fam = Sync.familyRef(ctx) ?: return
         try {
-            fam.collection("chat").document(id).update(FieldPath.of("acks", Sync.deviceName(ctx)), state).await()
+            fam.collection("chat").document(id).update(field, value).await()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) { }
     }
 
+    /** "seen" or "done" on an older reminder. */
+    suspend fun ack(ctx: Context, id: String, state: String) = update(ctx, id, FieldPath.of("acks", Sync.deviceName(ctx)), state)
+
+    /** "I'll take it" on an open task. */
+    suspend fun claim(ctx: Context, id: String) = update(ctx, id, FieldPath.of("claimedBy"), Sync.deviceName(ctx))
+
+    suspend fun done(ctx: Context, id: String) = update(ctx, id, FieldPath.of("doneBy"), Sync.deviceName(ctx))
+
     const val NOTIF_CHAT = 60_000
 
-    /** Called by the background sync: notifies about messages that arrived since the last check. */
+    /** Shows the notification for one message (from a push, or from the background check). */
+    fun notify(ctx: Context, m: ChatMsg) {
+        val me = Sync.deviceName(ctx)
+        if (m.from.trim().equals(me.trim(), true) || m.kind == "system") return
+        if (m.isTask) {
+            if (!m.forMe(me)) return
+            val nid = 61_000 + (m.id.hashCode() and 0xFFF)
+            val actions = buildList {
+                if (m.kind == "remind") {
+                    add(action(ctx, m.id, "seen", "ראיתי", nid))
+                    add(action(ctx, m.id, "ack_done", "בוצע", nid))
+                } else {
+                    if (m.open) add(action(ctx, m.id, "claim", "✋ אני לוקח", nid))
+                    add(action(ctx, m.id, "done", "✓ בוצע", nid))
+                }
+            }
+            val title = if (m.open) "📌 מי לוקח? ${m.from} ביקש/ה" else "📌 משימה מ${m.from}"
+            val due = if (m.dueAt > 0) " · עד ${il.family.hub.sched.hm(msToMin(m.dueAt))}" else ""
+            Notifier.show(ctx, nid, title, m.text + due, actions, openTab = 2)
+        } else {
+            Notifier.show(ctx, NOTIF_CHAT, "💬 ${m.from.ifBlank { "משפחה" }}", m.text, openTab = 2)
+        }
+        val p = prefs(ctx)
+        if (m.at > p.getLong("chat_notified", 0L)) p.edit().putLong("chat_notified", m.at).apply()
+    }
+
+    private fun msToMin(ms: Long): Int = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { it.hour * 60 + it.minute }
+
+    private fun action(ctx: Context, id: String, state: String, label: String, nid: Int): NotificationCompat.Action {
+        val i = Intent(ctx, ChatAckReceiver::class.java).putExtra("id", id).putExtra("state", state).putExtra("nid", nid)
+        val pi = PendingIntent.getBroadcast(ctx, nid * 4 + state.hashCode().and(3), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return NotificationCompat.Action(0, label, pi)
+    }
+
+    /** Called by the background sync: notifies about messages that arrived since the last check, and tasks that are due. */
     suspend fun checkNew(ctx: Context) {
         val fam = Sync.familyRef(ctx) ?: return
         val p = prefs(ctx)
         val since = maxOf(p.getLong("chat_notified", 0L), p.getLong("chat_read", 0L))
-        val me = Sync.deviceName(ctx)
         val list = try {
             fam.collection("chat").whereGreaterThan("at", since).orderBy("at").limit(50).get().await()
                 .documents.mapNotNull { d -> d.data?.let { parse(d.id, it) } }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return
+            emptyList()
         }
-        if (list.isEmpty()) return
-        // First run on this phone: don't flood with history.
-        if (since == 0L) {
-            p.edit().putLong("chat_notified", list.last().at).apply()
-            return
+        if (list.isNotEmpty()) {
+            if (since == 0L) {
+                // First run on this phone: don't flood with history.
+                p.edit().putLong("chat_notified", list.last().at).apply()
+            } else {
+                val me = Sync.deviceName(ctx)
+                val others = list.filter { !it.from.trim().equals(me.trim(), true) && it.kind != "system" }
+                others.filter { it.isTask }.forEach { notify(ctx, it) }
+                val plain = others.filter { !it.isTask }
+                if (plain.size == 1) notify(ctx, plain[0])
+                else if (plain.size > 1) {
+                    Notifier.show(ctx, NOTIF_CHAT, "💬 ${plain.size} הודעות חדשות במשפחה", plain.takeLast(6).joinToString("\n") { "${it.from}: ${it.text}" }, openTab = 2)
+                }
+                p.edit().putLong("chat_notified", list.last().at).apply()
+            }
         }
-        val others = list.filter { !it.from.trim().equals(me.trim(), true) }
-        for (r in others.filter { it.forMe(me) && it.acks[me] == null }) notifyReminder(ctx, r)
-        val plain = others.filter { it.kind != "remind" }
-        if (plain.isNotEmpty()) {
-            val lines = plain.takeLast(6).map { if (it.kind == "system") it.text else "${it.from}: ${it.text}" }
-            Notifier.show(ctx, NOTIF_CHAT, if (plain.size == 1) "💬 ${plain[0].from.ifBlank { "משפחה" }}" else "💬 ${plain.size} הודעות חדשות במשפחה", lines.joinToString("\n"), openTab = 2)
-        }
-        p.edit().putLong("chat_notified", list.last().at).apply()
+        checkDue(ctx)
     }
 
-    private fun notifyReminder(ctx: Context, r: ChatMsg) {
-        val nid = 61_000 + (r.id.hashCode() and 0xFFF)
-        fun action(state: String, label: String): NotificationCompat.Action {
-            val i = Intent(ctx, ChatAckReceiver::class.java).putExtra("id", r.id).putExtra("state", state).putExtra("nid", nid)
-            val pi = PendingIntent.getBroadcast(ctx, nid * 2 + if (state == "done") 1 else 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            return NotificationCompat.Action(0, label, pi)
+    /** A task whose time has come (within the next 15 minutes) and is not done yet: remind the person who has it. */
+    private suspend fun checkDue(ctx: Context) {
+        val fam = Sync.familyRef(ctx) ?: return
+        val now = System.currentTimeMillis()
+        val list = try {
+            fam.collection("chat").whereGreaterThan("dueAt", now - 30 * 60_000).get().await()
+                .documents.mapNotNull { d -> d.data?.let { parse(d.id, it) } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
         }
-        Notifier.show(ctx, nid, "🔔 תזכורת מ${r.from}", r.text, listOf(action("seen", "ראיתי"), action("done", "בוצע")), openTab = 2)
+        val p = prefs(ctx)
+        val sent = p.getStringSet("due_sent", emptySet())!!.toMutableSet()
+        val me = Sync.deviceName(ctx)
+        for (m in list) {
+            if (m.done || m.dueAt > now + 15 * 60_000 || m.id in sent) continue
+            if (!(m.mine(me) || m.open)) continue
+            sent += m.id
+            val nid = 62_000 + (m.id.hashCode() and 0xFFF)
+            Notifier.show(
+                ctx, nid, "⏰ הגיע הזמן", m.text + if (m.open) " · עוד אף אחד לא לקח" else "",
+                listOfNotNull(if (m.open) action(ctx, m.id, "claim", "✋ אני לוקח", nid) else null, action(ctx, m.id, "done", "✓ בוצע", nid)),
+                openTab = 0
+            )
+        }
+        p.edit().putStringSet("due_sent", sent.toList().takeLast(200).toSet()).apply()
     }
 }
 
-/** "Seen" / "Done" buttons on a reminder notification. */
+/** Buttons on chat notifications: seen / done on reminders, take / done on tasks. */
 class ChatAckReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra("id") ?: return
         val state = intent.getStringExtra("state") ?: "seen"
         NotificationManagerCompat.from(context).cancel(intent.getIntExtra("nid", 0))
         val pending = goAsync()
+        val ctx = context.applicationContext
         bgScope.launch {
             try {
-                FamilyChat.ack(context.applicationContext, id, state)
+                when (state) {
+                    "claim" -> FamilyChat.claim(ctx, id)
+                    "done" -> FamilyChat.done(ctx, id)
+                    "ack_done" -> FamilyChat.ack(ctx, id, "done")
+                    else -> FamilyChat.ack(ctx, id, state)
+                }
             } finally {
                 pending.finish()
             }

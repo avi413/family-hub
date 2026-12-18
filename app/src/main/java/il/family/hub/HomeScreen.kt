@@ -127,6 +127,9 @@ fun HomeScreen(
     val board = remember(day, activities, sessions, members) { buildDay(day, activities, sessions, peopleOf(members)) }
     val me = remember(members) { Alerts.meKey(ctx)?.let { k -> members.firstOrNull { it.key == k }?.name } }
     var editRide by remember { mutableStateOf<Ride?>(null) }
+    val chat by FamilyChat.messages.collectAsState()
+    val myName = Sync.deviceName(ctx)
+    val openTasks = chat.filter { it.kind == "task" && !it.done }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }
 
     val waiting = deliveries.filter { !it.collected }
     val active = coupons.filter { !it.used && !couponExpired(it) }
@@ -255,6 +258,30 @@ fun HomeScreen(
         }
         items(board.clashes) { c ->
             Text("⚠️ $c", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+        }
+
+        // Tasks from the chat that are not done
+        if (offset == 0 && openTasks.isNotEmpty()) {
+            item { SectionLabel("📌 משימות פתוחות") }
+            items(openTasks, key = { "t" + it.id }) { t ->
+                Card(
+                    Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t.text, fontWeight = FontWeight.Bold, maxLines = 2)
+                            Text(taskState(t) + " · מ${t.from}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (t.open) FilledTonalButton(
+                            onClick = { bgScope.launch { FamilyChat.claim(ctx, t.id) } },
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Palette.SoonBg, contentColor = Palette.SoonFg)
+                        ) { Text("אני לוקח") }
+                        else if (t.kind == "task" && t.mine(myName)) TextButton(onClick = { bgScope.launch { FamilyChat.done(ctx, t.id) } }) { Text("✓ בוצע") }
+                    }
+                }
+            }
         }
 
         // Chores

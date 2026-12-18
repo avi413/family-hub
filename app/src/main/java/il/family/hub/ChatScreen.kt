@@ -1,6 +1,8 @@
 package il.family.hub
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -10,7 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.NotificationAdd
+import androidx.compose.material.icons.rounded.AddTask
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,8 +23,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import il.family.hub.data.Member
+import il.family.hub.sched.hm
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -33,11 +39,18 @@ object Nav {
 
 private val QUICK = listOf("אני בדרך", "הגעתי", "מי אוסף?", "תאספו אותי", "אאחר קצת")
 
-private fun timeOf(ms: Long): String {
+fun timeOf(ms: Long): String {
     val d = Date(ms)
     val today = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date()) == SimpleDateFormat("yyyyMMdd", Locale.US).format(d)
     return SimpleDateFormat(if (today) "HH:mm" else "dd/MM HH:mm", Locale.US).format(d)
 }
+
+/** The task's line about who has it and its state, for the chat and the today screen. */
+fun taskState(m: ChatMsg): String = when {
+    m.done -> "✓ בוצע" + if (m.doneBy.isNotBlank()) " ע\"י ${m.doneBy}" else ""
+    m.open -> "✋ מחכה שמישהו ייקח"
+    else -> "אצל ${m.owner}"
+} + if (m.dueAt > 0 && !m.done) " · עד ${timeOf(m.dueAt)}" else ""
 
 @Composable
 fun ChatScreen(members: List<Member>) {
@@ -45,7 +58,7 @@ fun ChatScreen(members: List<Member>) {
     val msgs by FamilyChat.messages.collectAsState()
     val me = Sync.deviceName(ctx)
     var text by remember { mutableStateOf("") }
-    var remind by remember { mutableStateOf(false) }
+    var taskFrom by remember { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     val inFamily = Sync.familyCode(ctx) != null
 
@@ -65,7 +78,7 @@ fun ChatScreen(members: List<Member>) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp)) { ScreenTitle("צ'אט משפחה", "הודעות ותזכורות לכל המשפחה") }
+        Column(Modifier.padding(horizontal = 16.dp)) { ScreenTitle("צ'אט משפחה", "לחיצה ארוכה על הודעה הופכת אותה למשימה") }
         if (!inFamily) {
             EmptyState("💬", "קודם מחברים את המשפחה", "הגדרות ← חשבון והרשאות")
             return@Column
@@ -75,8 +88,8 @@ fun ChatScreen(members: List<Member>) {
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (msgs.isEmpty()) item { EmptyState("👋", "עוד אין הודעות", "כתבו משהו, או שלחו תזכורת עם הפעמון") }
-            items(msgs, key = { it.id }) { m -> Bubble(m, me) }
+            if (msgs.isEmpty()) item { EmptyState("👋", "עוד אין הודעות", "כתבו משהו, או צרו משימה בכפתור 📌") }
+            items(msgs, key = { it.id }) { m -> Bubble(m, me) { taskFrom = m.text } }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -92,25 +105,28 @@ fun ChatScreen(members: List<Member>) {
                 value = text, onValueChange = { text = it }, placeholder = { Text("הודעה למשפחה") },
                 modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 4
             )
-            IconButton(onClick = { remind = true }) { Icon(Icons.Rounded.NotificationAdd, contentDescription = "תזכורת לבני משפחה") }
+            IconButton(onClick = { taskFrom = text }) { Icon(Icons.Rounded.AddTask, contentDescription = "משימה חדשה") }
             FilledIconButton(onClick = { send(text) }, enabled = text.isNotBlank()) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "שליחה")
             }
         }
     }
 
-    if (remind) RemindDialog(members, me, text, onDismiss = { remind = false }) { body, to ->
-        remind = false
-        text = ""
-        bgScope.launch {
-            val ok = FamilyChat.send(ctx, body, kind = "remind", to = to)
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { toast(ctx, if (ok) "התזכורת נשלחה" else "התזכורת לא נשלחה. בדקו חיבור") }
+    taskFrom?.let { initial ->
+        TaskDialog(members, me, initial, onDismiss = { taskFrom = null }) { body, to, due ->
+            taskFrom = null
+            text = ""
+            bgScope.launch {
+                val ok = FamilyChat.send(ctx, body, kind = "task", to = to, dueAt = due)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { toast(ctx, if (ok) "המשימה נשלחה" else "המשימה לא נשלחה. בדקו חיבור") }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: ChatMsg, me: String) {
+private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
     val ctx = LocalContext.current
     if (m.kind == "system") {
         Text(
@@ -120,40 +136,41 @@ private fun Bubble(m: ChatMsg, me: String) {
         return
     }
     val mine = m.from.trim().equals(me.trim(), true)
-    val remind = m.kind == "remind"
+    val task = m.isTask
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = when {
-                remind -> Palette.SoonBg
+                task && m.done -> MaterialTheme.colorScheme.tertiaryContainer
+                task -> Palette.SoonBg
                 mine -> MaterialTheme.colorScheme.primaryContainer
                 else -> MaterialTheme.colorScheme.surfaceVariant
             },
-            border = if (remind) BorderStroke(1.dp, Palette.SoonFg.copy(alpha = 0.4f)) else null,
-            modifier = Modifier.widthIn(max = 300.dp)
+            border = if (task && !m.done) BorderStroke(1.dp, Palette.SoonFg.copy(alpha = 0.4f)) else null,
+            modifier = Modifier.widthIn(max = 300.dp).combinedClickable(onClick = {}, onLongClick = { if (!task) onMakeTask() })
         ) {
+            val fg = when {
+                task && m.done -> MaterialTheme.colorScheme.onTertiaryContainer
+                task -> Palette.SoonFg
+                else -> MaterialTheme.colorScheme.onSurface
+            }
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 val head = when {
-                    remind -> "🔔 תזכורת מ${m.from}" + if (m.to.isEmpty()) " לכולם" else " ל" + m.to.joinToString(", ")
+                    task -> "📌 משימה מ${m.from}" + if (m.to.isNotEmpty()) " ל" + m.to.joinToString(", ") else ""
                     !mine -> m.from
                     else -> ""
                 }
-                if (head.isNotBlank()) Text(head, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (remind) Palette.SoonFg else MaterialTheme.colorScheme.primary)
-                Text(m.text, color = if (remind) Palette.SoonFg else MaterialTheme.colorScheme.onSurface)
-                if (remind) {
-                    val who = m.to.ifEmpty { m.acks.keys.toList() }
-                    if (who.isNotEmpty()) Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (w in who) {
-                            val st = m.acks[w]
-                            Text(
-                                "$w: " + when (st) { "done" -> "בוצע ✓"; "seen" -> "ראה/תה"; else -> "עוד לא" },
-                                fontSize = 11.sp, color = Palette.SoonFg
-                            )
-                        }
-                    }
-                    if (m.forMe(me) && m.acks[me] != "done") Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (m.acks[me] == null) TextButton(onClick = { bgScope.launch { FamilyChat.ack(ctx, m.id, "seen") } }) { Text("ראיתי", color = Palette.SoonFg) }
-                        TextButton(onClick = { bgScope.launch { FamilyChat.ack(ctx, m.id, "done") } }) { Text("בוצע ✓", color = Palette.SoonFg, fontWeight = FontWeight.Bold) }
+                if (head.isNotBlank()) Text(head, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (task) fg else MaterialTheme.colorScheme.primary)
+                Text(m.text, color = fg, fontSize = if (task) 16.sp else 15.sp, fontWeight = if (task) FontWeight.SemiBold else FontWeight.Normal)
+                if (task) {
+                    if (m.kind == "remind") {
+                        val who = m.to.ifEmpty { m.acks.keys.toList() }
+                        if (who.isNotEmpty()) Text(who.joinToString(" · ") { w -> "$w: " + when (m.acks[w]) { "done" -> "בוצע ✓"; "seen" -> "ראה/תה"; else -> "עוד לא" } }, fontSize = 11.sp, color = fg)
+                    } else Text(taskState(m), fontSize = 12.sp, color = fg)
+                    if (!m.done) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (m.open) TextButton(onClick = { bgScope.launch { FamilyChat.claim(ctx, m.id) } }) { Text("✋ אני לוקח", color = fg, fontWeight = FontWeight.Bold) }
+                        if (m.kind == "task" && (m.mine(me) || m.open || mine)) TextButton(onClick = { bgScope.launch { FamilyChat.done(ctx, m.id) } }) { Text("✓ בוצע", color = fg) }
+                        if (m.kind == "remind" && m.forMe(me)) TextButton(onClick = { bgScope.launch { FamilyChat.ack(ctx, m.id, "done") } }) { Text("✓ בוצע", color = fg) }
                     }
                 }
                 Text(timeOf(m.at), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -162,38 +179,63 @@ private fun Bubble(m: ChatMsg, me: String) {
     }
 }
 
+/** Create a task: what, for whom (specific people, or whoever takes it first), and by when. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RemindDialog(members: List<Member>, me: String, initial: String, onDismiss: () -> Unit, onSend: (String, List<String>) -> Unit) {
+fun TaskDialog(members: List<Member>, me: String, initial: String, onDismiss: () -> Unit, onSend: (String, List<String>, Long) -> Unit) {
+    val ctx = LocalContext.current
     var body by remember { mutableStateOf(initial) }
     var chosen by remember { mutableStateOf(setOf<String>()) }
-    val names = members.map { it.name }.filter { !it.trim().equals(me.trim(), true) }
+    var dueMin by remember { mutableStateOf<Int?>(null) }
+    val names = members.map { it.name }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
-        title = { Text("🔔 תזכורת") },
+        title = { Text("📌 משימה") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = body, onValueChange = { body = it }, label = { Text("מה צריך לעשות") },
+                    placeholder = { Text("להוציא את הכלב") },
                     modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, minLines = 2
                 )
-                Text("למי", fontWeight = FontWeight.Bold)
+                Text("מי", fontWeight = FontWeight.Bold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = chosen.isEmpty(), onClick = { chosen = emptySet() }, label = { Text("כולם") })
+                    FilterChip(selected = chosen.isEmpty(), onClick = { chosen = emptySet() }, label = { Text("✋ מי שלוקח ראשון") })
                     for (n in names) FilterChip(
                         selected = n in chosen,
                         onClick = { chosen = if (n in chosen) chosen - n else chosen + n },
-                        label = { Text(n) }
+                        label = { Text(if (n.trim().equals(me.trim(), true)) "$n (אני)" else n) }
+                    )
+                }
+                Text("עד מתי", fontWeight = FontWeight.Bold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = dueMin == null, onClick = { dueMin = null }, label = { Text("בלי שעה") })
+                    for ((label, min) in listOf("בצהריים" to 13 * 60, "אחה\"צ" to 16 * 60, "בערב" to 19 * 60)) {
+                        FilterChip(selected = dueMin == min, onClick = { dueMin = min }, label = { Text(label) })
+                    }
+                    FilterChip(
+                        selected = dueMin != null && dueMin !in listOf(13 * 60, 16 * 60, 19 * 60),
+                        onClick = { pickTime(ctx, dueMin ?: (LocalTime.now().hour + 1) * 60) { dueMin = it } },
+                        label = { Text(dueMin?.takeIf { it !in listOf(13 * 60, 16 * 60, 19 * 60) }?.let { "בשעה ${hm(it)}" } ?: "שעה אחרת…") }
                     )
                 }
                 Text(
-                    "מי שמקבל/ת תזכורת יכול/ה לסמן \"ראיתי\" או \"בוצע\", ותראו את זה כאן. ההתראה מגיעה תוך עד רבע שעה.",
+                    if (chosen.isEmpty()) "כולם יקבלו התראה, ומי שלוחץ \"אני לוקח\" מקבל את המשימה." else "רק מי שבחרתם יקבל התראה. כולם יראו בצ'אט מתי זה בוצע.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
-        confirmButton = { Button(enabled = body.isNotBlank(), onClick = { onSend(body.trim(), chosen.toList()) }) { Text("שליחה") } },
+        confirmButton = {
+            Button(enabled = body.isNotBlank(), onClick = {
+                val due = dueMin?.let { m ->
+                    val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
+                    val day = LocalDate.now().plusDays(if (m <= nowMin) 1 else 0)
+                    day.atTime(m / 60, m % 60).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                } ?: 0L
+                onSend(body.trim(), chosen.toList(), due)
+            }) { Text("שליחה") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
     )
 }
