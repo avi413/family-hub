@@ -82,22 +82,32 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   `ChatScreen.kt`, `Push.kt` (token registration, delivery to the script, `PushService`), `Intercom.kt`
   (alarm-like full-screen ring, voice upload/playback, `VoiceRecorder`), `IntercomDialog.kt` (hold to talk),
   `CallActivity.kt` (over lock screen: play, "אני בא", "עוד 5 דקות").
-- Board/TV: `BoardActivity.kt` (`Live` ref-counted listeners; `Board(tv)` timeline + side panel; narrow layout
-  per person), `TvActivity.kt` (pairing screen, chat pop-ups, screensaver `Ambient` after 4 min or ▼: rotating
-  cards, moving position against burn-in, darker at night; ▲/Menu opens music; ⏯ toggles), `TvMusic.kt`
-  (Media3 ExoPlayer internet radio from the Radio Browser directory, https streams only, favorites, shortcuts to
-  installed Spotify/YouTube Music apps).
+- Board (phone/tablet): `BoardActivity.kt` (`Live` ref-counted listeners; `Board()` timeline + side panel).
+- TV: `TvActivity.kt` (pairing screen with a verified 6-digit code, chat pop-ups, update dialog, screensaver after
+  4 min or ▼), `TvDashboard.kt` (10-foot UI: dark, cool colors, 48×27 dp safe margin, nothing cut: lists turn pages;
+  layouts chosen in the TV menu and kept in pref `tv_layout`: `departures` = "לוח המראות" (default, model in
+  `sched/Departures.kt`), `spotlight`, `timeline`, `cards`; `TvAmbient` = the same dashboard over slow dark colors),
+  `TvMenu.kt` (▲/Menu: layout, music, overlay permission + test, all tasks, screensaver), `TvMusic.kt` (Media3 radio
+  from the Radio Browser directory, https only, favorites, shortcuts to Spotify/YouTube Music), `TvOverlay.kt`
+  (notifications over other apps via SYSTEM_ALERT_WINDOW, queued: chat/tasks/calls from `FamilyChat.notify`,
+  rides soon, and every reminder of `ActivityReminderWorker` for the whole family; the admin's alert settings are
+  shared through `config/alerts` by `Alerts.share/pullShared`), `FamilyDream.kt` (the dashboard as the TV's own
+  screen saver: Settings → Device Preferences → Screen saver).
+- Hebrew/RTL pitfalls: time ranges use an ASCII hyphen (`08:00-12:45`); an en dash made them show reversed.
+  Digit groups split by a space (a TV code "123 456") need `TextDirection.Ltr`.
 - Accounts: `Access.kt`, `AccessUi.kt` (sign-in, secure family, invites, roles, TV pairing card in Settings),
   `MembersSettings.kt`, `SettingsScreen.kt`.
 - Background: `SyncWorker`, `ReminderWorker` (also update notice), `ActivityReminderWorker` (school alerts, widget
-  refresh every 15 min), `FamilyWidget.kt` (Glance, responsive sizes, tasks and rides).
+  refresh every 15 min; on the TV shows them as overlays). Widgets: `FamilyWidget.kt` (cards) and `BoardWidget.kt`
+  ("לוח המראות" list); refresh both with `updateWidgets(ctx)`.
+- Calls: `CallRingService` rings (short sound only when not silent/vibrate/DND), the recording plays only after
+  "▶ להשמיע"; `CallReplyReceiver` sends "אני בא/ה" / "עוד 5 דקות" from the notification.
 - `data/Db.kt`: Room entities/DAOs (version 7, destructive migration: Firestore is the source of truth).
 
 ## Known issues / next steps
-- TV pairing showed `PERMISSION_DENIED` on `families/_pairing/codes/…`: the published rules are older than the
-  pairing rules. Fix = publish the current `firestore.rules` (only once everyone is in the secure family).
-- Not yet verified on real devices: calls (intercom), TV screensaver/music, wake alarms, holidays, widget tasks,
-  the shrunk TV build (R8). Push notifications are verified working.
+- TV pairing works (the code was shown with its halves swapped in RTL; fixed, and the phone also accepts a swapped code).
+- Verified on devices: push, TV install (shrunk build) and pairing, TV music. Not yet verified: TV layouts after the
+  redesign, overlay notifications, TV screen saver (Dream), calls after the silent-mode change, both widgets, wake alarms.
 - Music: Spotify's developer mode now needs Premium and allows 5 users, so the TV uses internet radio; a direct
   Spotify integration would need the owner to register an app.
 - Ideas raised but not built: private vouchers, special school days, private repo split.
