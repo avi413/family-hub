@@ -40,7 +40,7 @@ object SmsParser {
     )
     private val afterIsRe = Regex("""(?:הינו|הוא|is)\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-]{5,29})""", RegexOption.IGNORE_CASE)
     private val trackingRe = Regex("""\b[A-Z]{2}\d{9}[A-Z]{2}\b""")
-    private val brandRe = Regex("""לרשת(?:\s+חנויות)?\s+(.{2,40}?)\s+(?:הינו|הוא)""")
+    private val brandRe = Regex("""[לב]רשת(?:\s+חנויות)?\s+(.{2,40}?)\s+(?:הינו|הוא)""")
     private val longNumberRe = Regex("""\b(?!0)\d{8,20}\b""")
     private val expiryRe = Regex(
         """(?:תוקף|(?<![א-ת])עד(?![א-ת])|valid|expires?)[^0-9]{0,30}(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2,4}))?""",

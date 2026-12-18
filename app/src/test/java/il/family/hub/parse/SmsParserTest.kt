@@ -80,4 +80,13 @@ class SmsParserTest {
         assertEquals("אבי", msgs[0].sender)
         assertTrue(msgs[0].text.contains("בתוקף עד"))
     }
+
+    @Test
+    fun brand_after_beit_prefix() {
+        val text = "הקוד למימוש ההטבה תו קנייה בשווי 200 ₪ לרכישת צעצועים ברשת חנויות מיננה MINENE הינו: 1667963098343 תוקף למימוש ההטבה: 17-12-2031"
+        val p = SmsParser.parseCoupon("Paisplus", text, now)
+        assertEquals("מיננה MINENE", p.store)
+        assertEquals("1667963098343", p.code)
+        assertEquals(200.0, p.amount!!, 0.001)
+    }
 }
