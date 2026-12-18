@@ -78,6 +78,7 @@ fun SettingsScreen() {
         FamilyCard()
         MembersCard()
         AlertsCard()
+        AppCheckCard()
         MessagesCard()
         if (BuildConfig.HAS_SMS) SourcesCard()
         SectionCard("טיפים", "💡") {

@@ -25,7 +25,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -158,5 +161,26 @@ fun AlertsCard() {
             "התזכורות נבדקות בערך כל רבע שעה, לכן הזמן מדויק עד כ-15 דקות.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+fun AppCheckCard() {
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    var token by remember { mutableStateOf(AppCheckInfo.debugToken(ctx)) }
+    SectionCard("אימות מול גוגל (לסריקת תמונות)", "🔐") {
+        Text(
+            "כדי שגוגל תקרא תמונות מהאפליקציה, צריך לאשר את הטלפון הזה פעם אחת. מעתיקים את המזהה, ובקונסול של Firebase נכנסים ל-App Check ← Apps ← Family Hub ← שלוש נקודות ← Manage debug tokens ← Add, ומדביקים.",
+            fontSize = 14.sp
+        )
+        val t = token
+        if (t == null) {
+            Text("המזהה עוד לא נוצר. פתחו את האפליקציה כשיש אינטרנט ולחצו רענון.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+            OutlinedButton(onClick = { token = AppCheckInfo.debugToken(ctx) }) { Text("רענון") }
+        } else {
+            Text(t, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+            Button(onClick = { clip.setText(AnnotatedString(t)); toast(ctx, "המזהה הועתק") }) { Text("העתקת המזהה") }
+        }
     }
 }
