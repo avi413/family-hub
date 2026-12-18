@@ -81,6 +81,7 @@ fun SettingsScreen() {
         if (!Access.secure(LocalContext.current)) FamilyCard()
         MembersCard()
         AlertsCard()
+        PushCard()
         AppCheckCard()
         MessagesCard()
         if (BuildConfig.HAS_SMS) SourcesCard()
@@ -266,5 +267,34 @@ private fun FamilyCard() {
                 }) { Text("עזוב") }
             }
         }
+    }
+}
+
+@Composable
+private fun PushCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf(Push.url(ctx)) }
+    var busy by remember { mutableStateOf(false) }
+    val active = Push.url(ctx).isNotBlank()
+    SectionCard("התראות מיידיות", "⚡") {
+        Text(
+            if (active) "פעיל ✓ הודעות ומשימות בצ'אט מגיעות תוך שניות."
+            else "בלי זה הודעות מהצ'אט מגיעות עד רבע שעה באיחור. מגדירים פעם אחת, בטלפון אחד, וזה עובד לכל המשפחה.",
+            fontSize = 14.sp, color = if (active) Palette.Teal else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = url, onValueChange = { url = it.trim() }, singleLine = true,
+            label = { Text("כתובת הסקריפט (https://script.google.com/…)") },
+            shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()
+        )
+        Button(enabled = !busy, onClick = {
+            busy = true
+            scope.launch {
+                val err = withContext(Dispatchers.IO) { Push.setUrl(ctx, url) }
+                busy = false
+                toast(ctx, err ?: if (url.isBlank()) "ההתראות המיידיות כובו" else "מעולה, ההתראות המיידיות פעילות")
+            }
+        }) { Text(if (busy) "בודק…" else "שמירה ובדיקה") }
     }
 }
