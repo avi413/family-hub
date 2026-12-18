@@ -169,4 +169,16 @@ class SmsParserTest {
         val text = "להזכירך - משלוח LX117716163NL עדיין ממתין לך ביחידת הדואר הקולה (שוסטר) (בית עסק) כתובת: אבא אחימאיר 33 תל אביב-יפו. למידע נוסף: https://sop1.biz/t/BvadW34m לתשומת ליבך, ליחידות הדואר נדרש לזמן תור מראש לאחר קבלת המשלוח יש ללחוץ https://sop1.biz/t/hS2M1Wh0 תודה, דואר ישראל"
         assertEquals("delivery", SmsParser.classify(text))
     }
+
+    @Test
+    fun good_pharm_voucher_relative_expiry() {
+        val text = "קיבלת שובר כספי לרשת GOOD PHARM בשווי 100 ₪\nהקוד שלך:\n146113495-7224\n\n\nקוד השובר ישלח למייל ובסמס לנייד\nכולל כפל מבצעים והנחות סוף שנה אינו ניתן למימוש בחנויות עודפים\nניתן לממש קוד אחד בעסקה לאתר https://goodpharm.co.il/allstores\nתוקף השובר: 5 שנים"
+        assertEquals("coupon", SmsParser.classify(text))
+        val p = SmsParser.parseCoupon("", text, now)
+        assertEquals("GOOD PHARM", p.store)
+        assertEquals(listOf("146113495-7224"), p.codes)
+        assertEquals(100.0, p.amount!!, 0.01)
+        assertNotNull(p.expiry)
+        assert(p.expiry!! > now + 4 * 365 * 86_400_000L)
+    }
 }

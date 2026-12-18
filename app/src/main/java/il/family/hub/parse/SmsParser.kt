@@ -30,7 +30,7 @@ object SmsParser {
         "זארה", "zara", "h&m", "איקאה", "ikea", "buyme", "ביי מי", "דרים קארד", "תו הזהב", "נופשונית",
         "דואר ישראל", "צ'יטה", "cheetah", "hfd", "בוקסיט", "boxit", "dhl", "fedex", "aliexpress",
         "amazon", "iherb", "temu", "shein", "שיין", "wolt", "וולט", "מקדונלדס", "ארומה", "קפה גרג", "גולברי",
-        "עזריאלי", "הום סנטר", "טרמינל x", "terminal x", "אושי אושי", "Love Card", "אופיס דיפו", "סטימצקי", "צומת ספרים"
+        "עזריאלי", "הום סנטר", "טרמינל x", "terminal x", "אושי אושי", "Love Card", "good pharm", "גוד פארם", "אופיס דיפו", "סטימצקי", "צומת ספרים"
     )
 
     private val amountAfter = Regex("""(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:₪|ש"ח|ש״ח|שח|שקלים|שקל|NIS)""", RegexOption.IGNORE_CASE)
@@ -44,7 +44,7 @@ object SmsParser {
     private val giftRe = Regex("""להעניק לך במתנה\s+([^\n]{2,60})""")
     private val giftFromRe = Regex("""בשבילך[,:]?\s*\n\s*([^\n]{2,40})""")
     private val trackingRe = Regex("""\b[A-Z]{2}\d{9}[A-Z]{2}\b""")
-    private val brandRe = Regex("""(?:[לב]רשת(?:\s+חנויות)?|[בל]אתר(?:\s+הסחר)?)\s+(.{2,40}?)\s+(?:הינו|הוא)""")
+    private val brandRe = Regex("""(?:[לב]רשת(?:\s+חנויות)?|[בל]אתר(?:\s+הסחר)?)\s+(.{2,40}?)\s+(?:הינו|הוא|בשווי|בסך)""")
     private val longNumberRe = Regex("""\b(?!0)\d{8,20}\b""")
     private val expiryRe = Regex(
         """(?:תוקף|(?<![א-ת])עד(?![א-ת])|valid|expires?)[^0-9]{0,30}(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2,4}))?""",
@@ -129,7 +129,7 @@ object SmsParser {
     }
 
     private val codeToken = Regex("""[A-Za-z0-9][A-Za-z0-9\-]{5,29}""")
-    private val listMarker = Regex("""(?:הינו|הוא|is)\s*[:：]""", RegexOption.IGNORE_CASE)
+    private val listMarker = Regex("""(?:הינו|הוא|is|הקוד שלך|הקוד שלכם)\s*[:：]""", RegexOption.IGNORE_CASE)
 
     /**
      * A message can carry several vouchers in one list ("הקוד ... הינו: A, B, C"). Empty list items (a stray comma on its own
@@ -152,8 +152,16 @@ object SmsParser {
             ?: codeRe.find(text)?.groupValues?.get(1)
             ?: longNumberRe.find(text)?.value
 
+    private val relExpiryRe = Regex("""תוקף[^0-9\n]{0,20}(\d{1,2})\s*(שנים|שנה|חודשים|חודש)""")
+
     private fun findExpiry(text: String, now: Long): Long? {
-        val m = expiryRe.find(text) ?: return null
+        val m = expiryRe.find(text) ?: return relExpiryRe.find(text)?.let { r ->
+            val n = r.groupValues[1].toInt()
+            Calendar.getInstance().apply {
+                timeInMillis = now
+                if (r.groupValues[2].startsWith("שנ")) add(Calendar.YEAR, n) else add(Calendar.MONTH, n)
+            }.timeInMillis
+        }
         val d = m.groupValues[1].toIntOrNull() ?: return null
         val mo = m.groupValues[2].toIntOrNull() ?: return null
         val y = m.groupValues[3].toIntOrNull()
