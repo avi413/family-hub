@@ -106,7 +106,9 @@ object FamilyChat {
             )
             // Once the message is in the cloud, ask the push script to deliver it right away.
             if (kind != "system") bgScope.launch {
-                if (kotlinx.coroutines.withTimeoutOrNull(15_000) { write.await() } != null) Push.deliver(ctx, ref.id)
+                if (kotlinx.coroutines.withTimeoutOrNull(15_000) { write.await() } != null) {
+                    ctx.getSharedPreferences("hub", Context.MODE_PRIVATE).edit().putString("push_last", Push.deliver(ctx, ref.id)).apply()
+                }
             }
             true
         } catch (e: CancellationException) {
