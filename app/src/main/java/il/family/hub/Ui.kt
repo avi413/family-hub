@@ -162,7 +162,7 @@ fun HubApp() {
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text(if (tab == 1) when (weekMode) { 0 -> "חוג חדש"; 1 -> "שיעור חדש"; 2 -> "מטלה חדשה"; 4 -> "גן / צהרון חדש"; else -> "יום הולדת" } else "הוסף הודעה") }
+                    text = { Text(if (tab == 1) when (weekMode) { 0 -> "חוג חדש"; 1 -> "שיעור חדש"; 2 -> "מטלה חדשה"; 4 -> "גן / צהרון חדש"; 5 -> "חופשה חדשה"; else -> "יום הולדת" } else "הוסף הודעה") }
                 )
             }
         }

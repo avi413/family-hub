@@ -58,4 +58,14 @@ class BoardTest {
         assertTrue(b.rides.isEmpty())
         assertEquals(1, b.slots.getValue("נועה").size)
     }
+
+    @Test fun holidayRemovesSchoolAndOptionallyClasses() {
+        val vac = Activity(key = "vac-1", name = "חנוכה", who = "", kind = VACATION, startMin = tuesday.toInt() - 1, endMin = tuesday.toInt() + 2, note = "frames")
+        val b = buildDay(tuesday, lessons + football + vac, emptyList(), members)
+        assertTrue(b.slots.getValue("נהוראי").isEmpty())
+        assertEquals(1, b.slots.getValue("נועה").size)
+        assertEquals(listOf("חנוכה"), b.holidays)
+        val b2 = buildDay(tuesday, lessons + football + vac.copy(note = "frames,activities"), emptyList(), members)
+        assertTrue(b2.rides.isEmpty())
+    }
 }

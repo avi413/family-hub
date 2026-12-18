@@ -9,6 +9,9 @@ const val FIXED = 0
 const val FLEX = 1
 /** A weekly school lesson (timetable); never shows up as an activity needing a ride. */
 const val SCHOOL = 2
+/** A holiday: startMin..endMin hold the first and last day (epoch days); who = "" for all children or names
+ *  separated by commas; note holds "frames" (kindergarten closed) and/or "activities" (classes don't meet). */
+const val VACATION = 3
 const val ALONE = "alone"
 /** No ride involved (private lesson at home, for example): the activity is only a reminder. */
 const val NONE = "none"
@@ -45,7 +48,27 @@ fun dayLabel(epochDay: Long): String {
  * Fixed activities repeat every week on their weekday unless a session with the deterministic key
  * (activity + date) overrides that day. Flexible activities exist only through their sessions.
  */
-fun occurrences(activities: List<Activity>, sessions: List<Session>, from: Long, to: Long): List<Occ> {
+fun Activity.isVacation() = kind == VACATION
+
+/** Is [person] off [what] ("school", "frames" or "activities") on [day] because of a holiday? Returns the holiday's name. */
+fun offOn(day: Long, person: String, what: String, activities: List<Activity>): String? =
+    activities.firstOrNull { v ->
+        v.isVacation() && day >= v.startMin && day <= v.endMin &&
+            (v.who.isBlank() || v.who.split(',').any { it.trim().equals(person.trim(), true) }) &&
+            (what == "school" || v.note.contains(what))
+    }?.name
+
+/** Holidays on a day (names). */
+fun holidaysOn(day: Long, activities: List<Activity>): List<String> =
+    activities.filter { it.isVacation() && day >= it.startMin && day <= it.endMin }.map { it.name }
+
+fun occurrences(activities: List<Activity>, sessions: List<Session>, from: Long, to: Long): List<Occ> =
+    rawOccurrences(activities, sessions, from, to).filter { o ->
+        val what = if (o.activity.key.startsWith("frame-")) "frames" else "activities"
+        offOn(o.date, o.activity.who, what, activities) == null
+    }
+
+private fun rawOccurrences(activities: List<Activity>, sessions: List<Session>, from: Long, to: Long): List<Occ> {
     val byKey = sessions.associateBy { it.key }
     val actByKey = activities.associateBy { it.key }
     val out = mutableListOf<Occ>()

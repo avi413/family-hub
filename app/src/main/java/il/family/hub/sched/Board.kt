@@ -36,7 +36,9 @@ data class DayBoard(
     val slots: Map<String, List<Slot>>,
     val rides: List<Ride>,
     /** Warnings such as a driver needed in two places at once (Hebrew, ready to show). */
-    val clashes: List<String>
+    val clashes: List<String>,
+    /** Holidays on this day. */
+    val holidays: List<String> = emptyList()
 )
 
 const val EVERYONE = "כל המשפחה"
@@ -66,7 +68,8 @@ fun buildDay(day: Long, activities: List<Activity>, sessions: List<Session>, mem
 
     val slots = people.associateWith { p ->
         val out = mutableListOf<Slot>()
-        val lessons = activities.filter { it.kind == SCHOOL && it.weekday == wd && same(it.who, p) && it.startMin >= 0 && it.endMin > it.startMin }
+        val lessons = if (offOn(day, p, "school", activities) != null) emptyList()
+        else activities.filter { it.kind == SCHOOL && it.weekday == wd && same(it.who, p) && it.startMin >= 0 && it.endMin > it.startMin }
         if (lessons.isNotEmpty()) out += Slot(p, "בית ספר", "", lessons.minOf { it.startMin }, lessons.maxOf { it.endMin }, school = true)
         for (o in occs) {
             val w = o.activity.who.trim()
@@ -99,7 +102,7 @@ fun buildDay(day: Long, activities: List<Activity>, sessions: List<Session>, mem
             clashes += "$driver ב${it.title} בזמן ש${if (r.pickup) "צריך לאסוף" else "צריך להביא"} את ${r.who} (${hm(r.time)})"
         }
     }
-    return DayBoard(day, people, slots, rides, clashes.distinct())
+    return DayBoard(day, people, slots, rides, clashes.distinct(), holidaysOn(day, activities))
 }
 
 /** What a person is doing now and what comes next on that day. */

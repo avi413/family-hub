@@ -58,6 +58,7 @@ import il.family.hub.sched.FLEX
 import il.family.hub.sched.NONE
 import il.family.hub.sched.Occ
 import il.family.hub.sched.SCHOOL
+import il.family.hub.sched.VACATION
 import il.family.hub.sched.dayLabel
 import il.family.hub.sched.hm
 import il.family.hub.sched.needsPickup
@@ -440,6 +441,7 @@ fun WeekScreen(
         FilterChip(selected = mode == 0, onClick = { onMode(0) }, label = { Text("חוגים ופעילויות") })
         FilterChip(selected = mode == 1, onClick = { onMode(1) }, label = { Text("מערכת שעות") })
         FilterChip(selected = mode == 4, onClick = { onMode(4) }, label = { Text("גן וצהרון") })
+        FilterChip(selected = mode == 5, onClick = { onMode(5) }, label = { Text("חופשות") })
         FilterChip(selected = mode == 2, onClick = { onMode(2) }, label = { Text("מטלות") })
         FilterChip(selected = mode == 3, onClick = { onMode(3) }, label = { Text("ימי הולדת") })
         if (canEdit) AssistChip(onClick = onScan, label = { Text("📷 סריקה מתמונה") })
@@ -448,6 +450,7 @@ fun WeekScreen(
     2 -> ChoresScreen(chores, choreItems, allNames, showAdd, onAddDone, Modifier.weight(1f))
     3 -> BirthdaysScreen(birthdays, showAdd, onAddDone, Modifier.weight(1f))
     4 -> FramesScreen(activities, members, showAdd, onAddDone, Modifier.weight(1f))
+    5 -> VacationsScreen(activities, members, showAdd, onAddDone, Modifier.weight(1f))
     else -> LazyColumn(
         modifier = Modifier.fillMaxWidth().weight(1f),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
@@ -467,7 +470,7 @@ fun WeekScreen(
                     TextButton(onClick = { offset++ }) { Text("שבוע הבא") }
                 }
             }
-            if (activities.none { it.kind != SCHOOL && !it.key.startsWith("frame-") }) {
+            if (activities.none { it.kind != SCHOOL && it.kind != VACATION && !it.key.startsWith("frame-") }) {
                 item { EmptyState("📅", "עוד אין חוגים", "לחצו על \"חוג חדש\" כדי להוסיף חוג קבוע או מופע משתנה") }
             }
             for (i in 0..6) {
