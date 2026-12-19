@@ -4,9 +4,15 @@
     <!-- Also installable on Google TV / Android TV (no touch screen) -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Reminders near a delivery pickup point (opt-in on each phone; the location stays on the phone). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- Calling a family member: voice message and a full-screen ring -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -52,6 +58,7 @@
         </activity>
 
         <receiver android:name=".CallReplyReceiver" android:exported="false" />
+        <receiver android:name=".NearbyReceiver" android:exported="false" />
 
         <service
             android:name=".CallRingService"

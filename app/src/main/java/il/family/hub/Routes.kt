@@ -179,9 +179,20 @@ object Routes {
             if (parts[0] == "none") { if (System.currentTimeMillis() - (parts.getOrNull(1)?.toLongOrNull() ?: 0) < 24 * 3_600_000L) return null }
             else return Pt(parts[0].toDouble(), parts[1].toDouble(), parts.getOrElse(2) { "" })
         }
-        val pt = geocodeAndroid(ctx, text.trim(), h) ?: geocodeTomTom(text.trim(), h, k)
+        val pt = geocodeAndroid(ctx, text.trim(), h) ?: if (k.isBlank()) null else geocodeTomTom(text.trim(), h, k)
         pr.edit().putString(ck, if (pt == null) "none|${System.currentTimeMillis()}" else "${pt.lat}|${pt.lon}|${pt.label.replace('|', ' ')}").apply()
         return pt
+    }
+
+    /**
+     * A place's position for other features (delivery pickup points): near home, or near the family's weather town.
+     * Uses the same cache as the drive times.
+     */
+    suspend fun locate(ctx: Context, text: String): Pt? {
+        load(ctx)
+        WeatherRepo.load(ctx)
+        val near = home.value ?: WeatherRepo.place.value?.let { Home(it.name, it.lat, it.lon) }
+        return if (near == null) geocodeAndroid(ctx, text.trim(), null) else place(ctx, text, near, key(ctx))
     }
 
     /** How a place was found (for the settings): its address, "" when not found, null when not tried yet. */

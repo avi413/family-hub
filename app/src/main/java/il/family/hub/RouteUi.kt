@@ -159,3 +159,81 @@ private fun KeyDialog(onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
     )
 }
+
+/** Settings: reminders by place on this phone (opt-in; explains before asking for location). */
+@Composable
+fun NearbyCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { Nearby.load(ctx) }
+    val on by Nearby.on.collectAsState()
+    var ready by remember { mutableStateOf(Nearby.ready(ctx)) }
+    var step by remember { mutableIntStateOf(0) } // 1 = explain, 2 = ask for "all the time"
+    var tick by remember { mutableIntStateOf(0) }
+    val askBackground = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { tick++ }
+    val askFine = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { tick++; if (Nearby.hasForeground(ctx) && !Nearby.hasBackground(ctx)) step = 2 }
+    // Comes back from the phone's settings: check again.
+    LaunchedEffect(tick, on) {
+        while (true) {
+            ready = Nearby.ready(ctx)
+            if (ready && !on && tick > 0) { Nearby.setOn(ctx, true); break }
+            if (ready && on) { Nearby.sync(ctx, force = true); break }
+            if (!on && tick == 0) break
+            kotlinx.coroutines.delay(1500)
+        }
+    }
+    SectionCard("תזכורות כשעוברים ליד", "📍") {
+        Text(
+            "כשעוברים ליד נקודת איסוף של משלוח שמחכה, הטלפון מזכיר עם הקוד. מופעל בכל טלפון בנפרד.",
+            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        when {
+            on && ready -> {
+                Text("✓ פועל בטלפון הזה · ${Nearby.watched(ctx)} נקודות איסוף במעקב", fontSize = 14.sp)
+                OutlinedButton(onClick = { scope.launch { Nearby.setOn(ctx, false) } }) { Text("כיבוי") }
+            }
+            on -> {
+                Text("⚠ חסרה הרשאת מיקום ״${Nearby.allTheTimeLabel(ctx)}״", fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
+                Button(onClick = { step = 1 }) { Text("השלמת ההרשאה") }
+                OutlinedButton(onClick = { scope.launch { Nearby.setOn(ctx, false) } }) { Text("כיבוי") }
+            }
+            else -> Button(onClick = { step = 1 }) { Text("הפעלה בטלפון הזה") }
+        }
+    }
+    if (step == 1) AlertDialog(
+        onDismissRequest = { step = 0 },
+        title = { Text("📍 מיקום, רק בשביל התזכורת") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("כדי להזכיר כשעוברים ליד נקודת איסוף, הטלפון צריך לדעת שמתקרבים אליה, גם כשהאפליקציה סגורה.", fontSize = 14.sp)
+                Text("• המיקום נשאר בטלפון. הוא לא נשמר ולא נשלח לאף אחד, גם לא לבני המשפחה.", fontSize = 14.sp)
+                Text("• הטלפון עצמו בודק את האזורים, בלי לרוקן את הסוללה.", fontSize = 14.sp)
+                Text("• אפשר לכבות כאן בכל רגע.", fontSize = 14.sp)
+                Text("בשלב השני בוחרים ״${Nearby.allTheTimeLabel(ctx)}״.", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                if (Nearby.hasForeground(ctx)) step = 2
+                else { step = 0; askFine.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) }
+            }) { Text("המשך") }
+        },
+        dismissButton = { TextButton(onClick = { step = 0 }) { Text("לא עכשיו") } }
+    )
+    if (step == 2) AlertDialog(
+        onDismissRequest = { step = 0 },
+        title = { Text("עוד שלב אחד") },
+        text = { Text("במסך שייפתח בוחרים ״${Nearby.allTheTimeLabel(ctx)}״ וחוזרים לאפליקציה.", fontSize = 14.sp) },
+        confirmButton = {
+            Button(onClick = {
+                step = 0
+                if (android.os.Build.VERSION.SDK_INT >= 29) askBackground.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) else tick++
+            }) { Text("פתיחה") }
+        },
+        dismissButton = { TextButton(onClick = { step = 0 }) { Text("ביטול") } }
+    )
+}

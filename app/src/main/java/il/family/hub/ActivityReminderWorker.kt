@@ -177,6 +177,8 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 }
             }
         }
+        // Reminders near delivery pickup points (only on phones that turned them on).
+        if (!tv) try { Nearby.sync(c) } catch (_: Exception) { }
         // Time to leave: to the driver, from home, with the traffic expected at that hour.
         if (!tv && me != null && me.role == "parent" && Alerts.leaveOn(c)) {
             val nowMin = LocalTime.now(zone).let { it.hour * 60 + it.minute }

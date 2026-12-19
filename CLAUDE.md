@@ -54,8 +54,16 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   web fallback), TV header + 2 tips + rain on departure rows, board widget. One morning message 06:30-09:00 only when
   a tip exists (`Alerts.wxOn`, shared to the TV as an overlay).
 - Design basis: proactive help must be timely, explain why, and be easy to dismiss (Microsoft HAX G3/G8/G11); too many
-  proactive suggestions annoy. Not built yet: location reminders (geofences, opt-in, needs background location), a
-  Gemini-written daily brief.
+  proactive suggestions annoy.
+
+## Reminders by place (`Nearby.kt`)
+- Opt-in per phone (Settings → "תזכורות כשעוברים ליד", `NearbyCard`): a disclosure dialog first, then fine location,
+  then "Allow all the time" (Android 11+ opens the settings page; label from `backgroundPermissionOptionLabel`).
+- Geofences (play-services-location) around pickup points of waiting deliveries: 200 m, ENTER, no initial trigger,
+  expire a day after the deadline (else 14 days), max 30. Re-set by the worker when the list changes or every 4 h
+  (a reboot clears them). `NearbyReceiver` → one notification a day per delivery with its code (opens tab 4).
+- Places come from `Routes.locate` (geocoder near home, else near the weather town; shared cache). The location is
+  never stored or sent. A Play Store release would need Google's background-location declaration.
 
 ## When to leave (drive times)
 - TomTom Routing v1 GET `api.tomtom.com/routing/1/calculateRoute/{lat,lon}:{lat,lon}/json?key=…&traffic=true&arriveAt=…`
