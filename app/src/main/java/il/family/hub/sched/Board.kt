@@ -43,6 +43,14 @@ data class DayBoard(
 
 const val EVERYONE = "כל המשפחה"
 
+/** The people of an activity's "who": the whole family, one name, or several names separated by commas. */
+fun whoList(who: String): List<String> = who.split(',').map { it.trim() }.filter { it.isNotBlank() }
+
+fun Activity.isEveryone() = who.trim() == EVERYONE
+
+/** True when [person] takes part in this activity (named in it, or the whole family). */
+fun Activity.includes(person: String) = person.isNotBlank() && (isEveryone() || whoList(who).any { it.equals(person.trim(), true) })
+
 private val remoteWords = listOf("זום", "zoom", "אונליין", "online", "וירטואל", "מקוון", "טימס", "teams", "meet", "מהבית")
 
 /** A lesson or activity done from home or online (Zoom, for example): nobody needs to drive. */
@@ -62,7 +70,7 @@ fun buildDay(day: Long, activities: List<Activity>, sessions: List<Session>, mem
     val parents = members.filter { it.second == "parent" }.map { it.first }
     val ordered = members.sortedBy { if (it.second == "child") 0 else 1 }.map { it.first }
     val occs = occurrences(activities, sessions, day, day).filter { !it.cancelled }
-    val extra = (occs.map { it.activity.who } + activities.filter { it.kind == SCHOOL && it.weekday == wd }.map { it.who })
+    val extra = (occs.flatMap { whoList(it.activity.who) } + activities.filter { it.kind == SCHOOL && it.weekday == wd }.map { it.who })
         .map { it.trim() }.filter { it.isNotBlank() && it != EVERYONE && ordered.none { m -> same(m, it) } }.distinct()
     val people = ordered + extra
 
@@ -72,16 +80,18 @@ fun buildDay(day: Long, activities: List<Activity>, sessions: List<Session>, mem
         else activities.filter { it.kind == SCHOOL && it.weekday == wd && same(it.who, p) && it.startMin >= 0 && it.endMin > it.startMin }
         if (lessons.isNotEmpty()) out += Slot(p, "בית ספר", "", lessons.minOf { it.startMin }, lessons.maxOf { it.endMin }, school = true)
         for (o in occs) {
-            val w = o.activity.who.trim()
-            if (same(w, p) || w == EVERYONE) out += Slot(p, o.activity.name, o.activity.place, o.startMin, o.endMin, school = o.activity.key.startsWith("frame-"), occ = o)
+            if (o.activity.includes(p)) out += Slot(p, o.activity.name, o.activity.place, o.startMin, o.endMin, school = o.activity.key.startsWith("frame-"), occ = o)
         }
         out.sortedBy { it.start }
     }
 
     val rides = mutableListOf<Ride>()
     for (o in occs) {
-        val w = o.activity.who.trim()
-        if (w == EVERYONE || parents.any { same(it, w) } || o.activity.remote()) continue
+        if (o.activity.isEveryone() || o.activity.remote()) continue
+        // Children who go together share one ride ("דנה, מיה"); parents drive themselves.
+        val kids = whoList(o.activity.who).filter { k -> parents.none { same(it, k) } }
+        if (kids.isEmpty()) continue
+        val w = kids.joinToString(", ")
         if (o.dropoff != NONE) rides += Ride(o, false, o.startMin, w, o.activity.name, o.activity.place, o.dropoff)
         if (o.pickup != NONE) rides += Ride(o, true, o.endMin, w, o.activity.name, o.activity.place, o.pickup)
     }

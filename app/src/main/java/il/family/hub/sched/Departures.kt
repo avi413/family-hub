@@ -23,12 +23,16 @@ fun departures(board: DayBoard): List<DepRow> {
     for (p in board.people) for (s in board.slots[p].orEmpty()) {
         val o = s.occ
         // An activity of the whole family is one line, not one per person.
-        if (o != null && o.activity.who.trim() == EVERYONE) {
+        if (o != null && o.activity.isEveryone()) {
             if (!shared.add(o.key)) continue
             out += DepRow(s.start, s.end, EVERYONE, s.title, "עד ${hm(s.end)}", s.place, "", false, false)
             continue
         }
-        val drop = o?.let { occ -> board.rides.firstOrNull { !it.pickup && it.occ.key == occ.key && it.who.trim() == p.trim() } }
+        // Several people in one activity: one line with all their names.
+        val names = o?.let { whoList(it.activity.who) }.orEmpty()
+        if (o != null && names.size > 1 && !shared.add(o.key)) continue
+        val who = if (names.size > 1) names.joinToString(", ") else p
+        val drop = o?.let { occ -> board.rides.firstOrNull { !it.pickup && it.occ.key == occ.key } }
         val (ride, warn) = when {
             o != null && o.activity.remote() -> "בלי הסעות" to false
             drop == null -> "" to false
@@ -36,7 +40,7 @@ fun departures(board: DayBoard): List<DepRow> {
             drop.driver == ALONE -> "הולך/ת לבד" to false
             else -> "מביא/ה: ${drop.driver}" + (if (drop.time != s.start) " · ${hm(drop.time)}" else "") to false
         }
-        out += DepRow(s.start, s.end, p, s.title, "עד ${hm(s.end)}", s.place, ride, warn, false)
+        out += DepRow(s.start, s.end, who, s.title, "עד ${hm(s.end)}", s.place, ride, warn, false)
     }
     for (r in board.rides.filter { it.pickup }) {
         val (ride, warn) = when {

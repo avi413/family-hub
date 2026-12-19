@@ -165,7 +165,8 @@ internal data class TvData(
     val msgs: List<ChatMsg>,
     val cardColor: Color
 ) {
-    fun color(p: String) = colorOf[p] ?: Tv.ink2
+    /** A person's color; for several names ("דנה, מיה") the first one's. */
+    fun color(p: String) = colorOf[p] ?: colorOf[p.substringBefore(',').trim()] ?: Tv.ink2
 }
 
 @Composable
@@ -412,7 +413,7 @@ private fun SpotlightBody(d: TvData) {
 private fun SpotLine(d: TvData, p: String, s: Slot, color: Color) {
     val past = d.nowMin >= 0 && s.end <= d.nowMin
     val occKey = s.occ?.key
-    val rides = if (occKey == null) emptyList() else d.board.rides.filter { r -> r.occ.key == occKey && r.who.trim() == p.trim() && r.driver != NONE }
+    val rides = if (occKey == null) emptyList() else d.board.rides.filter { r -> r.occ.key == occKey && r.driver != NONE }
     Row(Modifier.alpha(if (past) 0.5f else 1f)) {
         Text(
             range(s), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (past) Tv.ink2 else color,
@@ -512,7 +513,7 @@ private fun Lane(d: TvData, p: String, nameW: Dp, track: Dp, laneH: Dp, x: (Int)
                 )
             }
             // Rides: a small dot at the bottom edge (amber = nobody is driving yet).
-            for (r in d.board.rides.filter { it.who.trim() == p.trim() && it.driver != NONE }) Box(
+            for (r in d.board.rides.filter { r -> r.driver != NONE && il.family.hub.sched.whoList(r.who).any { it.equals(p.trim(), true) } }) Box(
                 Modifier.align(Alignment.BottomStart).offset(x = x(r.time) - 5.dp).size(10.dp).clip(CircleShape)
                     .background(if (r.driver.isBlank()) Tv.warn else Tv.ink2)
             )

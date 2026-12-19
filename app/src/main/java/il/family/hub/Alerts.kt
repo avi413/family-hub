@@ -6,6 +6,7 @@ import kotlinx.coroutines.tasks.await
 import il.family.hub.data.AppDb
 import il.family.hub.data.Member
 import il.family.hub.sched.NONE
+import il.family.hub.sched.includes
 import il.family.hub.sched.Occ
 
 /** Per-phone notification settings and who is using this phone. */
@@ -130,8 +131,7 @@ private fun same(a: String, b: String) = a.isNotBlank() && a.trim().equals(b.tri
  */
 fun involves(o: Occ, meName: String?, meRole: String?): Boolean {
     if (meName == null) return true
-    if (o.activity.who.trim() == FAMILY) return true
-    if (same(o.activity.who, meName) || same(o.dropoff, meName) || same(o.pickup, meName)) return true
+    if (o.activity.includes(meName) || same(o.dropoff, meName) || same(o.pickup, meName)) return true
     return meRole == "parent" && !o.cancelled && (o.pickup.isBlank() || o.pickup == NONE)
 }
 

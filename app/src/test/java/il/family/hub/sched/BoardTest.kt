@@ -68,4 +68,24 @@ class BoardTest {
         val b2 = buildDay(tuesday, lessons + football + vac.copy(note = "frames,activities"), emptyList(), members)
         assertTrue(b2.rides.isEmpty())
     }
+
+    @Test fun severalChildrenShareOneActivityAndOneRide() {
+        val swim = Activity(key = "s", name = "שחייה", who = "יואב, נועה", kind = FIXED, weekday = 2, startMin = 1020, endMin = 1080, defDrop = "אמא")
+        val b = buildDay(tuesday, listOf(swim), emptyList(), members)
+        assertEquals("שחייה", b.slots.getValue("יואב").single().title)
+        assertEquals("שחייה", b.slots.getValue("נועה").single().title)
+        assertEquals(2, b.rides.size)
+        assertEquals("יואב, נועה", b.rides[0].who)
+        assertEquals("אמא", b.rides[0].driver)
+        val rows = departures(b)
+        assertEquals(1, rows.count { !it.pickup })
+        assertEquals("יואב, נועה", rows.first { !it.pickup }.who)
+    }
+
+    @Test fun parentAndChildTogether() {
+        val party = Activity(key = "p", name = "יום הולדת", who = "אבא, נועה", kind = FIXED, weekday = 2, startMin = 1020, endMin = 1080)
+        val b = buildDay(tuesday, listOf(party), emptyList(), members)
+        assertEquals(1, b.slots.getValue("אבא").size)
+        assertEquals("נועה", b.rides.first().who) // the parent drives, only the child needs a ride
+    }
 }

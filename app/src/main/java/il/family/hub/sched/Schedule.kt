@@ -65,7 +65,10 @@ fun holidaysOn(day: Long, activities: List<Activity>): List<String> =
 fun occurrences(activities: List<Activity>, sessions: List<Session>, from: Long, to: Long): List<Occ> =
     rawOccurrences(activities, sessions, from, to).filter { o ->
         val what = if (o.activity.key.startsWith("frame-")) "frames" else "activities"
-        offOn(o.date, o.activity.who, what, activities) == null
+        // With several people, the activity is off only when all of them are on holiday.
+        val people = whoList(o.activity.who)
+        if (people.size <= 1) offOn(o.date, o.activity.who, what, activities) == null
+        else people.any { offOn(o.date, it, what, activities) == null }
     }
 
 private fun rawOccurrences(activities: List<Activity>, sessions: List<Session>, from: Long, to: Long): List<Occ> {

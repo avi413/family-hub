@@ -54,6 +54,8 @@ import il.family.hub.data.Session
 import il.family.hub.sched.ALONE
 import il.family.hub.sched.DAY_NAMES
 import il.family.hub.sched.FIXED
+import il.family.hub.sched.whoList
+import il.family.hub.sched.EVERYONE
 import il.family.hub.sched.FLEX
 import il.family.hub.sched.NONE
 import il.family.hub.sched.Occ
@@ -206,10 +208,22 @@ private fun ActivityDialog(
                 )
                 if (!editing && names.isNotEmpty()) Chips(names.map { it to it }, name) { name = it }
                 OutlinedTextField(
-                    value = who, onValueChange = { who = it }, label = { Text("מי משתתף (ילד או הורה)") },
+                    value = who, onValueChange = { who = it }, label = { Text("מי משתתף (אפשר לבחור כמה)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
                 )
-                Chips(known.map { it to it }, who) { who = it }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val everyone = who.trim() == EVERYONE
+                    FilterChip(selected = everyone, onClick = { who = if (everyone) "" else EVERYONE }, label = { Text("👨‍👩‍👧‍👦 כל המשפחה") })
+                    val chosen = whoList(who).filter { it != EVERYONE }
+                    for (n in known) {
+                        val on = chosen.any { it.equals(n, true) }
+                        FilterChip(
+                            selected = on,
+                            onClick = { who = (if (on) chosen.filterNot { it.equals(n, true) } else chosen + n).joinToString(", ") },
+                            label = { Text(n) }
+                        )
+                    }
+                }
                 if (!editing) {
                     Chips(listOf("קבוע כל שבוע" to "0", "משתנה / חד פעמי" to "1"), kind.toString()) { kind = it.toInt() }
                 }
