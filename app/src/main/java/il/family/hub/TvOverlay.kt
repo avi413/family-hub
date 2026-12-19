@@ -165,7 +165,7 @@ object TvOverlay {
                     l != null -> "${r.driver} · ${l.travelMin} דק׳ נסיעה · ${hm(r.time)}"
                     else -> "${r.driver} · ${hm(r.time)}"
                 },
-                if (open) AMBER else TEAL, 20_000
+                if (open) AMBER else TEAL, 4_000
             )
         }
         if (due.isNotEmpty()) p.edit().putString("tv_rides_shown", (seen + due.map { "$today:${it.key}" }).takeLast(60).joinToString(",")).apply()
