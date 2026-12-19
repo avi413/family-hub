@@ -45,8 +45,9 @@ val SOS_KINDS = setOf("ok", "help", "ask", "msg", "loc", "start")
 
 fun sosFromJson(s: String): SosMsg? = try {
     val o = JSONObject(s)
-    SosMsg(
-        o.getString("id"), o.getString("who"), o.getString("kind").takeIf { it in SOS_KINDS } ?: return null, o.optString("text"),
+    val kind = o.getString("kind")
+    if (kind !in SOS_KINDS) null else SosMsg(
+        o.getString("id"), o.getString("who"), kind, o.optString("text"),
         if (o.isNull("lat")) null else o.getDouble("lat"), if (o.isNull("lon")) null else o.getDouble("lon"),
         o.optInt("acc"), o.getLong("at"), o.optInt("ttl", 0).coerceIn(0, SOS_TTL)
     )
@@ -54,8 +55,9 @@ fun sosFromJson(s: String): SosMsg? = try {
 
 @Suppress("UNCHECKED_CAST")
 fun sosFromMap(m: Map<String, Any?>): SosMsg? = try {
-    SosMsg(
-        m["id"] as String, m["who"] as String, (m["kind"] as String).takeIf { it in SOS_KINDS } ?: return null, m["text"] as? String ?: "",
+    val kind = m["kind"] as String
+    if (kind !in SOS_KINDS) null else SosMsg(
+        m["id"] as String, m["who"] as String, kind, m["text"] as? String ?: "",
         (m["lat"] as? Number)?.toDouble(), (m["lon"] as? Number)?.toDouble(), (m["acc"] as? Number)?.toInt() ?: 0,
         (m["at"] as Number).toLong(), 0
     )
