@@ -108,6 +108,22 @@ object Places {
     suspend fun setSchool(ctx: Context, child: String, w: SchoolWay): String? =
         write(ctx, mapOf("school" to mapOf(child.trim() to mapOf("place" to w.place, "drop" to w.drop, "pickup" to w.pickup))))
 
+    /**
+     * Merges places that are one: [keep] gets [newName] (when different), every activity and way to school that used one
+     * of [others] moves to it, and [others] are deleted. Null = ok, else a message.
+     */
+    suspend fun merge(ctx: Context, keep: Spot, others: List<Spot>, newName: String): String? {
+        val name = newName.trim().ifEmpty { keep.name.trim() }
+        val err = saveSpot(ctx, keep.copy(name = name), keep.name)
+        if (err != null) return err
+        for (o in others) {
+            if (o.id == keep.id) continue
+            rename(ctx, o.name, name)
+            deleteSpot(ctx, o)?.let { return it }
+        }
+        return null
+    }
+
     private suspend fun rename(ctx: Context, old: String, new: String) {
         for (a in AppDb.get(ctx).activities().everything()) if (a.place.trim().equals(old.trim(), true)) ScheduleActions.saveActivity(ctx, a.copy(place = new))
         for ((child, w) in book.value.school) if (w.place.trim().equals(old.trim(), true)) setSchool(ctx, child, w.copy(place = new))

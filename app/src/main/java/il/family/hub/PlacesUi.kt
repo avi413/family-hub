@@ -22,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +48,11 @@ import il.family.hub.data.Activity
 import il.family.hub.data.AppDb
 import il.family.hub.sched.ALONE
 import il.family.hub.sched.wantsRide
+import il.family.hub.sched.baseName
+import il.family.hub.sched.mergedName
+import il.family.hub.sched.mergeCandidates
+import il.family.hub.sched.duplicateGroups
+import il.family.hub.sched.rankSpots
 import il.family.hub.sched.FIXED
 import il.family.hub.sched.NONE
 import il.family.hub.sched.NeedsAddress
@@ -157,21 +163,25 @@ fun PlaceEditDialog(initial: Spot?, prefillName: String, onDismiss: () -> Unit, 
     )
 }
 
-/** Chooses where an activity takes place: a saved place, or a new one. Warns when the place has no checked address. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Chooses where an activity takes place: the chosen place on one line, and a search window with the family's places
+ * (the ones used most and those close to the activity's name first; schools only for the way to school, or when typed).
+ * Warns when the place has no checked address.
+ */
 @Composable
-fun PlacePicker(place: String, prefillName: String, required: Boolean, onPlace: (String) -> Unit) {
+fun PlacePicker(place: String, prefillName: String, required: Boolean, schools: Boolean = false, onPlace: (String) -> Unit) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { Places.pullIfOld(ctx) }
     val book by Places.book.collectAsState()
     var adding by remember { mutableStateOf<String?>(null) }
+    var choosing by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("לאן?", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            for (s in book.spots) FilterChip(
-                selected = s.name.trim().equals(place.trim(), true), onClick = { onPlace(s.name) }, label = { Text("📍 ${s.name}") }
-            )
-            FilterChip(selected = false, onClick = { adding = if (place.isNotBlank() && book.find(place) == null) place else prefillName }, label = { Text("➕ מקום חדש") })
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { if (book.spots.isEmpty()) adding = prefillName else choosing = true }) {
+                Text(if (place.isBlank()) "📍 בחירת מקום" else "📍 $place")
+            }
+            if (book.spots.isNotEmpty()) TextButton(onClick = { adding = prefillName }) { Text("➕ חדש") }
         }
         when {
             place.isNotBlank() && book.find(place) == null -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,9 +195,56 @@ fun PlacePicker(place: String, prefillName: String, required: Boolean, onPlace: 
             required -> Text("בחרו מקום או הוסיפו חדש", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
         }
     }
+    if (choosing) PlaceChooser(prefillName, place, schools, onDismiss = { choosing = false }, onNew = { choosing = false; adding = prefillName }) {
+        choosing = false; onPlace(it)
+    }
     adding?.let { pre ->
         PlaceEditDialog(null, pre, onDismiss = { adding = null }) { s -> adding = null; onPlace(s.name) }
     }
+}
+
+/** A window with a search box over the saved places; a tap picks one. */
+@Composable
+private fun PlaceChooser(hint: String, selected: String, schools: Boolean, onDismiss: () -> Unit, onNew: () -> Unit, onPick: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val book by Places.book.collectAsState()
+    val activities by remember { AppDb.get(ctx) }.activities().all().collectAsState(initial = emptyList())
+    var q by remember { mutableStateOf("") }
+    val usage = remember(activities, book) {
+        val m = mutableMapOf<String, Int>()
+        for (a in activities) if (a.place.isNotBlank()) m.merge(a.place.trim().lowercase(), 1, Int::plus)
+        for (w in book.school.values) if (w.place.isNotBlank()) m.merge(w.place.trim().lowercase(), 1, Int::plus)
+        m
+    }
+    val list = remember(book, usage, hint, q, schools, selected) { rankSpots(book, usage, hint, q, schools, selected) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("בחירת מקום") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = q, onValueChange = { q = it }, label = { Text("חיפוש מקום") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                    if (list.isEmpty()) Text("לא נמצא מקום בשם הזה.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    for (s in list) {
+                        val on = s.name.trim().equals(selected.trim(), true)
+                        Row(Modifier.fillMaxWidth().clickable { onPick(s.name) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("📍 ${s.name}", fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                                Text(s.address, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                            if (on) Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onNew) { Text("➕ מקום חדש") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
+    )
 }
 
 /**
@@ -316,7 +373,15 @@ private fun SchoolDialog(child: String, known: List<String>, parents: List<Strin
         title = { Text("🏫 הדרך של $child לבית הספר") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlacePicker(place, "בית הספר של $child", required = drop != NONE || pickup != NONE) { place = it }
+                val others = book.school.filter { !it.key.trim().equals(child.trim(), true) && it.value.place.isNotBlank() }
+                    .map { it.key to it.value.place }.distinctBy { it.second.lowercase() }
+                if (others.isNotEmpty()) {
+                    Text("לומד/ת באותו בית ספר כמו:", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((k, pl) in others) FilterChip(selected = place.trim().equals(pl.trim(), true), onClick = { place = pl }, label = { Text("🏫 $k ($pl)") })
+                    }
+                }
+                PlacePicker(place, "בית הספר", required = drop != NONE || pickup != NONE, schools = true) { place = it }
                 PersonPicker("מי מביא בבוקר", drop, known, parents) { drop = it }
                 PersonPicker("מי אוסף בסוף היום", pickup, known, parents) { pickup = it }
                 Text("״ללא הסעה״ = הולך ברגל או בהסעה של בית הספר: לא מופיע ברשימת ההסעות.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -358,6 +423,8 @@ fun PlacesCard() {
     var adding by remember { mutableStateOf(false) }
     var fix by remember { mutableStateOf<NeedsAddress?>(null) }
     var school by remember { mutableStateOf<String?>(null) }
+    var merging by remember { mutableStateOf<List<Spot>?>(null) }
+    val dups = remember(book) { duplicateGroups(book.spots) }
     SectionCard("מקומות וכתובות", "📍") {
         Text(
             "לכל פעילות שמסיעים אליה צריך מקום עם כתובת שבחרתם. ממנו מחושבים זמן היציאה והניווט.",
@@ -397,6 +464,10 @@ fun PlacesCard() {
                 }
             }
         }
+        for (g in dups) Row(Modifier.fillMaxWidth().clickable { merging = g }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("🔀 נראה שאלה אותו מקום: ${g.joinToString(", ") { it.name }}", fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text("איחוד", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        }
         Spacer(Modifier.size(4.dp))
         Text("המקומות השמורים", fontSize = 15.sp, fontWeight = FontWeight.Bold)
         if (book.spots.isEmpty()) Text("עוד אין. הוסיפו את בית הספר, הגן והחוגים.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -407,12 +478,16 @@ fun PlacesCard() {
             }
             TextButton(onClick = { showOnMap(ctx, s.lat, s.lon, s.name) }) { Text("🗺") }
         }
-        OutlinedButton(onClick = { adding = true }) { Text("➕ מקום חדש") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { adding = true }) { Text("➕ מקום חדש") }
+            if (book.spots.size >= 2) OutlinedButton(onClick = { merging = emptyList() }) { Text("🔀 איחוד מקומות") }
+        }
         if (noDrive > 0) Text("$noDrive פעילויות בלי נסיעה (לבד, בבית או אונליין): להן לא צריך כתובת.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     edit?.let { s -> PlaceEditDialog(s, s.name, onDismiss = { edit = null }) { edit = null } }
     if (adding) PlaceEditDialog(null, "", onDismiss = { adding = false }) { adding = false }
     fix?.let { n -> FixDialog(n) { fix = null } }
+    merging?.let { g -> MergeDialog(book.spots, g) { merging = null } }
     school?.let { k -> SchoolDialog(k, (members.map { it.name } + kids).distinct(), parents) { school = null } }
 }
 
@@ -438,4 +513,52 @@ fun RidePlaceFix(r: il.family.hub.sched.Ride, onDismiss: () -> Unit) {
             dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
         )
     }
+}
+
+/** Merges saved places that are really one: tick them, choose the name, and everything that used them moves to it. */
+@Composable
+private fun MergeDialog(all: List<Spot>, group: List<Spot>, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val preset = remember(group) { mergeCandidates(group).map { it.id }.toSet() }
+    var picked by remember { mutableStateOf(preset) }
+    var name by remember { mutableStateOf(if (group.isEmpty()) "" else mergedName(mergeCandidates(group))) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    val chosen = all.filter { it.id in picked }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("🔀 איחוד מקומות") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("סמנו את המקומות שהם אותו מקום. כל הפעילויות והדרכים לבית הספר יעברו למקום המאוחד.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for (s in (if (group.isEmpty()) all else all.sortedByDescending { it in group })) {
+                    Row(Modifier.fillMaxWidth().clickable { picked = if (s.id in picked) picked - s.id else picked + s.id }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = s.id in picked, onCheckedChange = { picked = if (it) picked + s.id else picked - s.id })
+                        Column(Modifier.weight(1f)) {
+                            Text(s.name, fontSize = 14.sp)
+                            Text(s.address, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it }, label = { Text("שם המקום המאוחד") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                Text("הכתובת תישאר זו של ${chosen.firstOrNull()?.name ?: "המקום הראשון שסומן"}.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (msg.isNotEmpty()) Text(msg, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            Button(enabled = chosen.size >= 2 && name.isNotBlank() && !busy, onClick = {
+                busy = true
+                scope.launch {
+                    val err = Places.merge(ctx, chosen.first(), chosen.drop(1), name)
+                    busy = false
+                    if (err == null) onDismiss() else msg = err
+                }
+            }) { Text("איחוד") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
+    )
 }

@@ -45,3 +45,64 @@ fun needsAddress(activities: List<Activity>, book: PlaceBook, parents: List<Stri
 
 /** The key of the made-up activity behind a child's school rides. */
 fun schoolKey(child: String) = "school-" + child.trim()
+
+/** "בית הספר של דנה" and "בית הספר של רון" are the same kind of place: the name without "של <name>". */
+fun baseName(name: String): String =
+    OF_CHILD.replace(name.trim().lowercase(), "").trim()
+
+/** The saved places that are some child's school (kept out of the everyday place list). */
+fun PlaceBook.schoolSpots(): List<Spot> {
+    val names = school.values.map { it.place.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+    return spots.filter { it.name.trim().lowercase() in names }
+}
+
+private fun sameSpot(a: Spot, b: Spot) = kotlin.math.abs(a.lat - b.lat) < 0.0005 && kotlin.math.abs(a.lon - b.lon) < 0.0005
+
+/**
+ * Places that look like one place saved more than once: the same name apart from "של <child>", or the same spot on
+ * the map. Each group has at least two places.
+ */
+fun duplicateGroups(spots: List<Spot>): List<List<Spot>> {
+    val groups = mutableListOf<MutableList<Spot>>()
+    for (s in spots) {
+        val g = groups.firstOrNull { gr -> gr.any { o -> (baseName(o.name).isNotEmpty() && baseName(o.name) == baseName(s.name)) || sameSpot(o, s) } }
+        if (g != null) g += s else groups += mutableListOf(s)
+    }
+    return groups.filter { it.size >= 2 }
+}
+
+/** Which places of a duplicate group to pre-select for merging: those on the most common spot, else all of them. */
+fun mergeCandidates(group: List<Spot>): List<Spot> {
+    val best = group.map { s -> group.filter { sameSpot(it, s) } }.maxByOrNull { it.size } ?: return group
+    return if (best.size >= 2) best else group
+}
+
+private val OF_CHILD = Regex("\\s+של\\s+\\S+(\\s+\\S+)?$")
+
+/** The name for a merged place: the shared name without "של <child>" when the group has one ("בית הספר"), else the first name. */
+fun mergedName(group: List<Spot>): String {
+    val first = group.first().name.trim()
+    val bases = group.map { baseName(it.name) }.distinct()
+    return if (bases.size == 1 && bases[0].isNotEmpty()) OF_CHILD.replace(first, "").trim().ifEmpty { first } else first
+}
+
+/**
+ * The places to offer when choosing one: those typed in [query] first filtered, then the ones used most, then those
+ * whose name is close to [hint] (the activity's name). Schools are left out unless [schools] or typed for.
+ */
+fun rankSpots(book: PlaceBook, usage: Map<String, Int>, hint: String, query: String, schools: Boolean, selected: String = ""): List<Spot> {
+    val q = query.trim().lowercase()
+    val school = book.schoolSpots().map { it.id }.toSet()
+    val h = hint.trim().lowercase()
+    return book.spots
+        .filter { s -> q.isEmpty() || s.name.lowercase().contains(q) || s.address.lowercase().contains(q) }
+        .filter { s -> schools || q.isNotEmpty() || s.id !in school || s.name.trim().equals(selected.trim(), true) }
+        .sortedWith(
+            compareBy<Spot>(
+                { if (schools && it.id in school) 0 else 1 },
+                { if (h.isNotEmpty() && (it.name.lowercase().contains(h) || h.contains(it.name.lowercase()))) 0 else 1 },
+                { -(usage[it.name.trim().lowercase()] ?: 0) },
+                { it.name }
+            )
+        )
+}

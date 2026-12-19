@@ -53,4 +53,52 @@ class PlacesTest {
     @Test fun noWayNoSchoolRides() {
         assertTrue(buildDay(tuesday, listOf(lesson), emptyList(), members).rides.isEmpty())
     }
+
+    private fun spot(id: String, name: String, lat: Double = 32.0, lon: Double = 34.8) = Spot(id, name, "כתובת $name", lat, lon)
+    private val schoolA = spot("1", "בית הספר של דנה", 32.0100, 34.8100)
+    private val schoolB = spot("2", "בית הספר של רון", 32.0100, 34.8100)
+    private val schoolC = spot("3", "בית הספר של מיה", 32.0100, 34.8100)
+    private val otherSchool = spot("4", "בית הספר של יואב", 32.0500, 34.8500)
+    private val gymSpot = spot("5", "קליסטניקס אבא", 32.0300, 34.7800)
+
+    @Test fun baseNameDropsTheChild() {
+        assertEquals("בית הספר", baseName("בית הספר של דנה"))
+        assertEquals("מתמטיקה", baseName("מתמטיקה"))
+        assertEquals("קליסטניקס אבא", baseName("קליסטניקס אבא"))
+    }
+
+    @Test fun siblingsSchoolsAreOneDuplicateGroup() {
+        val groups = duplicateGroups(listOf(schoolA, schoolB, schoolC, otherSchool, gymSpot))
+        assertEquals(1, groups.size)
+        assertEquals(4, groups[0].size)
+        // only the three on the same spot are pre-selected: the other school has another address
+        assertEquals(setOf("1", "2", "3"), mergeCandidates(groups[0]).map { it.id }.toSet())
+        assertEquals("בית הספר", mergedName(mergeCandidates(groups[0])))
+    }
+
+    @Test fun differentNamesOnTheSameSpotAreOneGroup() {
+        val a = spot("a", "גן", 32.0, 34.8)
+        val b = spot("b", "הגן של אלה", 32.00001, 34.80001)
+        assertEquals(1, duplicateGroups(listOf(a, b, gymSpot)).size)
+        assertTrue(duplicateGroups(listOf(a, gymSpot)).isEmpty())
+    }
+
+    @Test fun schoolsStayOutOfTheEverydayList() {
+        val book = PlaceBook(
+            listOf(schoolA, gymSpot, spot("6", "חוג ציור")),
+            mapOf("דנה" to SchoolWay("בית הספר של דנה", "אבא", "אמא"))
+        )
+        val everyday = rankSpots(book, emptyMap(), "", "", schools = false).map { it.id }
+        assertTrue("1" !in everyday && "5" in everyday)
+        // typing finds a school; the way to school lists schools first; the chosen one stays visible
+        assertTrue(rankSpots(book, emptyMap(), "", "ספר", schools = false).any { it.id == "1" })
+        assertEquals("1", rankSpots(book, emptyMap(), "", "", schools = true).first().id)
+        assertTrue(rankSpots(book, emptyMap(), "", "", schools = false, selected = "בית הספר של דנה").any { it.id == "1" })
+    }
+
+    @Test fun mostUsedAndClosestNamesComeFirst() {
+        val book = PlaceBook(listOf(spot("a", "אולם"), spot("b", "בריכה"), spot("c", "גן")), emptyMap())
+        assertEquals("b", rankSpots(book, mapOf("בריכה" to 5, "אולם" to 1), "", "", false).first().id)
+        assertEquals("c", rankSpots(book, mapOf("בריכה" to 5), "גן", "", false).first().id)
+    }
 }
