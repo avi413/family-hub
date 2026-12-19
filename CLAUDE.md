@@ -77,6 +77,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - TomTom Routing v1 GET `api.tomtom.com/routing/1/calculateRoute/{lat,lon}:{lat,lon}/json?key=…&traffic=true&arriveAt=…`
   (freemium: 2,500 non-tile requests a day, no credit card; over quota = HTTP 429, not billed). Chosen over
   OpenRouteService (no traffic) and HERE (now needs a credit card). Credit `Routes.CREDIT` where times show.
+  Google Routes was rejected with the owner: traffic routes are a Pro SKU (5,000 free a month, then billed), it needs
+  a billing account (on the Firebase project that would end the free Gemini tier; would need a separate Cloud
+  project), and the public repo/keystore make a billed key risky. Revisit only if TomTom is off by >5-10 min vs Waze.
 - `config/route {home, lat, lon, key}`: a parent sets the home address (Android Geocoder) and pastes the TomTom key in
   Settings → "מתי לצאת" (`RouteCard`, key checked with a short route). Never in chat or in the repo.
 - `Routes.kt`: places geocoded near home (Android Geocoder, TomTom geocode fallback), cached in prefs `route`
