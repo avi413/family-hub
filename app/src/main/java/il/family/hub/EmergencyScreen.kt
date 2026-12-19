@@ -553,7 +553,7 @@ private fun BigButton(icon: String, title: String, sub: String, color: Color, lo
 /** Where my last message got to: the cloud, which phones confirmed it, and who is still missing (with a one-tap SMS). */
 @Composable
 private fun TrackCard(
-    m: SosMsg, acks: Set<String>, people: List<String>, online: Boolean, peers: Int, now: Long,
+    m: il.family.hub.sched.SosMsg, acks: Set<String>, people: List<String>, online: Boolean, peers: Int, now: Long,
     onSms: (String) -> Unit, onSmsParents: () -> Unit, onShare: () -> Unit
 ) {
     val d = il.family.hub.sched.deliveryOf(acks, people)
