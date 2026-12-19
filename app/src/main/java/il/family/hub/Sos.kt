@@ -29,6 +29,7 @@ import com.google.android.gms.nearby.connection.Strategy
 import com.google.firebase.auth.FirebaseAuth
 import il.family.hub.sched.SOS_TTL
 import il.family.hub.sched.SosCrypto
+import il.family.hub.sched.SosEnvelope
 import il.family.hub.sched.SosMsg
 import il.family.hub.sched.SosRouter
 import il.family.hub.sched.sosFromJson
@@ -267,39 +268,41 @@ object Sos {
     }
 }
 
-/**
- * Nearby family phones over Bluetooth and Wi-Fi (Google Nearby Connections, no internet needed). Phones of the
- * family recognise each other by a tag derived from the family key, accept only each other, and read only
- * messages sealed with that key.
- */
+/** Nearby phones over Bluetooth and Wi-Fi (Google Nearby Connections, no internet needed). */
 object Mesh {
     private const val SERVICE_ID = "il.family.hub.sos"
     val peers = MutableStateFlow<Map<String, String>>(emptyMap())
     private var client: ConnectionsClient? = null
     private var key: ByteArray? = null
+    private var myTag = ""
     private var myName = ""
-    private var prefix = ""
     private lateinit var appCtx: Context
     private val asking = ConcurrentHashMap.newKeySet<String>()
     private val connected = ConcurrentHashMap<String, String>()
+    /** Envelopes of other families: passed on, never opened (and kept 6 hours for phones that join later). */
+    private val foreignSeen = SosRouter()
+    private val foreign = java.util.concurrent.ConcurrentLinkedDeque<Pair<Long, SosEnvelope>>()
 
     val running get() = client != null
 
+    /**
+     * Starts the nearby network. Every phone with the app connects to every other one (also of other families or
+     * with no family at all), so a message can hop through any of them; only the family can read its own.
+     */
     fun start(ctx: Context): String? {
         if (client != null) return null
         appCtx = ctx.applicationContext
-        val k = Sos.key(appCtx) ?: return "חסר המפתח המשפחתי: פתחו את האפליקציה פעם אחת עם אינטרנט"
         if (!Sos.meshAllowed(appCtx)) return "חסרות הרשאות לחיבור למכשירים קרובים"
-        key = k
-        prefix = "FH" + SosCrypto.tag(k) + "|"
-        myName = prefix + Sos.me(appCtx).take(20)
+        key = Sos.key(appCtx)
+        myTag = key?.let { SosCrypto.tag(it) } ?: ""
+        myName = "FH$myTag|" + Sos.me(appCtx).ifBlank { "טלפון" }.take(20)
         val c = Nearby.getConnectionsClient(appCtx)
         client = c
         c.startAdvertising(myName, SERVICE_ID, life, AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
             .addOnFailureListener { Sos.problem.value = "פרסום למכשירים קרובים נכשל: ${it.message}" }
         c.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
             .addOnFailureListener { Sos.problem.value = "חיפוש מכשירים קרובים נכשל: ${it.message}" }
-        return null
+        return if (key == null) "הטלפון לא מחובר למשפחה: הוא רק מעביר הלאה הודעות של אחרים" else null
     }
 
     fun stop() {
@@ -309,12 +312,13 @@ object Mesh {
         peers.value = emptyMap()
     }
 
+    private fun label(name: String) = name.substringAfter('|')
     private fun publish() { peers.value = HashMap(connected) }
 
     private val discovery = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
             val name = info.endpointName
-            if (!name.startsWith(prefix) || connected.containsKey(id) || !asking.add(id)) return
+            if (!name.startsWith("FH") || connected.containsKey(id) || !asking.add(id)) return
             // Only one of the two phones asks first; the other one asks too if nothing happened after a while.
             val wait = if (myName < name) 0L else 8_000L
             bgScope.launch {
@@ -328,8 +332,8 @@ object Mesh {
 
     private val life = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(id: String, info: ConnectionInfo) {
-            if (info.endpointName.startsWith(prefix)) {
-                connected.putIfAbsent(id, info.endpointName.removePrefix(prefix))
+            if (info.endpointName.startsWith("FH")) {
+                connected.putIfAbsent(id, label(info.endpointName))
                 client?.acceptConnection(id, payloads)
             } else client?.rejectConnection(id)
         }
@@ -342,27 +346,39 @@ object Mesh {
 
     private val payloads = object : PayloadCallback() {
         override fun onPayloadReceived(id: String, p: Payload) {
-            val k = key ?: return
-            val plain = p.asBytes()?.let { SosCrypto.open(k, it) } ?: return
-            val m = sosFromJson(String(plain, Charsets.UTF_8)) ?: return
-            Sos.fromMesh(appCtx, m, id)
+            val e = p.asBytes()?.let { SosEnvelope.read(it) } ?: return
+            val k = key
+            if (k != null && e.tag == myTag) {
+                e.open(k)?.let { Sos.fromMesh(appCtx, it, id) }
+                return
+            }
+            // Someone else's message: pass it on unread.
+            if (!foreignSeen.first(e.id)) return
+            val now = System.currentTimeMillis()
+            foreign.addLast(now to e)
+            while (foreign.size > 200 || (foreign.peekFirst()?.first ?: now) < now - 6 * 3_600_000L) foreign.pollFirst()
+            if (e.ttl > 1) send(e.next(), except = id)
         }
         override fun onPayloadTransferUpdate(id: String, u: PayloadTransferUpdate) {}
     }
 
-    private fun bytes(m: SosMsg): Payload? = key?.let { Payload.fromBytes(SosCrypto.seal(it, m.toJson().toByteArray(Charsets.UTF_8))) }
-
-    fun broadcast(m: SosMsg, except: String? = null) {
+    private fun send(e: SosEnvelope, except: String? = null, only: String? = null) {
         val c = client ?: return
-        val to = connected.keys.filter { it != except }
-        if (to.isEmpty()) return
-        bytes(m)?.let { c.sendPayload(to, it) }
+        val to = if (only != null) listOf(only) else connected.keys.filter { it != except }
+        if (to.isNotEmpty()) c.sendPayload(to, Payload.fromBytes(e.bytes()))
     }
 
-    /** A phone that just joined gets what was said in the last 6 hours (store and forward). */
+    /** Sends one of our family's messages to all connected phones. */
+    fun broadcast(m: SosMsg, except: String? = null) {
+        val k = key ?: return
+        if (client == null || m.ttl < 1) return
+        send(SosEnvelope.seal(k, m), except)
+    }
+
+    /** A phone that just joined gets what was said in the last 6 hours (ours and others', store and forward). */
     private fun backlog(id: String) {
-        val c = client ?: return
         val since = System.currentTimeMillis() - 6 * 3_600_000L
-        for (m in Sos.msgs.value.filter { it.at > since }.takeLast(40)) bytes(m.copy(ttl = (SOS_TTL - 1)))?.let { c.sendPayload(id, it) }
+        key?.let { k -> for (m in Sos.msgs.value.filter { it.at > since }.takeLast(40)) send(SosEnvelope.seal(k, m.copy(ttl = SOS_TTL - 1)), only = id) }
+        for ((at, e) in foreign.toList()) if (at > since && e.ttl > 1) send(e.next(), only = id)
     }
 }

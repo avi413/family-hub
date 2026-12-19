@@ -114,8 +114,10 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   id, so a second write is refused by the rules = dedupe), nearby phones, and SMS by a tap (`sosSms`, `#fh` marker;
   `Ingest.handle` reads such SMS back → `Result.SOS`).
 - Nearby: Google Nearby Connections, `Strategy.P2P_CLUSTER`, service id `il.family.hub.sos`. Endpoint name
-  `FH<tag>|<name>`; tag = HMAC of the family key, so phones connect only to family phones; payloads AES-256-GCM with
-  the key in `config/emergency {key, phones}` (made by a parent's phone, cached in prefs `sos`). Relay with TTL 7,
+  `FH<tag>|<name>`. Reach first (owner's call): every phone with the app connects to every other (any family, or
+  none = relay only). `SosEnvelope` = open {tag, id, ttl} + AES-256-GCM body with the key in
+  `config/emergency {key, phones}` (made by a parent's phone, cached in prefs `sos`); other families' envelopes are
+  forwarded unread (kept 6 h for store-and-forward), so encryption never limits reach. Relay with TTL 7,
   dedupe by id (`SosRouter`), store-and-forward of the last 6 h to a phone that joins, "ask" auto-answered with my
   position (≤1/min). `SosService` = foreground service (connectedDevice|location), GPS every 60 s, position every 5 min.
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),

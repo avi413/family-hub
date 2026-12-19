@@ -93,6 +93,35 @@ object SosCrypto {
     }
 }
 
+/**
+ * What travels between phones: an open envelope (family tag, message id, hops left) around the sealed message.
+ * Any phone with the app passes envelopes on, also of other families, without being able to read them; only the
+ * family whose tag it is opens the content. So the encryption never limits how far a message gets.
+ */
+class SosEnvelope(val tag: String, val id: String, val ttl: Int, val body: ByteArray) {
+    fun bytes(): ByteArray = JSONObject().put("v", 1).put("tag", tag).put("id", id).put("ttl", ttl)
+        .put("body", java.util.Base64.getEncoder().encodeToString(body)).toString().toByteArray(Charsets.UTF_8)
+
+    /** The same envelope one hop further. */
+    fun next() = SosEnvelope(tag, id, ttl - 1, body)
+
+    companion object {
+        fun seal(key: ByteArray, m: SosMsg) = SosEnvelope(SosCrypto.tag(key), m.id, m.ttl, SosCrypto.seal(key, m.toJson().toByteArray(Charsets.UTF_8)))
+
+        fun read(bytes: ByteArray): SosEnvelope? = try {
+            val o = JSONObject(String(bytes, Charsets.UTF_8))
+            SosEnvelope(o.getString("tag"), o.getString("id"), o.getInt("ttl").coerceIn(0, SOS_TTL), java.util.Base64.getDecoder().decode(o.getString("body")))
+        } catch (_: Exception) { null }
+    }
+
+    /** The message inside, for the family that holds [key] (null for anyone else or if it was changed on the way). */
+    fun open(key: ByteArray): SosMsg? {
+        if (tag != SosCrypto.tag(key)) return null
+        val plain = SosCrypto.open(key, body) ?: return null
+        return sosFromJson(String(plain, Charsets.UTF_8))?.takeIf { it.id == id }?.copy(ttl = ttl)
+    }
+}
+
 /** Remembers which messages were already seen, so each one is shown and relayed once. */
 class SosRouter(private val max: Int = 1000) {
     private val seen = LinkedHashSet<String>()

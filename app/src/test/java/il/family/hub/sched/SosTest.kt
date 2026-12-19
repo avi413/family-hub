@@ -28,6 +28,16 @@ class SosTest {
         assertEquals(8, SosCrypto.tag(key).length)
     }
 
+    @Test fun anyPhoneRelaysOnlyTheFamilyReads() {
+        val key = SosCrypto.newKey()
+        val e = SosEnvelope.read(SosEnvelope.seal(key, m).bytes())!!
+        assertEquals(m.id, e.id)
+        assertEquals(SosCrypto.tag(key), e.tag)
+        assertEquals(m.copy(ttl = SOS_TTL - 1), SosEnvelope.read(e.next().bytes())!!.open(key))
+        assertNull(e.open(SosCrypto.newKey())) // another family passes it on but cannot read it
+        assertNull(SosEnvelope.read("junk".toByteArray()))
+    }
+
     @Test fun eachMessageOnce() {
         val r = SosRouter(max = 2)
         assertTrue(r.first("a")); assertFalse(r.first("a"))
