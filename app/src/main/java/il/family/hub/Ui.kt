@@ -93,7 +93,7 @@ fun HubApp() {
     LaunchedEffect(chatMsgs) { Sos.fromChat(ctx, chatMsgs) }
     val chatRead by FamilyChat.readAt.collectAsState()
     val meName = Sync.deviceName(ctx)
-    val unread = chatMsgs.count { it.at > chatRead && it.kind != "system" && !it.from.trim().equals(meName.trim(), true) }
+    val unread = chatMsgs.count { it.at > chatRead && it.kind != "system" && !it.hidden && !it.from.trim().equals(meName.trim(), true) }
     var showAdd by remember { mutableStateOf(false) }
     var showAddActivity by remember { mutableStateOf(false) }
 

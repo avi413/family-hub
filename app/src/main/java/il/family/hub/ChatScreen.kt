@@ -97,7 +97,7 @@ fun ChatScreen(members: List<Member>) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (msgs.isEmpty()) item { EmptyState("👋", "עוד אין הודעות", "כתבו משהו, או צרו משימה בכפתור 📌") }
-            items(msgs, key = { it.id }) { m -> Bubble(m, me) { menuFor = m } }
+            items(msgs.filter { !it.hidden }, key = { it.id }) { m -> Bubble(m, me) { menuFor = m } }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),

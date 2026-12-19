@@ -102,11 +102,13 @@ class SosService : Service() {
         fullJobs?.cancel(); fullJobs = null
         stopGps()
         Mesh.start(this, lowPower = true)?.let { Sos.problem.value = it }
+        Tags.background(this)
     }
 
     @SuppressLint("MissingPermission")
     private fun full() {
         Mesh.start(this, lowPower = false)?.let { Sos.problem.value = it }
+        Tags.background(this)
         if (Sos.locationAllowed(this)) try {
             LocationServices.getFusedLocationProviderClient(this).requestLocationUpdates(
                 LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 60_000L).setMinUpdateIntervalMillis(20_000L).build(), loc, Looper.getMainLooper()
@@ -145,6 +147,7 @@ class SosService : Service() {
 
     override fun onDestroy() {
         Mesh.stop()
+        Tags.stopScan(this)
         stopGps()
         scope.cancel()
         Sos.active.value = false

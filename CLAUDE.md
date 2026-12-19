@@ -142,6 +142,14 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   position + a name) sent on every channel; `latestMeet` shown with distance and a compass arrow (works offline),
   and on Home during an outing. `Sos.noSim` shows a tip on SIM-less phones. Hardware was discussed, not built:
   Google gives no API for Find Hub tags; PMR446 walkie-talkies are sold in Israel as licence-free; LoRa unclear.
+- Tags for children without a phone (`TagFinder.kt`, `Tags`): cheap "iTag" BLE anti-lost tags (static address, button,
+  buzzer; Immediate Alert 0x1802/0x2A06 = beep, 0xFFE0 = button). Family tags in `config/emergency.tags {mac: child}`
+  (read in `Sos.prepare`). Settings → "תגים לילדים בלי טלפון" (`TagsCard`: press the tag's button, pick the nearest, pick
+  the child, test beep). Emergency screen `TagsSection`: hot/cold from RSSI + "🔔 צפצוף" (short GATT connection).
+  In full mode or an outing, phones scan in the background (`Tags.background`) and report a sighting as a hidden "loc"
+  message about the child (every 4 min per tag, `Sos.relayOwn`), so the child shows in the family list.
+  AirTag/Find Hub/SmartTag rotate their address and cannot be used. `BLUETOOTH_SCAN` has no neverForLocation (it
+  would filter beacons). "loc" chat docs are hidden in the chat, the unread count, the TV and notifications.
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
   Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 

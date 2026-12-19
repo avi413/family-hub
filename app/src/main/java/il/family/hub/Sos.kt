@@ -99,6 +99,8 @@ object Sos {
             val sb = d.getBoolean("standby") == true
             standby.value = sb
             e.putBoolean("standby", sb)
+            @Suppress("UNCHECKED_CAST")
+            Tags.save(ctx, (d.get("tags") as? Map<String, Any?>).orEmpty().mapNotNull { (mac, n) -> (n as? String)?.let { mac to it } }.toMap())
             val ou = d.getLong("outingUntil") ?: 0L
             outingUntil.value = ou
             e.putLong("outingUntil", ou)
@@ -294,6 +296,14 @@ object Sos {
         return m
     }
 
+    /** A message this phone makes about someone else (a child's tag it heard): sent like my own. */
+    fun relayOwn(ctx: Context, m: SosMsg) {
+        if (!router.first(m.id)) return
+        record(ctx, m)
+        Mesh.broadcast(m)
+        bgScope.launch { upload(ctx, m, relayed = false) }
+    }
+
     private fun ack(id: String, who: String) {
         acks.value = acks.value + (id to (acks.value[id].orEmpty() + who))
     }
@@ -388,7 +398,7 @@ object Sos {
         val text = "🆘 ${m.who}: " + when (m.kind) {
             "ask" -> "איפה כולם? (במסך החירום)"
             "start" -> START_TEXT
-            "loc" -> "המיקום שלי עודכן"
+            "loc" -> m.text.ifBlank { "המיקום שלי עודכן" }
             "meet" -> "נקודת מפגש: ${m.text}"
             else -> listOf(sosStateHe(m.kind), m.text).filter { it.isNotBlank() }.joinToString(" · ")
         } + (if (m.lat != null) " 📍" else "") + (if (relayed) " (הגיע בלי אינטרנט)" else "")

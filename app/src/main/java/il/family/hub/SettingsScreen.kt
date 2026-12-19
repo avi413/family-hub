@@ -88,6 +88,7 @@ fun SettingsScreen() {
         if (Access.role.collectAsState().value.canEdit()) PlacesCard()
         NearbyCard()
         EmergencyCard(Access.role.collectAsState().value.canEdit()) { Nav.tab = 99 }
+        TagsCard(Access.role.collectAsState().value.canEdit())
         if (Access.role.collectAsState().value == Role.ADMIN) BriefCard()
         WakeCard()
         PushCard()

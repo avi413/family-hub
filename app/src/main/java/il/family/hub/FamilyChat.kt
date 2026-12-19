@@ -41,6 +41,8 @@ data class ChatMsg(
 ) {
     private fun same(a: String, b: String) = a.trim().equals(b.trim(), true)
     val isTask get() = kind == "task" || kind == "remind"
+    /** Emergency position updates are data for the emergency screen, not chat lines. */
+    val hidden get() = sos?.get("kind") == "loc"
     val open get() = kind == "task" && to.isEmpty() && claimedBy.isBlank()
     val done get() = doneBy.isNotBlank() || (kind == "remind" && to.isNotEmpty() && to.all { acks[it] == "done" })
     /** Who is responsible right now ("" = nobody yet). */
@@ -215,7 +217,7 @@ object FamilyChat {
     /** Shows the notification for one message (from a push, or from the background check). */
     fun notify(ctx: Context, m: ChatMsg) {
         val me = Sync.deviceName(ctx)
-        if (m.from.trim().equals(me.trim(), true) || m.kind == "system") return
+        if (m.from.trim().equals(me.trim(), true) || m.kind == "system" || m.hidden) return
         // The family TV: messages, tasks and calls show over whatever is on the screen.
         if (Access.display(ctx)) {
             if (firstTime(ctx, m.id)) TvOverlay.onChat(ctx, m)

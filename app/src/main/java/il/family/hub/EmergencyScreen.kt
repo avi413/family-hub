@@ -311,6 +311,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 Text("המשפחה", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 for (p in people) Person(p, statuses[p] ?: statuses.entries.firstOrNull { it.key.equals(p, true) }?.value, myLoc, heading, now)
                 if (heading == null) Text("לטלפון אין מצפן: הכיוון מחושב לפי הצפון.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TagsSection()
 
                 val recent = msgs.filter { it.kind != "loc" }.takeLast(8).reversed()
                 if (recent.isNotEmpty()) {

@@ -210,7 +210,7 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
     val colorOf = remember(board.people) { board.people.withIndex().associate { (i, p) -> p to Tv.people[i % Tv.people.size] } }
     val dayChores = remember(day, chores, choreItems) { choreOccurrences(chores, choreItems, day, day).filter { !it.done } }
     val todo = remember(chat, dayChores) { tvTasks(chat, dayChores) }
-    val msgs = chat.filter { it.kind == "msg" || it.kind == "call" }.takeLast(2)
+    val msgs = chat.filter { (it.kind == "msg" || it.kind == "call") && !it.hidden }.takeLast(2)
     val special = board.holidays.map { "🏖 $it" } + birthdays.filter { nextBirthday(it.month, it.day, day) == day }.map { "🎂 ${it.name}" }
     val night = nowMin < 6 * 60 || nowMin >= 22 * 60
     val cardColor = if (ambient) Color.Black.copy(alpha = 0.30f) else Tv.card

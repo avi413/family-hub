@@ -17,7 +17,8 @@
     <!-- Emergency mode: nearby family phones over Bluetooth and Wi-Fi (Nearby Connections), without internet. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
+    <!-- No neverForLocation: the scan finds the children's tags (BLE beacons), which that flag would filter out. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:node="replace" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" tools:targetApi="tiramisu" />
