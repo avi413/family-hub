@@ -52,6 +52,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
     "frames" (kindergarten closed too) / "activities" (classes off too).
   - Kindergarten/after-school "frames" are FIXED activities with key `frame-<group>-<weekday>`.
   - `Activity.remote()` (zoom/online/מהבית/place "בבית") → no rides. Ride constants: ALONE, NONE, EVERYONE.
+  - An activity's `who` is one name, several names separated by commas, or EVERYONE ("כל המשפחה"): use
+    `whoList()` / `Activity.includes(person)` / `isEveryone()` (sched/Board.kt). Children going together share one
+    ride whose `who` is the joined names; parents in the list need no ride.
 - `chat` docs: kinds `msg`, `task` (to, claimedBy, doneBy, dueAt), `call` (to, voiceId), `remind` (legacy), `system`.
 - `voice/{id}`: base64 AAC clip (≤15 s) of a call. `devices/{uid}`: FCM token. `config/push`: script URL.
 - `families/_pairing/codes/{6 digits}`: TV pairing (TV writes {uid, createdAt}; an admin's phone adds
