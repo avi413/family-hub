@@ -30,7 +30,8 @@ fun IntercomDialog(members: List<Member>, onDismiss: () -> Unit) {
     val me = Sync.deviceName(ctx)
     val names = members.map { it.name }.filter { !it.trim().equals(me.trim(), true) }
     var who by remember { mutableStateOf(setOf<String>()) }
-    var text by remember { mutableStateOf("בוא/י אליי") }
+    // Empty at first: what is sent is exactly what the person wrote (a chip only fills the box).
+    var text by remember { mutableStateOf("") }
     var recording by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     val recorder = remember { VoiceRecorder(ctx) }
@@ -67,7 +68,9 @@ fun IntercomDialog(members: List<Member>, onDismiss: () -> Unit) {
                     }
                 }
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it }, singleLine = true, label = { Text("מה לכתוב") },
+                    value = text, onValueChange = { text = it }, singleLine = true, label = { Text("מה לבקש") },
+                    placeholder = { Text("כתבו כאן, או בחרו למעלה") },
+                    trailingIcon = { if (text.isNotEmpty()) TextButton(onClick = { text = "" }) { Text("✕") } },
                     modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
                 )
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

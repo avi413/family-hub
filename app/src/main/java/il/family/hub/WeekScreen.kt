@@ -178,6 +178,7 @@ private fun OccDialog(
 /**
  * Create a new activity (or a new session of a flexible one), or edit an existing activity when [initial] is given.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActivityDialog(
     initial: Activity?, names: List<String>, known: List<String>, parents: List<String>, onDismiss: () -> Unit,
