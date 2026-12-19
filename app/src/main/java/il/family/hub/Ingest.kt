@@ -64,7 +64,7 @@ object Notifier {
 }
 
 object Ingest {
-    enum class Result { COUPON, DELIVERY, DUPLICATE, UPDATED, IGNORED }
+    enum class Result { COUPON, DELIVERY, DUPLICATE, UPDATED, IGNORED, SOS }
 
     /**
      * Parses one message and stores it. [force] may be "coupon" or "delivery" to skip auto-detection
@@ -80,6 +80,7 @@ object Ingest {
         force: String? = null,
         allowAi: Boolean = false
     ): Result {
+        il.family.hub.sched.sosFromSms(body, at)?.let { Sos.fromSms(ctx, it); return Result.SOS }
         val type = force ?: SmsParser.classify(body)
         if (type == null) {
             if (!allowAi || !MessageAi.enabled(ctx)) return Result.IGNORED

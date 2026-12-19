@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     /** Text shared to the app ("Share" menu, or an automation app sending ACTION_SEND text/plain). */
     private fun handleShare(intent: Intent?) {
         intent?.getIntExtra("tab", -1)?.takeIf { it >= 0 }?.let { Nav.tab = it }
+        if (intent?.action == "il.family.hub.SOS") Nav.tab = 99
         if (intent?.action != Intent.ACTION_SEND) return
         val ctx = applicationContext
         if (intent.type?.startsWith("image/") == true) {
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity() {
                 Ingest.Result.DELIVERY -> "נוסף משלוח"
                 Ingest.Result.UPDATED -> "הפרטים עודכנו"
                 Ingest.Result.DUPLICATE -> "ההודעה כבר קיימת"
+                Ingest.Result.SOS -> "עודכן במסך החירום"
                 Ingest.Result.IGNORED -> "לא זוהה כקופון או משלוח, גם לא בעזרת AI. אפשר להוסיף ידנית בכפתור +"
             }
             Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()

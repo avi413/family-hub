@@ -82,10 +82,15 @@ fun HubApp() {
     // Tabs: 0 today, 1 schedule, 2 chat, 3 vouchers, 4 deliveries, 5 settings (opened from the gear on the today screen).
     var tab by remember { mutableIntStateOf(0) }
     LaunchedEffect(Nav.tab) { Nav.tab?.let { tab = it; Nav.tab = null } }
+    // 99 = the emergency screen (from the 🆘 button, the app icon's shortcut or an emergency notification).
+    var sosOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(tab) { if (tab == 99) { sosOpen = true; tab = 0 } }
+    if (sosOpen) EmergencyScreen { sosOpen = false }
     // A viewer has no vouchers or deliveries: send them back to the today tab if one was selected.
     if (!money && (tab == 3 || tab == 4)) tab = 0
     BackHandler(enabled = tab != 0) { tab = 0 }
     val chatMsgs by FamilyChat.messages.collectAsState()
+    LaunchedEffect(chatMsgs) { Sos.fromChat(ctx, chatMsgs) }
     val chatRead by FamilyChat.readAt.collectAsState()
     val meName = Sync.deviceName(ctx)
     val unread = chatMsgs.count { it.at > chatRead && it.kind != "system" && !it.from.trim().equals(meName.trim(), true) }
@@ -224,6 +229,7 @@ fun AddDialog(onDone: () -> Unit) {
                 Ingest.Result.DELIVERY -> "נוסף משלוח"
                 Ingest.Result.UPDATED -> "הפרטים עודכנו"
                 Ingest.Result.DUPLICATE -> "ההודעה כבר קיימת"
+                Ingest.Result.SOS -> "עודכן במסך החירום"
                 Ingest.Result.IGNORED -> "לא זוהה כקופון או משלוח, גם לא בעזרת AI. נסו לבחור סוג ידנית"
             }
             toast(ctx, msg)

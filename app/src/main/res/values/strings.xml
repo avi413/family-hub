@@ -4,4 +4,6 @@
     <string name="widget_desc">משלוחים לאיסוף וקופונים פעילים</string>
     <string name="board_widget_name">משפחה · לוח המראות</string>
     <string name="board_widget_desc">היום של כל המשפחה לפי הסדר: מי, מה, ומי מסיע</string>
+    <string name="sos_short">🆘 חירום</string>
+    <string name="sos_long">🆘 מצב חירום</string>
 </resources>

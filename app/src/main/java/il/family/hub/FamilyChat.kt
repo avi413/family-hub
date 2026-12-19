@@ -243,6 +243,8 @@ object FamilyChat {
             val title = if (m.open) "📌 מי לוקח? ${m.from} ביקש/ה" else "📌 משימה מ${m.from}"
             val due = if (m.dueAt > 0) " · עד ${il.family.hub.sched.hm(msToMin(m.dueAt))}" else ""
             Notifier.show(ctx, nid, title, m.text + due, actions, openTab = 2)
+        } else if (m.sos != null) {
+            Notifier.show(ctx, 97_000 + (m.id.hashCode() and 0xFFF), m.text.substringBefore(":").ifBlank { "🆘" }, m.text.substringAfter(": "), openTab = 99)
         } else {
             Notifier.show(ctx, NOTIF_CHAT, "💬 ${m.from.ifBlank { "משפחה" }}", m.text, openTab = 2)
         }

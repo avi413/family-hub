@@ -24,7 +24,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `curl -s "https://api.github.com/repos/avi413/family-hub/actions/runs?per_page=1"`.
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`.
 - Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`.
 - Signing: fixed `app/debug.keystore` (public; see Security below). `applicationId` is `Il.family.hub` (capital I,
   must match Firebase). Kotlin package is `il.family.hub`. minSdk 26, target/compile 35.
@@ -105,6 +105,21 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   a normal session with that key. Every `buildDay` caller passes `Places.book.value.school`.
 - `Routes` drives only to saved places (`Places.book.find(r.place)`); `Routes.id` includes the place's coordinates.
   `Routes.locate` (geocoder guess) is only for delivery pickup points (`Nearby`).
+
+## Emergency mode (`Sos.kt`, `SosService.kt`, `EmergencyScreen.kt`, `sched/Sos.kt`)
+- Goal (owner): find and talk to the kids when there is no internet or cell service. Phones only for now (no LoRa:
+  Meshtastic has no Israel region and its legality there is unclear; revisit with the Ministry of Communications).
+- `SosMsg` kinds ok/help/ask/msg/loc/start with GPS position (no network needed). Sent on every channel at once:
+  chat doc with id = message id and a `sos` map (Firestore keeps it offline and uploads later; relays write the same
+  id, so a second write is refused by the rules = dedupe), nearby phones, and SMS by a tap (`sosSms`, `#fh` marker;
+  `Ingest.handle` reads such SMS back → `Result.SOS`).
+- Nearby: Google Nearby Connections, `Strategy.P2P_CLUSTER`, service id `il.family.hub.sos`. Endpoint name
+  `FH<tag>|<name>`; tag = HMAC of the family key, so phones connect only to family phones; payloads AES-256-GCM with
+  the key in `config/emergency {key, phones}` (made by a parent's phone, cached in prefs `sos`). Relay with TTL 7,
+  dedupe by id (`SosRouter`), store-and-forward of the last 6 h to a phone that joins, "ask" auto-answered with my
+  position (≤1/min). `SosService` = foreground service (connectedDevice|location), GPS every 60 s, position every 5 min.
+- Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
+  Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 
 ## Data model (Firestore `families/{code}/…`, mirrored to Room v7)
 - `access/{uid}` {role, name, joinedAt, device?}: roles `admin | parent | child | viewer` (`Role` in `Access.kt`).

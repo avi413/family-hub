@@ -156,6 +156,7 @@ fun HomeScreen(
                     Text("${greeting()}${me?.let { ", $it" } ?: ""}", style = MaterialTheme.typography.headlineSmall)
                     Text(dayLabel(day), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 }
+                IconButton(onClick = { goTo(99) }) { Text("🆘", fontSize = 20.sp) }
                 IconButton(onClick = { calling = true }) { Text("📣", fontSize = 22.sp) }
                 IconButton(onClick = onBoard) { Icon(Icons.Rounded.Fullscreen, contentDescription = "תצוגת מסך מלא") }
                 IconButton(onClick = { goTo(5) }) { Icon(Icons.Rounded.Settings, contentDescription = "הגדרות") }
