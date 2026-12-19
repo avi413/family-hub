@@ -1,0 +1,16 @@
+# The family's MCP connector: lets Claude, Claude Duet and other agents that speak MCP read the schedule and add
+# tasks, events and messages, signed in as a family member (Google), with that member's role. Deployed by
+# .github/workflows/mcp.yml once the Cloudflare secrets exist. Secrets (never in this file): GOOGLE_CLIENT_ID,
+# GOOGLE_CLIENT_SECRET (set by the workflow from GitHub secrets). FIREBASE_API_KEY comes from app/google-services.json.
+name = "family-hub-mcp"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+keep_vars = true
+
+[vars]
+FIREBASE_PROJECT_ID = "family-hub-9c084"
+
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "__KV_ID__"

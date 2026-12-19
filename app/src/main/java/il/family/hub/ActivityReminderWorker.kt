@@ -184,6 +184,8 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
         if (!tv) try { Sos.prepare(c); Sos.ensureStandby(c, bg = true) } catch (_: Exception) { }
         // Reminders near delivery pickup points (only on phones that turned them on).
         if (!tv) try { Nearby.sync(c) } catch (_: Exception) { }
+        // The week AI agents read through the family's connector (parents' phones, only when it changed).
+        if (!tv) try { AgentWeek.publish(c) } catch (_: Exception) { }
         // Time to leave: to the driver, from home, with the traffic expected at that hour.
         if (!tv && me != null && me.role == "parent" && Alerts.leaveOn(c)) {
             val nowMin = LocalTime.now(zone).let { it.hour * 60 + it.minute }

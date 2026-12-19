@@ -128,6 +128,7 @@ fun HomeScreen(
     LaunchedEffect(Unit) { Places.pullIfOld(ctx) }
     val book by Places.book.collectAsState()
     val board = remember(day, activities, sessions, members, book) { buildDay(day, activities, sessions, peopleOf(members), book.school) }
+    LaunchedEffect(activities, sessions, members, book) { delay(4_000); AgentWeek.publish(ctx) }
     var fixRide by remember { mutableStateOf<Ride?>(null) }
     val me = remember(members) { Alerts.meKey(ctx)?.let { k -> members.firstOrNull { it.key == k }?.name } }
     var editRide by remember { mutableStateOf<Ride?>(null) }

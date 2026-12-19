@@ -98,6 +98,7 @@ fun SettingsScreen() {
         if (role.canSeeMoney()) NearbyCard()
         WakeCard()
         EmergencyCard(role.canEdit()) { Nav.tab = 99 }
+        AgentsCard()
         if (role.canEdit()) MessagesCard()
         if (BuildConfig.HAS_SMS && role.canEdit()) SourcesCard()
         Spacer(Modifier.height(100.dp))
@@ -148,6 +149,8 @@ private fun ManageScreen(onBack: () -> Unit) {
         SectionLabel("טלוויזיה והתראות מיידיות")
         TvCard()
         PushCard()
+        SectionLabel("סוכני AI")
+        AgentsAdminCard()
         SectionLabel("מתקדם")
         BriefCard()
         AppCheckCard()

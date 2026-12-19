@@ -43,7 +43,9 @@ data class ChatMsg(
     /** A recording in voice/{id}: a voice message, or the clip of a call. */
     val voiceId: String = "",
     /** Length of a voice message in seconds (0 = unknown). */
-    val voiceSec: Int = 0
+    val voiceSec: Int = 0,
+    /** "agent" when an AI agent wrote it for [from] through the family's connector. */
+    val via: String = ""
 ) {
     /** A voice message (not a call). */
     val isVoice get() = voiceId.isNotBlank() && kind == "msg"
@@ -81,7 +83,7 @@ object FamilyChat {
             (m["acks"] as? Map<String, Any?>)?.mapValues { it.value as? String ?: "" } ?: emptyMap(),
             m["claimedBy"] as? String ?: "", m["doneBy"] as? String ?: "", (m["dueAt"] as? Number)?.toLong() ?: 0L,
             m["fromUid"] as? String ?: "", (m["editedAt"] as? Number)?.toLong() ?: 0L, m["sos"] as? Map<String, Any?>,
-            m["voiceId"] as? String ?: "", (m["voiceSec"] as? Number)?.toInt() ?: 0
+            m["voiceId"] as? String ?: "", (m["voiceSec"] as? Number)?.toInt() ?: 0, m["via"] as? String ?: ""
         )
     }
 

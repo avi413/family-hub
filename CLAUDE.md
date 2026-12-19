@@ -159,6 +159,28 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
   Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 
+## AI agents (MCP connector, `mcp/`)
+- Owner's goal: Claude, Claude Duet (and other agents that speak MCP, e.g. Meta Muse, ChatGPT dots) can read the family
+  and add things. One remote MCP server on Cloudflare Workers (free), `mcp/src/index.ts` + `firebase.ts` + `mcp.ts`.
+- Auth: `@cloudflare/workers-oauth-provider` (DCR, CIMD, PKCE; KV `OAUTH_KV`). Our consent page asks for the family
+  code, then Google sign-in (OAuth client GOOGLE_CLIENT_ID/SECRET, redirect `<worker>/callback`), Google access token →
+  Firebase `signInWithIdp` (FIREBASE_API_KEY, from google-services.json unless the GitHub secret FIREBASE_WEB_API_KEY
+  overrides it) = the same Firebase user as in the app. Member check: `access/{uid}` (role, name); legacy code mode =
+  members exist → parent. Grant props {uid, fam, role, name, email, rt}; every tool call refreshes a Firebase ID token
+  and calls Firestore REST as that user, so the security rules apply (no admin credential anywhere).
+- MCP: Streamable HTTP, stateless JSON (no sessions/SSE), protocol versions up to 2026-07-28. Tools: get_family,
+  get_schedule (reads `config/week`), list_tasks, add_task, complete_task, send_message, add_event (parents: a FLEX
+  activity + one session, ride left open), list_vouchers, list_deliveries. Never exposed: voucher/pickup codes,
+  locations, emergency, home address. Agent-written chat docs carry `via: "agent"` (chat shows "🤖 דרך סוכן AI") and
+  are pushed through the family's push script like the app does. A child gets only their own schedule.
+- `config/week` (`AgentWeek.kt`): parents' phones publish the next 7 days of `buildDay` (people/slots, rides with
+  drivers, holidays, clashes) when it changed (hash in prefs `week_hash`): from Home (4 s after data changes) and the
+  15-min worker. `config/agents {url}`: the connector address, set by the admin (`AgentsAdminCard` in family
+  management); everyone sees how to connect (`AgentsCard`: URL + family code + steps).
+- Deploy: `.github/workflows/mcp.yml` (typecheck + `test/smoke.ts` against a fake Firestore on every change; deploys
+  only when GitHub secrets CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID exist; creates KV `family-hub-mcp-oauth`;
+  puts GOOGLE_CLIENT_ID/SECRET as Worker secrets; prints the URL in the job summary). No rules change was needed.
+
 ## Data model (Firestore `families/{code}/…`, mirrored to Room v7)
 - `access/{uid}` {role, name, joinedAt, device?}: roles `admin | parent | child | viewer` (`Role` in `Access.kt`).
   canEdit = admin|parent; canSeeMoney = admin|parent|child. `invites/{code}`: one-time, 7 days.
