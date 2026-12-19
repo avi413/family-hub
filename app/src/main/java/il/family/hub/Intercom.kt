@@ -213,7 +213,7 @@ object Intercom {
 }
 
 /** Records a short voice message while the button is held. */
-class VoiceRecorder(private val ctx: Context) {
+class VoiceRecorder(private val ctx: Context, private val maxMs: Int = 15_000, private val bitRate: Int = 32_000) {
     private var rec: MediaRecorder? = null
     var file: File? = null
         private set
@@ -228,8 +228,8 @@ class VoiceRecorder(private val ctx: Context) {
         r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
         r.setAudioChannels(1)
         r.setAudioSamplingRate(16_000)
-        r.setAudioEncodingBitRate(32_000)
-        r.setMaxDuration(15_000)
+        r.setAudioEncodingBitRate(bitRate)
+        r.setMaxDuration(maxMs)
         r.setOutputFile(f.absolutePath)
         r.prepare()
         r.start()
@@ -242,17 +242,31 @@ class VoiceRecorder(private val ctx: Context) {
         false
     }
 
+    /** Milliseconds recorded so far (0 when not recording). */
+    fun elapsed(): Long = if (rec == null) 0L else System.currentTimeMillis() - started
+
+    /** Throws the recording away. */
+    fun cancel() {
+        val r = rec ?: return
+        rec = null
+        try { r.stop() } catch (_: Exception) { }
+        try { r.release() } catch (_: Exception) { }
+        file?.delete()
+    }
+
     /** Stops and returns the clip, or null when it was too short to be a message. */
     fun stop(): File? {
         val r = rec ?: return null
         rec = null
+        val long = System.currentTimeMillis() - started >= 600
         return try {
             r.stop()
             r.release()
-            if (System.currentTimeMillis() - started < 600) null else file
+            if (long) file else null
         } catch (_: Exception) {
+            // After the maximum length the recorder has already stopped by itself; the file is still good.
             try { r.release() } catch (_: Exception) { }
-            null
+            file?.takeIf { long && it.length() > 0 }
         }
     }
 }

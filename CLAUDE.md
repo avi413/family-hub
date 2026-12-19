@@ -170,7 +170,13 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - `chat` docs: kinds `msg`, `task` (to, claimedBy, doneBy, dueAt), `call` (to, voiceId), `remind` (legacy), `system`.
   Long-press a message: edit/delete (own only; `FamilyChat.isMine` by `fromUid`), make a task, copy. An edit sets
   `text` + `editedAt` ("נערך"); the rules allow only the writer to change exactly those two fields.
-- `voice/{id}`: base64 AAC clip (≤15 s) of a call. `devices/{uid}`: FCM token. `config/push`: script URL.
+- Voice messages (`Voice.kt`): with an empty text box the send button is 🎤; tap to record (`VoiceRecordBar`, up to
+  2 min at 24 kb/s ≈ 480 KB base64, under the 1 MB document limit; no Cloud Storage on Spark), ➤ sends, ✖ discards.
+  `FamilyChat.sendVoice` writes `voice/{id}` then a `msg` with `voiceId`, `voiceSec` and text "🎤 הודעה קולית (m:ss)"
+  (older apps, push, TV show the text). `VoiceRow` plays one clip at a time (cached as `voice_<id>.m4a`); call bubbles
+  with a `voiceId` get the same player. Voice messages cannot be edited; deleting also tries to delete the clip.
+  Phone calls cannot be recorded by an app (Android 10+ blocks call audio; Play bans the Accessibility workaround).
+- `voice/{id}`: base64 AAC clip of a call (≤15 s) or a voice message (≤2 min). `devices/{uid}`: FCM token. `config/push`: script URL.
 - `families/_pairing/codes/{6 digits}`: TV pairing (TV writes {uid, createdAt}; an admin's phone adds
   {family, secure, by} and creates `access/{tvUid}` as a viewer named "📺 מסך משפחתי").
 

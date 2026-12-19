@@ -63,6 +63,7 @@ fun ChatScreen(members: List<Member>) {
     var menuFor by remember { mutableStateOf<ChatMsg?>(null) }
     var editing by remember { mutableStateOf<ChatMsg?>(null) }
     var deleting by remember { mutableStateOf<ChatMsg?>(null) }
+    var recording by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val inFamily = Sync.familyCode(ctx) != null
 
@@ -105,7 +106,7 @@ fun ChatScreen(members: List<Member>) {
         ) {
             for (q in QUICK) AssistChip(onClick = { send(q) }, label = { Text(q) })
         }
-        Row(
+        if (recording) VoiceRecordBar { recording = false } else Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -115,7 +116,9 @@ fun ChatScreen(members: List<Member>) {
             )
             IconButton(onClick = { calling = true }) { Text("📣", fontSize = 20.sp) }
             IconButton(onClick = { taskFrom = text }) { Icon(Icons.Rounded.AddTask, contentDescription = "משימה חדשה") }
-            FilledIconButton(onClick = { send(text) }, enabled = text.isNotBlank()) {
+            // Empty box: the button records a voice message (as in WhatsApp); with text it sends.
+            if (text.isBlank()) FilledIconButton(onClick = { recording = true }) { Text("🎤", fontSize = 18.sp) }
+            else FilledIconButton(onClick = { send(text) }) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "שליחה")
             }
         }
@@ -129,9 +132,9 @@ fun ChatScreen(members: List<Member>) {
             title = { Text(m.text.take(60), maxLines = 2) },
             text = {
                 Column {
-                    if (mine && (m.kind == "msg" || m.kind == "task")) TextButton(onClick = { editing = m; menuFor = null }) { Text("✏️ עריכה") }
-                    if (!m.isTask) TextButton(onClick = { taskFrom = m.text; menuFor = null }) { Text("📌 להפוך למשימה") }
-                    TextButton(onClick = {
+                    if (mine && !m.isVoice && (m.kind == "msg" || m.kind == "task")) TextButton(onClick = { editing = m; menuFor = null }) { Text("✏️ עריכה") }
+                    if (!m.isTask && !m.isVoice) TextButton(onClick = { taskFrom = m.text; menuFor = null }) { Text("📌 להפוך למשימה") }
+                    if (!m.isVoice) TextButton(onClick = {
                         (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                             .setPrimaryClip(android.content.ClipData.newPlainText("msg", m.text))
                         menuFor = null
@@ -201,11 +204,14 @@ fun ChatScreen(members: List<Member>) {
 private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
     val ctx = LocalContext.current
     if (m.kind == "call") {
-        Text(
-            "📣 ${m.from} קרא/ה ל" + m.to.joinToString(", ") + ": " + m.text + " · " + timeOf(m.at),
-            fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.SoonFg,
-            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-        )
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "📣 ${m.from} קרא/ה ל" + m.to.joinToString(", ") + ": " + m.text + " · " + timeOf(m.at),
+                fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.SoonFg, textAlign = TextAlign.Center
+            )
+            // The call's recording can be heard again later.
+            if (m.voiceId.isNotBlank()) Box(Modifier.widthIn(max = 280.dp)) { VoiceRow(m.voiceId, 0, Palette.SoonFg) }
+        }
         return
     }
     if (m.kind == "system") {
@@ -241,7 +247,8 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                     else -> ""
                 }
                 if (head.isNotBlank()) Text(head, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (task) fg else MaterialTheme.colorScheme.primary)
-                Text(m.text, color = fg, fontSize = if (task) 16.sp else 15.sp, fontWeight = if (task) FontWeight.SemiBold else FontWeight.Normal)
+                if (m.isVoice) VoiceRow(m.voiceId, m.voiceSec, MaterialTheme.colorScheme.primary)
+                else Text(m.text, color = fg, fontSize = if (task) 16.sp else 15.sp, fontWeight = if (task) FontWeight.SemiBold else FontWeight.Normal)
                 if (task) {
                     if (m.kind == "remind") {
                         val who = m.to.ifEmpty { m.acks.keys.toList() }

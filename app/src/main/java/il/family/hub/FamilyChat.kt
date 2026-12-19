@@ -1,5 +1,7 @@
 package il.family.hub
 
+import java.io.File
+
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -37,8 +39,14 @@ data class ChatMsg(
     /** When the text was last changed by its writer (0 = never). */
     val editedAt: Long = 0L,
     /** An emergency status ([Sos]) carried by this message, or null. */
-    val sos: Map<String, Any?>? = null
+    val sos: Map<String, Any?>? = null,
+    /** A recording in voice/{id}: a voice message, or the clip of a call. */
+    val voiceId: String = "",
+    /** Length of a voice message in seconds (0 = unknown). */
+    val voiceSec: Int = 0
 ) {
+    /** A voice message (not a call). */
+    val isVoice get() = voiceId.isNotBlank() && kind == "msg"
     private fun same(a: String, b: String) = a.trim().equals(b.trim(), true)
     val isTask get() = kind == "task" || kind == "remind"
     /** Emergency position updates are data for the emergency screen, not chat lines. */
@@ -72,7 +80,8 @@ object FamilyChat {
             (m["to"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
             (m["acks"] as? Map<String, Any?>)?.mapValues { it.value as? String ?: "" } ?: emptyMap(),
             m["claimedBy"] as? String ?: "", m["doneBy"] as? String ?: "", (m["dueAt"] as? Number)?.toLong() ?: 0L,
-            m["fromUid"] as? String ?: "", (m["editedAt"] as? Number)?.toLong() ?: 0L, m["sos"] as? Map<String, Any?>
+            m["fromUid"] as? String ?: "", (m["editedAt"] as? Number)?.toLong() ?: 0L, m["sos"] as? Map<String, Any?>,
+            m["voiceId"] as? String ?: "", (m["voiceSec"] as? Number)?.toInt() ?: 0
         )
     }
 
@@ -169,8 +178,31 @@ object FamilyChat {
     /** Deletes a message this person wrote. */
     suspend fun delete(ctx: Context, id: String): Boolean {
         val fam = Sync.familyRef(ctx) ?: return false
-        return try { fam.collection("chat").document(id).delete().await(); true }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+        val voice = messages.value.firstOrNull { it.id == id }?.voiceId.orEmpty()
+        return try {
+            fam.collection("chat").document(id).delete().await()
+            // The recording goes too (the rules let a parent delete it; otherwise it just stays unused).
+            if (voice.isNotBlank()) try { fam.collection("voice").document(voice).delete().await() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            true
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    }
+
+    /** Sends a voice message: the recording to voice/{id}, then a chat line that points to it. */
+    suspend fun sendVoice(ctx: Context, audio: File, sec: Int): Boolean {
+        val fam = Sync.familyRef(ctx) ?: return false
+        if (audio.length() !in 1..Voice.MAX_BYTES) return false
+        return try {
+            val ref = fam.collection("voice").document()
+            ref.set(
+                mapOf(
+                    "data" to android.util.Base64.encodeToString(audio.readBytes(), android.util.Base64.NO_WRAP), "mime" to "audio/mp4",
+                    "at" to System.currentTimeMillis(), "from" to Sync.deviceName(ctx)
+                )
+            ).await()
+            // Keep my own copy, so it plays at once and offline.
+            audio.copyTo(Voice.cached(ctx, ref.id), overwrite = true)
+            send(ctx, "🎤 הודעה קולית (${Voice.len(sec)})", extra = mapOf("voiceId" to ref.id, "voiceSec" to sec))
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     }
 
     /** True when this device's user wrote [m] (by sign-in id; older messages by the device name). */
