@@ -125,6 +125,7 @@ fun AlertsCard() {
     var pickupOn by remember { mutableStateOf(Alerts.pickupOn(ctx)) }
     var equipOn by remember { mutableStateOf(Alerts.equipOn(ctx)) }
     var wxOn by remember { mutableStateOf(Alerts.wxOn(ctx)) }
+    var leaveOn by remember { mutableStateOf(Alerts.leaveOn(ctx)) }
     var equipMin by remember { mutableIntStateOf(Alerts.equipMin(ctx)) }
     var sfOn by remember { mutableStateOf(Alerts.schoolFirstOn(ctx)) }
     var sfOffsets by remember { mutableStateOf(Alerts.schoolFirstOffsets(ctx).toSet()) }
@@ -173,6 +174,7 @@ fun AlertsCard() {
                 android.app.TimePickerDialog(ctx, { _, h, m -> equipMin = h * 60 + m; Alerts.setEquipMin(ctx, equipMin) }, equipMin / 60, equipMin % 60, true).show()
             }) { Text("שעת ההתראה ${hm(equipMin)}") }
         }
+        SwitchRow("🚗 מתי לצאת, לנהג של ההסעה (לפי עומסי תנועה)", leaveOn) { leaveOn = it; Alerts.setLeaveOn(ctx, it) }
         SwitchRow("🌤 מזג אוויר בבוקר, רק כשצריך משהו (מטרייה, מעיל, מים)", wxOn) { wxOn = it; Alerts.setWxOn(ctx, it) }
         SwitchRow("תזכורת למטלות (למי ששויך)", choresOn) { choresOn = it; Alerts.setChoresOn(ctx, it) }
         SwitchRow("ימי הולדת", bdOn) { bdOn = it; Alerts.setBirthdaysOn(ctx, it) }

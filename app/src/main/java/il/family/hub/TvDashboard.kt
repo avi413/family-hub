@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import il.family.hub.data.AppDb
 import il.family.hub.sched.ALONE
+import il.family.hub.sched.Leave
 import il.family.hub.sched.Wx
 import il.family.hub.sched.deg
 import il.family.hub.sched.tips
@@ -169,7 +170,9 @@ internal data class TvData(
     val todo: List<TvTask>,
     val msgs: List<ChatMsg>,
     val cardColor: Color,
-    val wx: Wx? = null
+    val wx: Wx? = null,
+    /** When to leave, by ride key. */
+    val leaves: Map<String, Leave> = emptyMap()
 ) {
     /** A person's color; for several names ("דנה, מיה") the first one's. */
     fun color(p: String) = colorOf[p] ?: colorOf[p.substringBefore(',').trim()] ?: Tv.ink2
@@ -192,6 +195,7 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
     val wx by WeatherRepo.wx.collectAsState()
     val hidden by WeatherRepo.hidden.collectAsState()
     LaunchedEffect(Unit) { while (true) { WeatherRepo.refresh(ctx); delay(30 * 60_000L) } }
+    val allLeaves by Routes.leaves.collectAsState()
     val nowMin = rememberNowMin()
     val today = remember(nowMin) { LocalDate.now().toEpochDay() }
     val day = today + offset
@@ -207,7 +211,9 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
     val special = board.holidays.map { "🏖 $it" } + birthdays.filter { nextBirthday(it.month, it.day, day) == day }.map { "🎂 ${it.name}" }
     val night = nowMin < 6 * 60 || nowMin >= 22 * 60
     val cardColor = if (ambient) Color.Black.copy(alpha = 0.30f) else Tv.card
-    val data = TvData(board, tomorrow, isToday, if (isToday) nowMin else -1, busy, free, colorOf, todo, msgs, cardColor, wx)
+    LaunchedEffect(day, board.rides, nowMin / 10) { Routes.refresh(ctx, day, board.rides, if (isToday) nowMin else -1) }
+    val rideLeaves = board.rides.mapNotNull { r -> allLeaves[Routes.id(day, r)]?.let { r.key to it } }.toMap()
+    val data = TvData(board, tomorrow, isToday, if (isToday) nowMin else -1, busy, free, colorOf, todo, msgs, cardColor, wx, rideLeaves)
     val tipList = remember(wx, board, nowMin / 15, isToday) { wx?.let { tips(board, it, if (isToday) nowMin else -1) }.orEmpty() }.filter { it.key !in hidden }
 
     Box(
@@ -311,7 +317,8 @@ private fun DeparturesBody(d: TvData) {
                     )
                     for ((i, r) in page.withIndex()) DepLine(
                         r, d.color(r.who), first = d.isToday && idx == 0 && i == 0, nowMin = d.nowMin,
-                        wet = d.wx?.hourAt(d.board.day, r.time)?.takeIf { it.rain >= 50 }?.let { "☔ ${it.rain}%" }.orEmpty()
+                        wet = d.wx?.hourAt(d.board.day, r.time)?.takeIf { it.rain >= 50 }?.let { "☔ ${it.rain}%" }.orEmpty(),
+                        leave = d.leaves[r.rideKey]?.let { "🚗 יציאה ${hm(it.leaveMin)}" }.orEmpty()
                     )
                 }
                 if (pages > 1) PageDots(idx, pages, Modifier.align(Alignment.BottomEnd))
@@ -345,7 +352,7 @@ private fun DeparturesBody(d: TvData) {
 }
 
 @Composable
-private fun DepLine(r: DepRow, color: Color, first: Boolean, nowMin: Int, wet: String = "") {
+private fun DepLine(r: DepRow, color: Color, first: Boolean, nowMin: Int, wet: String = "", leave: String = "") {
     Row(
         Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(12.dp))
             .background(if (first) Color(0xFF222A36) else Color.Transparent).padding(horizontal = 10.dp),
@@ -368,11 +375,14 @@ private fun DepLine(r: DepRow, color: Color, first: Boolean, nowMin: Int, wet: S
             val second = listOf(r.sub, r.where, wet).filter { it.isNotBlank() }.joinToString(" · ")
             if (second.isNotBlank()) Text(second, fontSize = 14.sp, color = Tv.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.width(168.dp)) {
+        Column(Modifier.width(168.dp)) {
             if (r.warn) Text(
                 "⚠ " + r.ride, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Tv.warn, maxLines = 1,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Tv.warnBg).padding(horizontal = 8.dp, vertical = 3.dp)
-            ) else if (r.ride.isNotBlank()) Text(r.ride, fontSize = 15.sp, color = Tv.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            ) else if (r.ride.isNotBlank()) Text(
+                r.ride, fontSize = 15.sp, color = Tv.ink2, maxLines = if (leave.isBlank()) 2 else 1, overflow = TextOverflow.Ellipsis
+            )
+            if (leave.isNotBlank()) Text(leave, fontSize = 13.sp, color = Tv.ink, maxLines = 1)
         }
     }
 }

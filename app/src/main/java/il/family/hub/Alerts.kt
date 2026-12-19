@@ -72,6 +72,10 @@ object Alerts {
     fun pickupOn(ctx: Context) = p(ctx).getBoolean("pickup_on", true)
     fun setPickupOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("pickup_on", v).apply().also { share(ctx) }
 
+    /** A reminder to the driver when it is time to leave (needs the home address and TomTom in the settings). */
+    fun leaveOn(ctx: Context) = p(ctx).getBoolean("leave_on", true)
+    fun setLeaveOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("leave_on", v).apply()
+
     /** One morning message when the weather changes what the family should do (rain at a pickup, heat, cold…). */
     fun wxOn(ctx: Context) = p(ctx).getBoolean("wx_on", true)
     fun setWxOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("wx_on", v).apply().also { share(ctx) }

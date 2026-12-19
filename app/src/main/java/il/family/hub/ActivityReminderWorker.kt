@@ -177,6 +177,26 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 }
             }
         }
+        // Time to leave: to the driver, from home, with the traffic expected at that hour.
+        if (!tv && me != null && me.role == "parent" && Alerts.leaveOn(c)) {
+            val nowMin = LocalTime.now(zone).let { it.hour * 60 + it.minute }
+            val board = buildDay(today, acts, sess, db.members().everything().map { it.name to it.role })
+            try { Routes.refresh(c, today, board.rides, nowMin) } catch (_: Exception) { }
+            for (r in board.rides) {
+                if (!r.driver.trim().equals(me.name.trim(), true)) continue
+                val l = Routes.leave(today, r) ?: continue
+                if (nowMin !in (l.leaveMin - 20)..(l.leaveMin + 5)) continue
+                val k = "lv_${today}_${r.key}"
+                if (prefs.getBoolean(k, false)) continue
+                prefs.edit().putBoolean(k, true).apply()
+                val wet = WeatherRepo.wx.value?.hourAt(today, r.time)?.takeIf { it.rain >= 50 }?.let { " · ☔ צפוי גשם" }.orEmpty()
+                Notifier.show(
+                    c, 90_000 + (r.key.hashCode() and 0xFFFF), "🚗 לצאת ב-${hm(l.leaveMin)}",
+                    "${rideText(r)} (${hm(r.time)}) · ${l.travelMin} דק׳ נסיעה מהבית" +
+                        (if (l.delayMin >= 5) ", כולל ${l.delayMin} עומס" else "") + wet
+                )
+            }
+        }
         // Weather: one morning message, only when it changes what the family does.
         if (Alerts.wxOn(c)) {
             val nowMin = LocalTime.now(zone).let { it.hour * 60 + it.minute }

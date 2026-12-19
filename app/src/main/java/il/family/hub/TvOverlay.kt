@@ -145,13 +145,25 @@ object TvOverlay {
         val board = buildDay(today, db.activities().everything(), db.sessions().everything(), members.map { it.name to it.role })
         val p = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
         val seen = p.getString("tv_rides_shown", "").orEmpty().split(',').filter { it.isNotBlank() }
-        val due = board.rides.filter { it.driver != il.family.hub.sched.NONE && it.time - now in 1..20 && "$today:${it.key}" !in seen }
+        try { Routes.refresh(ctx, today, board.rides, now) } catch (_: Exception) { }
+        // With a drive time: when it is time to leave; otherwise shortly before the ride.
+        val due = board.rides.filter { r ->
+            val l = Routes.leave(today, r)
+            r.driver != il.family.hub.sched.NONE && "$today:${r.key}" !in seen &&
+                (if (l != null) l.leaveMin - now in 0..10 else r.time - now in 1..20)
+        }
         for (r in due.take(2)) {
             val open = r.driver.isBlank()
             val what = (if (r.pickup) "איסוף ${r.who} מ" else "הבאה של ${r.who} ל") + r.title
+            val l = Routes.leave(today, r)
             show(
-                ctx, "🚗", "בעוד ${r.time - now} דקות: $what",
-                when { open -> "עוד אין מי שלוקח"; r.driver == il.family.hub.sched.ALONE -> "לבד"; else -> "${r.driver} · ${hm(r.time)}" },
+                ctx, "🚗", if (l != null) "לצאת ב-${hm(l.leaveMin)}: $what" else "בעוד ${r.time - now} דקות: $what",
+                when {
+                    open -> "עוד אין מי שלוקח"
+                    r.driver == il.family.hub.sched.ALONE -> "לבד"
+                    l != null -> "${r.driver} · ${l.travelMin} דק׳ נסיעה · ${hm(r.time)}"
+                    else -> "${r.driver} · ${hm(r.time)}"
+                },
                 if (open) AMBER else TEAL, 20_000
             )
         }

@@ -132,6 +132,8 @@ fun HomeScreen(
     val chat by FamilyChat.messages.collectAsState()
     val myName = Sync.deviceName(ctx)
     val wx by WeatherRepo.wx.collectAsState()
+    val leaves by Routes.leaves.collectAsState()
+    LaunchedEffect(day, board.rides, nowMin / 10) { if (canEdit) Routes.refresh(ctx, day, board.rides, if (offset == 0) nowMin else -1) }
     val openTasks = chat.filter { it.kind == "task" && !it.done }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }
 
     val waiting = deliveries.filter { !it.collected }
@@ -255,6 +257,14 @@ fun HomeScreen(
                                 val wet = wx?.hourAt(day, r.time)?.takeIf { it.rain >= 50 }?.let { "☔ גשם ${it.rain}%" }.orEmpty()
                                 val sub = listOf(r.place, wet).filter { it.isNotBlank() }.joinToString(" · ")
                                 if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                val lv = if (!past && needsDrive(r)) leaves[Routes.id(day, r)] else null
+                                if (lv != null) {
+                                    val late = offset == 0 && nowMin >= lv.leaveMin
+                                    Text(
+                                        (if (late) "⚠ " else "") + leaveText(lv), fontSize = 12.sp, maxLines = 1,
+                                        color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                             if (r.place.isNotBlank() && !past) IconButton(onClick = { navigateTo(ctx, r.place) }, modifier = Modifier.size(40.dp)) {
                                 Icon(Icons.Rounded.Directions, contentDescription = "ניווט אל ${r.place}", tint = MaterialTheme.colorScheme.primary)
@@ -271,6 +281,10 @@ fun HomeScreen(
                             }
                         }
                     }
+                    if (board.rides.any { leaves[Routes.id(day, it)] != null }) Text(
+                        Routes.CREDIT + " · מהבית", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
                 }
             }
         }

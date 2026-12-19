@@ -84,6 +84,7 @@ fun SettingsScreen() {
         MembersCard()
         AlertsCard()
         WeatherCard(Access.role.collectAsState().value.canEdit())
+        if (Access.role.collectAsState().value.canEdit()) RouteCard()
         WakeCard()
         PushCard()
         if (Access.role.collectAsState().value.canEdit()) TvCard()

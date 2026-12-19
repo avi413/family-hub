@@ -10,7 +10,9 @@ data class DepRow(
     val where: String,
     val ride: String,
     val warn: Boolean,
-    val pickup: Boolean
+    val pickup: Boolean,
+    /** The ride on this line ([Ride.key]), if any. */
+    val rideKey: String = ""
 ) {
     /** The minute after which the line is over. */
     val doneAt: Int get() = if (pickup) time + 10 else end
@@ -40,7 +42,7 @@ fun departures(board: DayBoard): List<DepRow> {
             drop.driver == ALONE -> "הולך/ת לבד" to false
             else -> "מביא/ה: ${drop.driver}" + (if (drop.time != s.start) " · ${hm(drop.time)}" else "") to false
         }
-        out += DepRow(s.start, s.end, who, s.title, "עד ${hm(s.end)}", s.place, ride, warn, false)
+        out += DepRow(s.start, s.end, who, s.title, "עד ${hm(s.end)}", s.place, ride, warn, false, drop?.key.orEmpty())
     }
     for (r in board.rides.filter { it.pickup }) {
         val (ride, warn) = when {
@@ -48,7 +50,7 @@ fun departures(board: DayBoard): List<DepRow> {
             r.driver == ALONE -> "חוזר/ת לבד" to false
             else -> "אוסף/ת: ${r.driver}" to false
         }
-        out += DepRow(r.time, r.time, r.who, "איסוף מ" + r.title, "", r.place, ride, warn, true)
+        out += DepRow(r.time, r.time, r.who, "איסוף מ" + r.title, "", r.place, ride, warn, true, r.key)
     }
     return out.sortedWith(compareBy<DepRow>({ it.time }, { it.pickup }, { it.who }))
 }
