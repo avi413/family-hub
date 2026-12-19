@@ -86,6 +86,7 @@ fun SettingsScreen() {
         WeatherCard(Access.role.collectAsState().value.canEdit())
         if (Access.role.collectAsState().value.canEdit()) RouteCard()
         NearbyCard()
+        if (Access.role.collectAsState().value == Role.ADMIN) BriefCard()
         WakeCard()
         PushCard()
         if (Access.role.collectAsState().value.canEdit()) TvCard()

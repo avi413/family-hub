@@ -194,7 +194,8 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
     val music by TvMusic.now.collectAsState()
     val wx by WeatherRepo.wx.collectAsState()
     val hidden by WeatherRepo.hidden.collectAsState()
-    LaunchedEffect(Unit) { while (true) { WeatherRepo.refresh(ctx); delay(30 * 60_000L) } }
+    LaunchedEffect(Unit) { while (true) { WeatherRepo.refresh(ctx); Brief.pull(ctx); delay(30 * 60_000L) } }
+    val brief by Brief.today.collectAsState()
     val allLeaves by Routes.leaves.collectAsState()
     val nowMin = rememberNowMin()
     val today = remember(nowMin) { LocalDate.now().toEpochDay() }
@@ -248,7 +249,14 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
                 }
                 music?.let { TvPill("🎵 ${it.name}", cardColor, maxWidth = 220.dp) }
             }
-            if (tipList.isNotEmpty()) {
+            val briefText = brief?.takeIf { isToday && it.day == day }?.text
+            if (briefText != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "✨ $briefText", fontSize = 17.sp, color = Tv.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(cardColor).padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            } else if (tipList.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (t in tipList.take(2)) Text(

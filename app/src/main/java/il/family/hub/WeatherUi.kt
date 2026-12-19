@@ -187,3 +187,62 @@ fun WeatherCard(canEdit: Boolean) {
     }
     if (pick) PlaceDialog { pick = false }
 }
+
+/** "היום": the AI-written summary of today, clearly labelled, can be hidden for the day. */
+@Composable
+fun BriefBlock() {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { Brief.pull(ctx) }
+    val b by Brief.today.collectAsState()
+    val prefs = remember { ctx.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE) }
+    var hiddenDay by remember { mutableStateOf(prefs.getLong("brief_hidden", -1)) }
+    val t = b ?: return
+    if (t.day != java.time.LocalDate.now().toEpochDay() || hiddenDay == t.day) return
+    Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.Top) {
+            Text("✨", fontSize = 20.sp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(t.text, fontSize = 15.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("סיכום שכתב AI מהלוז ומזג האוויר", fontSize = 11.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f))
+            }
+            IconButton(onClick = { prefs.edit().putLong("brief_hidden", t.day).apply(); hiddenDay = t.day }) {
+                Icon(Icons.Rounded.Close, contentDescription = "הסתרה להיום", modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/** Settings (admin): turn the morning summary on, with what it sends. */
+@Composable
+fun BriefCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf(Brief.on(ctx)) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    val b by Brief.today.collectAsState()
+    SectionCard("סיכום בוקר שכותב AI", "✨") {
+        Text(
+            "כל בוקר נכתבות 2-3 שורות על היום: מה דורש תשומת לב ומה התוכנית. מופיע במסך ״היום״ ובטלוויזיה.",
+            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            "נשלח ל-Gemini של Google פעם ביום: שמות פרטיים, שעות, שמות פעילויות ומזג האוויר. בלי כתובות, קודים או טלפונים. כל שעה בסיכום נבדקת מול הלוז.",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("הפעלה", modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(on, { on = it; Brief.setOn(ctx, it) })
+        }
+        if (on) OutlinedButton(enabled = !busy, onClick = {
+            busy = true; msg = ""
+            scope.launch {
+                msg = Brief.generate(ctx, force = true) ?: "✓ נכתב"
+                busy = false
+            }
+        }) { Text(if (busy) "כותב…" else "לכתוב עכשיו") }
+        if (msg.isNotEmpty()) Text(msg, fontSize = 13.sp)
+        b?.let { Text("היום: ${it.text}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}

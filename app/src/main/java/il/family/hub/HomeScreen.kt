@@ -166,6 +166,7 @@ fun HomeScreen(
                 }
             }
         }
+        if (offset == 0) item { BriefBlock() }
         item { WeatherBlock(board, offset, nowMin, canEdit) }
         if (Sync.familyCode(ctx) == null) {
             item {

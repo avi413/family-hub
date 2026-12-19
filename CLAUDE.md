@@ -24,7 +24,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `curl -s "https://api.github.com/repos/avi413/family-hub/actions/runs?per_page=1"`.
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`.
 - Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`.
 - Signing: fixed `app/debug.keystore` (public; see Security below). `applicationId` is `Il.family.hub` (capital I,
   must match Firebase). Kotlin package is `il.family.hub`. minSdk 26, target/compile 35.
@@ -55,6 +55,14 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   a tip exists (`Alerts.wxOn`, shared to the TV as an overlay).
 - Design basis: proactive help must be timely, explain why, and be easy to dismiss (Microsoft HAX G3/G8/G11); too many
   proactive suggestions annoy.
+
+## AI morning summary (`Brief.kt`)
+- Off until the admin turns it on (Settings → "סיכום בוקר שכותב AI", `BriefCard`, explains what is sent). Written once
+  a day 05:30-11:00 by the worker on the admin's phone (or "לכתוב עכשיו"), Gemini via Firebase AI Logic
+  (`gemini-3.5-flash-lite`, then `gemini-3.8-flash`), from `briefFacts()` only: first names, times, activity names,
+  rides, leave times, weather suggestions, counts. No addresses or codes. `briefOk()` rejects a text with a clock time
+  not in the facts. Shared in `config/brief {day, text, at}`; Home (`BriefBlock`, labelled AI, hide for the day) and TV
+  (replaces the tips line).
 
 ## Reminders by place (`Nearby.kt`)
 - Opt-in per phone (Settings → "תזכורות כשעוברים ליד", `NearbyCard`): a disclosure dialog first, then fine location,
