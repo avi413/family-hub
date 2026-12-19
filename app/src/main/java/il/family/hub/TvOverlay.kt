@@ -54,7 +54,7 @@ object TvOverlay {
     private val queue = ArrayDeque<Item>()
 
     /** Shows a notification in the top corner for [ms]; others wait their turn (a call goes first). */
-    fun show(ctx: Context, icon: String, title: String, text: String, accent: Int, ms: Long = 12_000) {
+    fun show(ctx: Context, icon: String, title: String, text: String, accent: Int, ms: Long = 4_000) {
         val app = ctx.applicationContext
         if (!allowed(app)) return
         main.post {
@@ -131,7 +131,7 @@ object TvOverlay {
         when (m.kind) {
             "msg" -> show(ctx, "💬", m.from.ifBlank { "משפחה" }, m.text, TEAL)
             "task" -> show(ctx, "📌", "משימה חדשה מ${m.from}", m.text + if (m.to.isNotEmpty()) " · ל${m.to.joinToString(", ")}" else " · מי לוקח?", AMBER)
-            "call" -> show(ctx, "📣", "${m.from} קורא/ת ל${m.to.joinToString(", ")}", m.text, WHITE, 30_000)
+            "call" -> show(ctx, "📣", "${m.from} קורא/ת ל${m.to.joinToString(", ")}", m.text, WHITE, 4_000)
         }
     }
 

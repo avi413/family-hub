@@ -37,7 +37,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
             try { TvOverlay.rideCheck(c) } catch (_: Exception) { }
         }
         fun say(id: Int, title: String, text: String) {
-            if (tv) TvOverlay.show(c, "🔔", title, text, TvOverlay.TEAL, 20_000) else Notifier.show(c, id, title, text)
+            if (tv) TvOverlay.show(c, "🔔", title, text, TvOverlay.TEAL, 4_000) else Notifier.show(c, id, title, text)
         }
         val db = AppDb.get(c)
         val me = if (tv) null else Alerts.me(c)
@@ -216,7 +216,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 val t = tips(buildDay(today, acts, sess, members, Places.book.value.school), w, nowMin).filter { it.key !in WeatherRepo.hidden.value }
                 if (t.isNotEmpty()) {
                     prefs.edit().putBoolean(k, true).apply()
-                    if (tv) TvOverlay.show(c, t[0].icon, "מזג האוויר היום", t.take(2).joinToString("\n") { it.text }, TvOverlay.TEAL, 30_000)
+                    if (tv) TvOverlay.show(c, t[0].icon, "מזג האוויר היום", t.take(2).joinToString("\n") { it.text }, TvOverlay.TEAL, 4_000)
                     else Notifier.show(c, 80_000, "${t[0].icon} מזג האוויר היום", t.take(2).joinToString("\n") { "${it.text} (${it.why})" })
                 }
             }

@@ -58,7 +58,7 @@ fun TvMenu(onDismiss: () -> Unit, onMusic: () -> Unit, onTasks: () -> Unit, onAm
                 item {
                     TvRow(onClick = {
                         if (overlayOk) {
-                            TvOverlay.show(ctx, "🔔", "בדיקה", "כך תיראה התראה מעל כל אפליקציה", TvOverlay.TEAL, 8_000)
+                            TvOverlay.show(ctx, "🔔", "בדיקה", "כך תיראה התראה מעל כל אפליקציה", TvOverlay.TEAL, 4_000)
                             note = "נשלחה התראת בדיקה"
                         } else note = TvOverlay.requestPermission(ctx)
                     }) {
