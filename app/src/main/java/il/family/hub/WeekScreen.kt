@@ -53,6 +53,7 @@ import il.family.hub.data.ChoreItem
 import il.family.hub.data.Member
 import il.family.hub.data.Session
 import il.family.hub.sched.ALONE
+import il.family.hub.sched.wantsRide
 import il.family.hub.sched.DAY_NAMES
 import il.family.hub.sched.FIXED
 import il.family.hub.sched.whoList
@@ -183,7 +184,7 @@ private fun OccDialog(
 @Composable
 private fun ActivityDialog(
     initial: Activity?, names: List<String>, known: List<String>, parents: List<String>, onDismiss: () -> Unit,
-    onCreate: (name: String, who: String, kind: Int, weekday: Int, start: Int, end: Int, place: String, drop: String, pickup: String, date: Long) -> Unit,
+    onCreate: (name: String, who: String, kind: Int, weekday: Int, start: Int, end: Int, place: String, drop: String, pickup: String, date: Long, walk: Boolean) -> Unit,
     onUpdate: (Activity) -> Unit, onDelete: (Activity) -> Unit
 ) {
     val ctx = LocalContext.current
@@ -197,7 +198,16 @@ private fun ActivityDialog(
     var drop by remember { mutableStateOf(initial?.defDrop ?: "") }
     var pickup by remember { mutableStateOf(initial?.defPickup ?: "") }
     var date by remember { mutableStateOf(LocalDate.now().toEpochDay()) }
+    var walk by remember { mutableStateOf(initial?.walk ?: false) }
     val editing = initial != null
+    // A parent's own day (work, a workout) needs no ride unless somebody is asked: start from "no ride needed".
+    val adults = parents.ifEmpty { listOf("אבא", "אמא") }
+    val parentOnly = whoList(who).let { l -> l.isNotEmpty() && who.trim() != EVERYONE && l.all { n -> adults.any { it.equals(n, true) } } }
+    var autoNone by remember { mutableStateOf(false) }
+    LaunchedEffect(parentOnly) {
+        if (parentOnly && !wantsRide(drop) && !wantsRide(pickup)) { drop = NONE; pickup = NONE; walk = false; autoNone = true }
+        else if (!parentOnly && autoNone) { drop = ""; pickup = ""; autoNone = false }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
@@ -239,7 +249,8 @@ private fun ActivityDialog(
                 TravelSection(
                     name, place, drop, pickup, known, parents,
                     if (kind == FIXED) "מי מביא (ברירת מחדל)" else "מי מביא", if (kind == FIXED) "מי אוסף (ברירת מחדל)" else "מי אוסף",
-                    onPlace = { place = it }, onDrop = { drop = it }, onPickup = { pickup = it }
+                    onPlace = { place = it }, onDrop = { drop = it; autoNone = false }, onPickup = { pickup = it; autoNone = false },
+                    parentOnly = parentOnly, walk = walk, onWalk = { walk = it }
                 )
                 if (editing) {
                     TextButton(onClick = { onDelete(initial!!) }) {
@@ -256,11 +267,11 @@ private fun ActivityDialog(
                         onUpdate(
                             initial.copy(
                                 name = name.trim(), who = who.trim(), weekday = weekday, startMin = start,
-                                endMin = end, place = place.trim(), defDrop = drop, defPickup = pickup
+                                endMin = end, place = place.trim(), defDrop = drop, defPickup = pickup, walk = walk
                             )
                         )
                     } else {
-                        onCreate(name, who, kind, weekday, start, end, place, drop, pickup, date)
+                        onCreate(name, who, kind, weekday, start, end, place, drop, pickup, date, walk)
                     }
                 }
             ) { Text("שמירה") }
@@ -559,9 +570,9 @@ fun WeekScreen(
         ActivityDialog(
             initial = editActivity, names = flexNames, known = (whoNames + parents + people).distinct(), parents = parents,
             onDismiss = { editActivity = null; onAddDone() },
-            onCreate = { name, who, kind, weekday, start, end, place, drop, pickup, date ->
+            onCreate = { name, who, kind, weekday, start, end, place, drop, pickup, date, walk ->
                 scope.launch(Dispatchers.IO) {
-                    ScheduleActions.addNew(ctx, name, who, kind, weekday, start, end, place, drop, pickup, date)
+                    ScheduleActions.addNew(ctx, name, who, kind, weekday, start, end, place, drop, pickup, date, walk)
                 }
                 onAddDone()
             },

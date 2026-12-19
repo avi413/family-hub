@@ -65,6 +65,7 @@ fun rideText(r: Ride): String = if (r.pickup) "איסוף ${r.who} מ${r.title}"
 fun driverLabel(r: Ride): String = when {
     r.driver == ALONE -> if (r.pickup) "חוזר/ת לבד" else "הולך/ת לבד"
     r.driver.isBlank() -> "לא נקבע"
+    r.walk -> "👣 ${r.driver} ברגל"
     else -> r.driver
 }
 
@@ -79,7 +80,7 @@ fun setDriver(ctx: android.content.Context, r: Ride, driver: String) {
     bgScope.launch {
         ScheduleActions.saveSession(ctx, upd)
         if (driver.isNotBlank() && driver != ALONE && o.date == LocalDate.now().toEpochDay()) {
-            FamilyChat.system(ctx, "🚗 $driver ${if (r.pickup) "אוסף/ת את ${r.who} מ${r.title}" else "מביא/ה את ${r.who} ל${r.title}"} ב-${hm(r.time)}")
+            FamilyChat.system(ctx, "${if (r.walk) "👣" else "🚗"} $driver ${if (r.pickup) "אוסף/ת את ${r.who} מ${r.title}" else "מביא/ה את ${r.who} ל${r.title}"}${if (r.walk) " ברגל" else ""} ב-${hm(r.time)}")
         }
     }
 }

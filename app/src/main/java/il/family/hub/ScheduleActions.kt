@@ -77,7 +77,7 @@ object ScheduleActions {
      */
     suspend fun addNew(
         ctx: Context, name: String, who: String, kind: Int, weekday: Int, start: Int, end: Int,
-        place: String, drop: String, pickup: String, date: Long
+        place: String, drop: String, pickup: String, date: Long, walk: Boolean = false
     ) {
         val db = AppDb.get(ctx)
         val match = if (kind == FLEX) {
@@ -87,12 +87,12 @@ object ScheduleActions {
         } else null
         val base = match ?: Activity(
             key = UUID.randomUUID().toString(), name = name.trim(), who = who.trim(), kind = kind, weekday = weekday,
-            startMin = start, endMin = end, place = place.trim(), defDrop = drop, defPickup = pickup
+            startMin = start, endMin = end, place = place.trim(), defDrop = drop, defPickup = pickup, walk = walk
         )
         // Flexible activities remember the latest times and transport as defaults for the next session.
         val act = saveActivity(
             ctx,
-            if (match != null) base.copy(startMin = start, endMin = end, defDrop = drop, defPickup = pickup) else base
+            if (match != null) base.copy(startMin = start, endMin = end, defDrop = drop, defPickup = pickup, walk = walk) else base
         )
         if (kind == FLEX) {
             saveSession(

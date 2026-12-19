@@ -23,7 +23,9 @@ data class Ride(
     val title: String,
     val place: String,
     /** "" = nobody yet, [ALONE], or a person's name */
-    val driver: String
+    val driver: String,
+    /** On foot with the escort named in [driver]: no car, no drive time */
+    val walk: Boolean = false
 ) {
     val key: String get() = occ.key + if (pickup) "#p" else "#d"
     val open: Boolean get() = driver.isBlank()
@@ -59,6 +61,9 @@ fun Activity.remote(): Boolean {
     return remoteWords.any { t.contains(it) } || place.trim() in setOf("בית", "בבית", "הבית")
 }
 
+/** A leg with a named person (not "not decided", "alone" or "no ride"): somebody was asked to drive or escort. */
+fun wantsRide(v: String) = v.isNotBlank() && v != NONE && v != ALONE
+
 private fun same(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
 
 /**
@@ -93,12 +98,16 @@ fun buildDay(
     val rides = mutableListOf<Ride>()
     for (o in occs) {
         if (o.activity.isEveryone() || o.activity.remote()) continue
-        // Children who go together share one ride ("דנה, מיה"); parents drive themselves.
-        val kids = whoList(o.activity.who).filter { k -> parents.none { same(it, k) } }
-        if (kids.isEmpty()) continue
-        val w = kids.joinToString(", ")
-        if (o.dropoff != NONE) rides += Ride(o, false, o.startMin, w, o.activity.name, o.activity.place, o.dropoff)
-        if (o.pickup != NONE) rides += Ride(o, true, o.endMin, w, o.activity.name, o.activity.place, o.pickup)
+        // Children who go together share one ride ("דנה, מיה"); parents need none, unless a parent asked for one
+        // by naming who drives (a parent-only activity has no ride by default).
+        val names = whoList(o.activity.who)
+        val kids = names.filter { k -> parents.none { same(it, k) } }
+        val parentsOnly = kids.isEmpty()
+        if (parentsOnly && !wantsRide(o.dropoff) && !wantsRide(o.pickup)) continue
+        val w = (if (parentsOnly) names else kids).joinToString(", ")
+        val walk = o.activity.walk
+        if (o.dropoff != NONE && (!parentsOnly || wantsRide(o.dropoff))) rides += Ride(o, false, o.startMin, w, o.activity.name, o.activity.place, o.dropoff, walk)
+        if (o.pickup != NONE && (!parentsOnly || wantsRide(o.pickup))) rides += Ride(o, true, o.endMin, w, o.activity.name, o.activity.place, o.pickup, walk)
     }
     // School: rides to the first lesson and from the last one, as set for the child (a day can be changed alone).
     for (p in people) {

@@ -186,7 +186,7 @@ object Sync {
         hashMapOf(
             "name" to a.name, "who" to a.who, "kind" to a.kind, "weekday" to a.weekday,
             "startMin" to a.startMin, "endMin" to a.endMin, "place" to a.place,
-            "defDrop" to a.defDrop, "defPickup" to a.defPickup, "note" to a.note, "owner" to a.owner,
+            "defDrop" to a.defDrop, "defPickup" to a.defPickup, "walk" to a.walk, "note" to a.note, "owner" to a.owner,
             "updatedAt" to a.updatedAt, "deleted" to deleted
         )
     )
@@ -356,7 +356,7 @@ object Sync {
             name = m.str("name") ?: "חוג", who = m.str("who") ?: "",
             kind = (m.lng("kind") ?: 0L).toInt(), weekday = (m.lng("weekday") ?: 0L).toInt(),
             startMin = (m.lng("startMin") ?: 0L).toInt(), endMin = (m.lng("endMin") ?: 0L).toInt(),
-            place = m.str("place") ?: "", defDrop = m.str("defDrop") ?: "", defPickup = m.str("defPickup") ?: "",
+            place = m.str("place") ?: "", defDrop = m.str("defDrop") ?: "", defPickup = m.str("defPickup") ?: "", walk = m["walk"] as? Boolean ?: false,
             note = m.str("note") ?: "",
             updatedAt = remoteUpdated, owner = m.str("owner") ?: ""
         )

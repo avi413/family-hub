@@ -15,7 +15,7 @@ const NONE = "none";
 const INSTRUCTIONS = `This connector is an Israeli family's household app ("משפחה"). Everything is in Hebrew; reply to the user in the language they use.
 Times are Israel time (Asia/Jerusalem). People are named by first name in Hebrew: call get_family before using a name, and use the exact spelling.
 get_schedule shows who is where and every ride (who drives, or that nobody does yet) for up to 7 days.
-Ask the user before adding or changing anything (add_task, complete_task, send_message, add_event); say exactly what you will write.
+Ask the user before adding or changing anything (add_task, complete_task, send_message, add_event, add_weekly); say exactly what you will write.
 Voucher codes, pickup codes, home address, locations and emergency data are not available here: they stay in the app.`;
 
 // ---------- time ----------
@@ -79,6 +79,13 @@ interface Ctx { env: Env; props: Props; store: Store; wait: (p: Promise<unknown>
 async function members(c: Ctx): Promise<{ name: string; role: string }[]> {
   const docs = await c.store.list("members");
   return docs.filter((d) => !d.data.deleted && str(d.data.name)).map((d) => ({ name: str(d.data.name).trim(), role: str(d.data.role) || "parent" }));
+}
+
+/** True when everybody named is a parent (not the whole family): such an activity needs no ride. */
+async function parentsOnly(c: Ctx, names: string[]): Promise<boolean> {
+  if (!names.length || names.includes(EVERYONE)) return false;
+  const ms = await members(c);
+  return names.every((n) => ms.find((m) => same(m.name, n))?.role === "parent");
 }
 
 /** Exact family spelling for each name, or an error that lists the names. */
@@ -270,7 +277,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "add_event", title: "הוספת אירוע ללוז", readOnly: false,
-    description: "Add a one-time event to the family schedule (a party, a doctor, a school trip, a game). Parents only. The ride for it is left open; a parent assigns a driver in the app. Confirm the details with the user first.",
+    description: "Add a one-time event to the family schedule (a party, a doctor, a school trip, a game). Parents only. If a child takes part, the ride is left open and a parent assigns a driver in the app; an event of parents only (work, a workout) needs no ride. Confirm the details with the user first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -296,6 +303,8 @@ const TOOLS: Tool[] = [
       const names = await resolveNames(c, Array.isArray(a.who) ? a.who.map(String) : [String(a.who || "")].filter(Boolean));
       if (!names.length) throw new UserError("למי האירוע? צריך לפחות שם אחד");
       const who = names.includes(EVERYONE) ? EVERYONE : names.join(", ");
+      const noRide = await parentsOnly(c, names);
+      const leg = noRide ? "none" : "";
       const day = epochDay(d);
       const now = Date.now();
       // A one-time event is a "flexible" activity with one session, as the app makes it; the same name for the
@@ -306,14 +315,55 @@ const TOOLS: Tool[] = [
       if (!match) {
         await c.store.create("activities", actKey, {
           name: title, who, kind: 1, weekday: new Date(day * 86400000).getUTCDay(), startMin: start, endMin: end,
-          place: str(a.place).trim(), defDrop: "", defPickup: "", note: "", owner: "", updatedAt: now, deleted: false,
+          place: str(a.place).trim(), defDrop: leg, defPickup: leg, walk: false, note: "", owner: "", updatedAt: now, deleted: false,
         });
       }
       await c.store.create("sessions", crypto.randomUUID(), {
-        activityKey: actKey, date: day, startMin: start, endMin: end, dropoff: "", pickup: "",
+        activityKey: actKey, date: day, startMin: start, endMin: end, dropoff: leg, pickup: leg,
         note: str(a.note).trim().slice(0, 300), cancelled: false, updatedAt: now, deleted: false,
       });
-      return `✓ נוסף ללוז: ${title} · ${who} · ${a.date} ${hm(start)}-${hm(end)}${str(a.place) ? ` · ${str(a.place)}` : ""}. מי מסיע עוד לא נקבע: משבצים באפליקציה.`;
+      return `✓ נוסף ללוז: ${title} · ${who} · ${a.date} ${hm(start)}-${hm(end)}${str(a.place) ? ` · ${str(a.place)}` : ""}.${noRide ? " בלי הסעה." : " מי מסיע עוד לא נקבע: משבצים באפליקציה."}`;
+    },
+  },
+  {
+    name: "add_weekly", title: "הוספת פעילות קבועה שבועית", readOnly: false,
+    description: "Add a weekly recurring activity to the family schedule (a class, a regular workday at the office, a weekly workout). Parents only. An activity of parents only needs no ride; if a child takes part, the ride is left open for a parent to assign in the app. Confirm the details with the user first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Activity name, in Hebrew" },
+        weekday: { type: "integer", minimum: 0, maximum: 6, description: "Day of the week: Sunday = 0 … Saturday = 6" },
+        start: { type: "string", description: "HH:MM, Israel time" },
+        end: { type: "string", description: "HH:MM (default: an hour after start)" },
+        who: { type: "array", items: { type: "string" }, description: `Exact first names, or ["${EVERYONE}"]` },
+        place: { type: "string", description: "Place name (optional)" },
+      },
+      required: ["title", "weekday", "start", "who"],
+      additionalProperties: false,
+    },
+    run: async (c, a) => {
+      if (!canEdit(c.props.role)) throw new UserError("רק הורה יכול להוסיף פעילויות ללוז.");
+      const title = str(a.title).trim().slice(0, 80);
+      if (!title) throw new UserError("חסר שם לפעילות");
+      const wd = num(a.weekday);
+      if (!Number.isInteger(wd) || wd < 0 || wd > 6) throw new UserError("היום בשבוע צריך להיות 0 (ראשון) עד 6 (שבת)");
+      const start = parseHm(a.start);
+      const end = a.end ? parseHm(a.end) : Math.min(start + 60, 23 * 60 + 59);
+      if (end <= start) throw new UserError("שעת הסיום צריכה להיות אחרי שעת ההתחלה");
+      const names = await resolveNames(c, Array.isArray(a.who) ? a.who.map(String) : [String(a.who || "")].filter(Boolean));
+      if (!names.length) throw new UserError("למי הפעילות? צריך לפחות שם אחד");
+      const who = names.includes(EVERYONE) ? EVERYONE : names.join(", ");
+      const acts = await c.store.list("activities");
+      if (acts.some((x: Doc) => !x.data.deleted && num(x.data.kind) === 0 && num(x.data.weekday) === wd && same(str(x.data.name), title) && same(str(x.data.who), who))) {
+        throw new UserError(`כבר יש ${title} ל${who} ביום ${DAYS[wd]}`);
+      }
+      const noRide = await parentsOnly(c, names);
+      const leg = noRide ? "none" : "";
+      await c.store.create("activities", crypto.randomUUID(), {
+        name: title, who, kind: 0, weekday: wd, startMin: start, endMin: end, place: str(a.place).trim(),
+        defDrop: leg, defPickup: leg, walk: false, note: "", owner: "", updatedAt: Date.now(), deleted: false,
+      });
+      return `✓ נוספה פעילות קבועה: ${title} · ${who} · כל יום ${DAYS[wd]} ${hm(start)}-${hm(end)}${str(a.place) ? ` · ${str(a.place)}` : ""}.${noRide ? " בלי הסעה." : " מי מסיע עוד לא נקבע: משבצים באפליקציה."}`;
     },
   },
   {

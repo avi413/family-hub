@@ -12,7 +12,7 @@ const val DROP_EARLY = 5
 fun needsDrive(r: Ride) = r.place.isNotBlank() && drivenRide(r)
 
 /** Someone drives (or nobody was chosen yet), so the ride needs an address. */
-fun drivenRide(r: Ride) = r.driver != ALONE && r.driver != NONE && !r.occ.activity.remote()
+fun drivenRide(r: Ride) = r.driver != ALONE && r.driver != NONE && !r.walk && !r.occ.activity.remote()
 
 /** When the car should be there: a few minutes before the start, or at the end for a pickup. */
 fun arriveTarget(r: Ride) = if (r.pickup) r.time else r.time - DROP_EARLY

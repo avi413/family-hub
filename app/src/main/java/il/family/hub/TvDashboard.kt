@@ -657,7 +657,7 @@ private fun RidesPanel(d: TvData, max: Int, modifier: Modifier) {
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                when { open -> "⚠ עוד אין מי שלוקח"; r.driver == ALONE -> if (r.pickup) "חוזר/ת לבד" else "הולך/ת לבד"; else -> "🚗 " + r.driver },
+                                when { open -> "⚠ עוד אין מי שלוקח"; r.driver == ALONE -> if (r.pickup) "חוזר/ת לבד" else "הולך/ת לבד"; else -> (if (r.walk) "👣 " else "🚗 ") + r.driver },
                                 fontSize = 13.sp, color = if (open) Tv.warn else Tv.ink2, maxLines = 1
                             )
                         }

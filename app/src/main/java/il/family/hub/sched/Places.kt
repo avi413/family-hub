@@ -29,7 +29,7 @@ private fun isParent(name: String, parents: List<String>) = parents.any { it.tri
  */
 fun Activity.drives(parents: List<String>): Boolean {
     if (kind != FIXED && kind != FLEX) return false
-    if (isEveryone() || remote()) return false
+    if (isEveryone() || remote() || walk) return false
     if (whoList(who).all { isParent(it, parents) }) return false
     return listOf(defDrop, defPickup).any { it != ALONE && it != NONE }
 }

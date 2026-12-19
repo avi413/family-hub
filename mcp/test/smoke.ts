@@ -61,7 +61,7 @@ const ok = (c: boolean, m: string) => { if (!c) fail(m); console.log("ok - " + m
 const init = await call("parent", "אבא", "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
 ok(init.result.protocolVersion === "2025-06-18" && !!init.result.instructions, "initialize");
 const list = await call("parent", "אבא", "tools/list");
-ok(list.result.tools.length === 9 && list.result.tools.every((t: any) => t.inputSchema?.type === "object"), "tools/list");
+ok(list.result.tools.length === 10 && list.result.tools.every((t: any) => t.inputSchema?.type === "object"), "tools/list");
 const notif = await handleMcp(new Request("https://x/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) }), env, ctx("parent", "אבא"));
 ok(notif.status === 202, "notification → 202");
 
@@ -96,4 +96,20 @@ const ev = await tool("parent", "אבא", "add_event", { title: "יום הולד
 const act = writes.find((x) => x.path.startsWith("activities/"));
 const ses = writes.find((x) => x.path.startsWith("sessions/"));
 ok(!ev.isError && act?.body.fields.kind.integerValue === "1" && ses?.body.fields.date.integerValue === String(day0) && ses?.body.fields.startMin.integerValue === "1020", "add_event: activity + session");
+ok(act?.body.fields.defDrop.stringValue === "" && ses?.body.fields.dropoff.stringValue === "", "a child's event leaves the ride open");
+
+writes.length = 0;
+const work = await tool("parent", "אבא", "add_event", { title: "עבודה", date: today, start: "09:00", end: "18:00", who: ["אבא"] });
+const wAct = writes.find((x) => x.path.startsWith("activities/"));
+const wSes = writes.find((x) => x.path.startsWith("sessions/"));
+ok(!work.isError && wAct?.body.fields.defDrop.stringValue === "none" && wAct?.body.fields.defPickup.stringValue === "none" && wSes?.body.fields.dropoff.stringValue === "none" && wSes?.body.fields.pickup.stringValue === "none" && work.content[0].text.includes("בלי הסעה"), "a parent-only event needs no ride");
+
+writes.length = 0;
+const weekly = await tool("parent", "אבא", "add_weekly", { title: "עבודה במשרד", weekday: 1, start: "09:00", end: "18:00", who: ["אבא"], place: "משרד" });
+const wk = writes.find((x) => x.path.startsWith("activities/"));
+ok(!weekly.isError && wk?.body.fields.kind.integerValue === "0" && wk?.body.fields.weekday.integerValue === "1" && wk?.body.fields.defDrop.stringValue === "none" && wk?.body.fields.walk.booleanValue === false && weekly.content[0].text.includes("כל יום שני"), "add_weekly: a fixed parent-only activity, no ride");
+const kidWeekly = await tool("child", "דנה", "add_weekly", { title: "חוג", weekday: 2, start: "16:00", who: ["דנה"] });
+ok(kidWeekly.isError, "a child cannot add weekly activities");
+const badDay = await tool("parent", "אבא", "add_weekly", { title: "חוג", weekday: 9, start: "16:00", who: ["דנה"] });
+ok(badDay.isError, "a bad weekday is refused");
 console.log("all good");

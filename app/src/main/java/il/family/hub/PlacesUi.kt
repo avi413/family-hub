@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import il.family.hub.data.Activity
 import il.family.hub.data.AppDb
 import il.family.hub.sched.ALONE
+import il.family.hub.sched.wantsRide
 import il.family.hub.sched.FIXED
 import il.family.hub.sched.NONE
 import il.family.hub.sched.NeedsAddress
@@ -190,31 +191,43 @@ fun PlacePicker(place: String, prefillName: String, required: Boolean, onPlace: 
 }
 
 /**
- * "How do they get there?" for an activity: someone drives (needs a place with an address and who brings/collects),
- * on their own, at home or online (no rides, no address).
+ * "How do they get there?" for an activity. For children: someone drives (needs a place with an address and who brings
+ * or collects), walks with them (an escort, no drive time), they go alone, or it is at home / online. For a parent-only
+ * activity (work, a workout) nothing is needed by default; "needs a ride" is an opt-in.
+ * [onWalk] null = no walking option (kindergarten frames).
  */
 @Composable
 fun TravelSection(
     activityName: String, place: String, drop: String, pickup: String, known: List<String>, parents: List<String>,
     dropLabel: String, pickupLabel: String,
-    onPlace: (String) -> Unit, onDrop: (String) -> Unit, onPickup: (String) -> Unit
+    onPlace: (String) -> Unit, onDrop: (String) -> Unit, onPickup: (String) -> Unit,
+    parentOnly: Boolean = false, walk: Boolean = false, onWalk: ((Boolean) -> Unit)? = null
 ) {
     val isRemote = Activity(key = "", name = activityName, who = "", kind = FIXED, place = place).remote()
     val initialMode = when {
         isRemote -> if (place.contains("בית")) "home" else "online"
+        parentOnly -> if (wantsRide(drop) || wantsRide(pickup)) "drive" else "none"
+        walk && onWalk != null && listOf(drop, pickup).any { it != ALONE && it != NONE } -> "walk"
         listOf(drop, pickup).any { it != ALONE && it != NONE } -> "drive"
         else -> "alone"
     }
-    var mode by remember { mutableStateOf(initialMode) }
+    var mode by remember(parentOnly) { mutableStateOf(initialMode) }
+    val options = when {
+        parentOnly -> listOf("✅ אין צורך בהסעה" to "none", "🚗 צריך הסעה" to "drive")
+        onWalk != null -> listOf("🚗 מסיעים" to "drive", "👣 ברגל עם מלווה" to "walk", "🚶 לבד" to "alone", "🏠 בבית" to "home", "💻 אונליין" to "online")
+        else -> listOf("🚗 מסיעים" to "drive", "🚶 לבד" to "alone", "🏠 בבית" to "home", "💻 אונליין" to "online")
+    }
     Text("איך מגיעים?", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Chips(listOf("🚗 מסיעים" to "drive", "🚶 לבד" to "alone", "🏠 בבית" to "home", "💻 אונליין" to "online"), mode) { m ->
+    Chips(options, mode) { m ->
         mode = m
+        onWalk?.invoke(m == "walk")
         when (m) {
-            "drive" -> {
+            "drive", "walk" -> {
                 if (isRemote) onPlace("")
                 if (drop == ALONE || drop == NONE) onDrop("")
                 if (pickup == ALONE || pickup == NONE) onPickup("")
             }
+            "none" -> { onDrop(NONE); onPickup(NONE) }
             "alone" -> { if (isRemote) onPlace(""); onDrop(ALONE); onPickup(ALONE) }
             "home" -> { onPlace("בבית"); onDrop(NONE); onPickup(NONE) }
             "online" -> { onPlace("אונליין"); onDrop(NONE); onPickup(NONE) }
@@ -226,7 +239,13 @@ fun TravelSection(
             PersonPicker(dropLabel, drop, known, parents, onDrop)
             PersonPicker(pickupLabel, pickup, known, parents, onPickup)
         }
-        "alone" -> {
+        "walk" -> {
+            PlacePicker(place, activityName, required = false, onPlace = onPlace)
+            PersonPicker("מי מלווה ברגל (הלוך)", drop, known, parents, onDrop)
+            PersonPicker("מי מלווה ברגל (חזור)", pickup, known, parents, onPickup)
+            Text("ברגל: בלי כתובת ובלי חישוב זמן נסיעה. עדיין מופיע אם אין מי שמלווה.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        "none", "alone" -> {
             PlacePicker(place, activityName, required = false, onPlace = onPlace)
             Text("אין הסעות ולא צריך כתובת. אפשר לבחור מקום כדי שיופיע בלוז.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

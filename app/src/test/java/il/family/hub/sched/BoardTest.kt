@@ -88,4 +88,40 @@ class BoardTest {
         assertEquals(1, b.slots.getValue("אבא").size)
         assertEquals("נועה", b.rides.first().who) // the parent drives, only the child needs a ride
     }
+
+    @Test fun parentOnlyActivityNeedsNoRideByDefault() {
+        // not decided ("") and "none" both mean: nobody has to drive a parent
+        assertTrue(buildDay(tuesday, listOf(gym), emptyList(), members).rides.isEmpty())
+        val work = gym.copy(key = "w", name = "עבודה", defDrop = NONE, defPickup = NONE)
+        assertTrue(buildDay(tuesday, listOf(work), emptyList(), members).rides.isEmpty())
+        assertEquals(1, buildDay(tuesday, listOf(work), emptyList(), members).slots.getValue("אבא").size)
+    }
+
+    @Test fun parentCanAskForARide() {
+        val car = gym.copy(key = "c", name = "טסט לרכב", defDrop = "אמא", defPickup = NONE)
+        val b = buildDay(tuesday, listOf(car), emptyList(), members)
+        assertEquals(1, b.rides.size)
+        assertEquals("אבא", b.rides[0].who)
+        assertEquals("אמא", b.rides[0].driver)
+        assertTrue(!b.rides[0].pickup)
+    }
+
+    @Test fun walkingWithAnEscortIsNotADrive() {
+        val school = football.copy(key = "w", name = "צופים", defDrop = "אבא", defPickup = "אבא", walk = true)
+        val b = buildDay(tuesday, listOf(school), emptyList(), members)
+        assertEquals(2, b.rides.size)
+        assertTrue(b.rides.all { it.walk && it.driver == "אבא" })
+        assertTrue(b.rides.none { drivenRide(it) || needsDrive(it) })
+        assertTrue(!school.drives(listOf("אבא", "אמא")))
+        // the same activity by car is a drive
+        assertTrue(buildDay(tuesday, listOf(football), emptyList(), members).rides.all { drivenRide(it) })
+        // and a walk with nobody chosen is still open, so the warning shows
+        val open = school.copy(defDrop = "", defPickup = "")
+        assertTrue(buildDay(tuesday, listOf(open), emptyList(), members).rides.all { it.open && it.walk })
+    }
+
+    @Test fun wantsRideMeansAPersonWasNamed() {
+        assertTrue(wantsRide("אמא"))
+        assertTrue(!wantsRide("") && !wantsRide(NONE) && !wantsRide(ALONE))
+    }
 }

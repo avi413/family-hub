@@ -97,7 +97,11 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Addresses are never guessed: `PlaceEditDialog` searches (Android Geocoder, 5 results near home/town) and the parent
   picks one, or uses "📍 אני שם עכשיו" (fused location, reverse geocoded), and can check it on the map.
 - "How do they get there?" (`TravelSection`, in the activity and frame editors): drive (needs a place, drivers),
-  alone (ALONE/ALONE), at home ("בבית") or online ("אונליין") → NONE/NONE. `Activity.drives(parents)` decides
+  walk with an escort (`Activity.walk`, Room v8: an escort is still needed, so "no driver" warns, but no address and no
+  drive time: `drivenRide`/`drives` skip it; shown "👣"), alone (ALONE/ALONE), at home ("בבית") or online ("אונליין")
+  → NONE/NONE. **A parent-only activity (work, a workout) needs no ride by default** (the editor starts at "אין צורך
+  בהסעה" = NONE/NONE; "צריך הסעה" is an opt-in): `buildDay` makes a ride for parents only when a person is named
+  (`wantsRide`). The MCP `add_event` / `add_weekly` write NONE for parent-only activities. `Activity.drives(parents)` decides
   whether an address is needed; `needsAddress()` lists what is missing (Settings → "מקומות וכתובות", `FixDialog`:
   add address, pick a saved place, or mark alone/no ride). Home ride rows show "📍 אין כתובת · להוספה".
 - School rides: `buildDay(..., school)` makes rides to the first lesson and from the last one from each child's
@@ -170,7 +174,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   and calls Firestore REST as that user, so the security rules apply (no admin credential anywhere).
 - MCP: Streamable HTTP, stateless JSON (no sessions/SSE), protocol versions up to 2026-07-28. Tools: get_family,
   get_schedule (reads `config/week`), list_tasks, add_task, complete_task, send_message, add_event (parents: a FLEX
-  activity + one session, ride left open), list_vouchers, list_deliveries. Never exposed: voucher/pickup codes,
+  activity + one session, ride left open unless only parents take part), add_weekly (parents: a FIXED weekly activity), list_vouchers, list_deliveries. Never exposed: voucher/pickup codes,
   locations, emergency, home address. Agent-written chat docs carry `via: "agent"` (chat shows "🤖 דרך סוכן AI") and
   are pushed through the family's push script like the app does. A child gets only their own schedule.
 - `config/week` (`AgentWeek.kt`): parents' phones publish the next 7 days of `buildDay` (people/slots, rides with
@@ -181,7 +185,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   only when GitHub secrets CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID exist; creates KV `family-hub-mcp-oauth`;
   puts GOOGLE_CLIENT_ID/SECRET as Worker secrets; prints the URL in the job summary). No rules change was needed.
 
-## Data model (Firestore `families/{code}/…`, mirrored to Room v7)
+## Data model (Firestore `families/{code}/…`, mirrored to Room v8)
 - `access/{uid}` {role, name, joinedAt, device?}: roles `admin | parent | child | viewer` (`Role` in `Access.kt`).
   canEdit = admin|parent; canSeeMoney = admin|parent|child. `invites/{code}`: one-time, 7 days.
 - `coupons`, `deliveries`: from `SmsParser`/AI; coupon `log` = tab-separated `time\twho\twhat` lines (history).
@@ -266,7 +270,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Calls: `CallRingService` rings (sound only when not silent/vibrate/DND). A parent's call (`fromRole` "parent" in
   the chat doc) plays its recording at once at ringer volume; any other call waits for "▶ להשמיע".
   `CallReplyReceiver` sends "אני בא/ה" / "עוד 5 דקות" from the notification.
-- `data/Db.kt`: Room entities/DAOs (version 7, destructive migration: Firestore is the source of truth).
+- `data/Db.kt`: Room entities/DAOs (version 8, destructive migration: Firestore is the source of truth).
 
 ## Known issues / next steps
 - TV pairing works (the code was shown with its halves swapped in RTL; fixed, and the phone also accepts a swapped code).

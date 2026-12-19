@@ -90,6 +90,8 @@ data class Activity(
     /** "" = not decided, "alone", or a person's name */
     val defDrop: String = "",
     val defPickup: String = "",
+    /** The way there is on foot with an escort (no car, no drive time); the escort is the one in defDrop / defPickup */
+    val walk: Boolean = false,
     /** School lessons: equipment to bring */
     val note: String = "",
     val updatedAt: Long = 0,
@@ -359,7 +361,7 @@ interface BirthdayDao {
     suspend fun delete(b: Birthday)
 }
 
-@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class, Chore::class, ChoreItem::class, Birthday::class], version = 7, exportSchema = false)
+@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class, Chore::class, ChoreItem::class, Birthday::class], version = 8, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun coupons(): CouponDao
     abstract fun deliveries(): DeliveryDao
