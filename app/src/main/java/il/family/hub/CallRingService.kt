@@ -51,12 +51,19 @@ class CallRingService : Service() {
                     if (f != null) Intercom.playAndWait(f)
                     NotificationManagerCompat.from(this@CallRingService).notify(nid, Intercom.notification(this@CallRingService, m, Intercom.LIVE_CHANNEL, hasVoice = f != null))
                 } else {
-                    if (Intercom.maySound(this@CallRingService)) chime()
-                    val f = withContext(Dispatchers.IO) { Intercom.voiceFile(this@CallRingService, id) }
+                    val (f, fromParent) = withContext(Dispatchers.IO) { Intercom.callInfo(this@CallRingService, id) }
+                    val sound = Intercom.maySound(this@CallRingService)
                     if (f != null) {
                         ready[id] = f
                         NotificationManagerCompat.from(this@CallRingService).notify(nid, Intercom.notification(this@CallRingService, m, Intercom.LIVE_CHANNEL, hasVoice = true))
                     }
+                    if (sound && fromParent && f != null) {
+                        // A parent's call: a short beep and the recording right away, at ringer volume
+                        // (never on silent, vibrate or Do Not Disturb: then it waits for "להשמיע").
+                        beep()
+                        Intercom.played.add(id)
+                        Intercom.playAndWait(f, AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    } else if (sound) chime()
                 }
             } catch (_: Exception) {
             } finally {
@@ -65,6 +72,15 @@ class CallRingService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    private suspend fun beep() {
+        try {
+            val t = android.media.ToneGenerator(android.media.AudioManager.STREAM_RING, 90)
+            t.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 500)
+            delay(800)
+            t.release()
+        } catch (_: Exception) { }
     }
 
     /** A short, clear sound at ringer volume (so silent and vibrate are respected by the volume itself too). */

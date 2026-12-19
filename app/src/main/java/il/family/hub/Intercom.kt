@@ -150,7 +150,11 @@ object Intercom {
                 voiceError = e.message.orEmpty()
             }
         }
-        val ok = FamilyChat.send(ctx, text, kind = "call", to = to, extra = if (voiceId.isNotEmpty()) mapOf("voiceId" to voiceId) else emptyMap())
+        // A parent's call is played at once on the child's phone; anyone else's waits for a tap.
+        val role = if (Access.role.value.canEdit()) "parent" else "child"
+        val extra = mutableMapOf<String, Any>("fromRole" to role)
+        if (voiceId.isNotEmpty()) extra["voiceId"] = voiceId
+        val ok = FamilyChat.send(ctx, text, kind = "call", to = to, extra = extra)
         val who = to.joinToString(", ")
         return when {
             !ok -> "הקריאה לא נשלחה. בדקו חיבור"
@@ -161,22 +165,27 @@ object Intercom {
     }
 
     /** The voice clip of a call, saved to a temporary file (null when there is none). */
-    suspend fun voiceFile(ctx: Context, chatId: String): File? {
-        val fam = Sync.familyRef(ctx) ?: return null
+    suspend fun voiceFile(ctx: Context, chatId: String): File? = callInfo(ctx, chatId).first
+
+    /** The call's recording (null when there is none) and whether a parent made the call. */
+    suspend fun callInfo(ctx: Context, chatId: String): Pair<File?, Boolean> {
+        val fam = Sync.familyRef(ctx) ?: return null to false
         return try {
-            val vid = fam.collection("chat").document(chatId).get().await().getString("voiceId")?.takeIf { it.isNotBlank() } ?: return null
-            val data = fam.collection("voice").document(vid).get().await().getString("data") ?: return null
-            File(ctx.cacheDir, "voice_$vid.m4a").apply { writeBytes(Base64.decode(data, Base64.DEFAULT)) }
+            val doc = fam.collection("chat").document(chatId).get().await()
+            val parent = doc.getString("fromRole") == "parent"
+            val vid = doc.getString("voiceId")?.takeIf { it.isNotBlank() } ?: return null to parent
+            val data = fam.collection("voice").document(vid).get().await().getString("data") ?: return null to parent
+            File(ctx.cacheDir, "voice_$vid.m4a").apply { writeBytes(Base64.decode(data, Base64.DEFAULT)) } to parent
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            null
+            null to false
         }
     }
 
     /** Plays a clip (media volume) and returns when it ends (or after 20 seconds). */
-    suspend fun playAndWait(file: File) {
-        val mp = play(file) ?: return
+    suspend fun playAndWait(file: File, usage: Int = AudioAttributes.USAGE_MEDIA) {
+        val mp = play(file, usage) ?: return
         try {
             kotlinx.coroutines.withTimeoutOrNull(20_000) {
                 kotlinx.coroutines.suspendCancellableCoroutine<Unit> { c ->
@@ -189,9 +198,9 @@ object Intercom {
         }
     }
 
-    fun play(file: File): MediaPlayer? = try {
+    fun play(file: File, usage: Int = AudioAttributes.USAGE_MEDIA): MediaPlayer? = try {
         MediaPlayer().apply {
-            setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            setAudioAttributes(AudioAttributes.Builder().setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             setDataSource(file.absolutePath)
             prepare()
             start()
