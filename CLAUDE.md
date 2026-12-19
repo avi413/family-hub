@@ -100,8 +100,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Background: `SyncWorker`, `ReminderWorker` (also update notice), `ActivityReminderWorker` (school alerts, widget
   refresh every 15 min; on the TV shows them as overlays). Widgets: `FamilyWidget.kt` (cards) and `BoardWidget.kt`
   ("לוח המראות" list); refresh both with `updateWidgets(ctx)`.
-- Calls: `CallRingService` rings (short sound only when not silent/vibrate/DND), the recording plays only after
-  "▶ להשמיע"; `CallReplyReceiver` sends "אני בא/ה" / "עוד 5 דקות" from the notification.
+- Calls: `CallRingService` rings (sound only when not silent/vibrate/DND). A parent's call (`fromRole` "parent" in
+  the chat doc) plays its recording at once at ringer volume; any other call waits for "▶ להשמיע".
+  `CallReplyReceiver` sends "אני בא/ה" / "עוד 5 דקות" from the notification.
 - `data/Db.kt`: Room entities/DAOs (version 7, destructive migration: Firestore is the source of truth).
 
 ## Known issues / next steps
