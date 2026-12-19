@@ -122,7 +122,9 @@ fun Board(onClose: (() -> Unit)?, tv: Boolean = false) {
     var offset by remember { mutableIntStateOf(0) }
     val day = today + offset
     val isToday = offset == 0
-    val board = remember(day, activities, sessions, members) { buildDay(day, activities, sessions, peopleOf(members)) }
+    LaunchedEffect(Unit) { Places.pullIfOld(ctx) }
+    val book by Places.book.collectAsState()
+    val board = remember(day, activities, sessions, members, book) { buildDay(day, activities, sessions, peopleOf(members), book.school) }
     val busy = board.people.filter { board.slots[it].orEmpty().isNotEmpty() }
     val free = board.people.filter { board.slots[it].orEmpty().isEmpty() }
     val dayChores = remember(day, chores, choreItems) { choreOccurrences(chores, choreItems, day, day) }

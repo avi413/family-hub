@@ -9,7 +9,10 @@ data class Leave(val leaveMin: Int, val travelMin: Int, val delayMin: Int, val t
 const val DROP_EARLY = 5
 
 /** A ride that needs a drive estimate: there is a place, and someone drives (or nobody was chosen yet). */
-fun needsDrive(r: Ride) = r.place.isNotBlank() && r.driver != ALONE && r.driver != NONE && !r.occ.activity.remote()
+fun needsDrive(r: Ride) = r.place.isNotBlank() && drivenRide(r)
+
+/** Someone drives (or nobody was chosen yet), so the ride needs an address. */
+fun drivenRide(r: Ride) = r.driver != ALONE && r.driver != NONE && !r.occ.activity.remote()
 
 /** When the car should be there: a few minutes before the start, or at the end for a pickup. */
 fun arriveTarget(r: Ride) = if (r.pickup) r.time else r.time - DROP_EARLY

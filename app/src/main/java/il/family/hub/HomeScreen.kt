@@ -125,7 +125,10 @@ fun HomeScreen(
     val today = LocalDate.now().toEpochDay()
     var offset by remember { mutableIntStateOf(0) }
     val day = today + offset
-    val board = remember(day, activities, sessions, members) { buildDay(day, activities, sessions, peopleOf(members)) }
+    LaunchedEffect(Unit) { Places.pullIfOld(ctx) }
+    val book by Places.book.collectAsState()
+    val board = remember(day, activities, sessions, members, book) { buildDay(day, activities, sessions, peopleOf(members), book.school) }
+    var fixRide by remember { mutableStateOf<Ride?>(null) }
     val me = remember(members) { Alerts.meKey(ctx)?.let { k -> members.firstOrNull { it.key == k }?.name } }
     var editRide by remember { mutableStateOf<Ride?>(null) }
     var calling by remember { mutableStateOf(false) }
@@ -258,6 +261,10 @@ fun HomeScreen(
                                 val wet = wx?.hourAt(day, r.time)?.takeIf { it.rain >= 50 }?.let { "☔ גשם ${it.rain}%" }.orEmpty()
                                 val sub = listOf(r.place, wet).filter { it.isNotBlank() }.joinToString(" · ")
                                 if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                if (canEdit && !past && drivenRide(r) && book.find(r.place) == null) Text(
+                                    "📍 אין כתובת · להוספה", fontSize = 12.sp, color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.clickable { fixRide = r }
+                                )
                                 val lv = if (!past && needsDrive(r)) leaves[Routes.id(day, r)] else null
                                 if (lv != null) {
                                     val late = offset == 0 && nowMin >= lv.leaveMin
@@ -351,6 +358,7 @@ fun HomeScreen(
     }
 
     if (calling) IntercomDialog(members) { calling = false }
+    fixRide?.let { r -> RidePlaceFix(r) { fixRide = null } }
     editRide?.let { r ->
         RideDialog(r, members, onDismiss = { editRide = null }, onNoRides = {
             editRide = null
@@ -380,7 +388,8 @@ private fun RideDialog(r: Ride, members: List<Member>, onDismiss: () -> Unit, on
                 Text("${dayLabel(r.occ.date)} · ${hm(r.time)}" + if (r.place.isNotBlank()) " · ${r.place}" else "", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 PersonPicker(if (r.pickup) "מי אוסף" else "מי מביא", driver, members.map { it.name }, parents) { driver = it }
                 Text("משנה רק את היום הזה. לשינוי קבוע ערכו את החוג בלשונית לוז.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = onNoRides, modifier = Modifier.fillMaxWidth()) { Text("🏠 מהבית או אונליין · בלי הסעות בכלל") }
+                if (r.occ.activity.key.startsWith("school-")) Text("הדרך הקבועה לבית הספר: הגדרות ← מקומות וכתובות.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else OutlinedButton(onClick = onNoRides, modifier = Modifier.fillMaxWidth()) { Text("🏠 מהבית או אונליין · בלי הסעות בכלל") }
             }
         },
         confirmButton = { Button(onClick = { onSave(driver) }) { Text("שמירה") } },

@@ -24,7 +24,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `curl -s "https://api.github.com/repos/avi413/family-hub/actions/runs?per_page=1"`.
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`.
 - Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`.
 - Signing: fixed `app/debug.keystore` (public; see Security below). `applicationId` is `Il.family.hub` (capital I,
   must match Firebase). Kotlin package is `il.family.hub`. minSdk 26, target/compile 35.
@@ -88,6 +88,23 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - `sched/Leave.kt`: arrive `DROP_EARLY` (5) minutes before a drop, on time for a pickup; skips ALONE/NONE/remote.
 - Shown: Home ride rows ("🚗 לצאת ב-…", red once late), TV departures ("🚗 יציאה …"), TV pop-up at leave time,
   driver's notification 20 min before leave time (`Alerts.leaveOn`, with ☔ when rain is expected). Drive is from home.
+
+## Places and addresses (end to end)
+- Saved places (`Places.kt`, `sched/Places.kt`): `config/places {list: {id: {name, address, lat, lon}}, school:
+  {child: {place, drop, pickup}}}` (existing config rule). An activity is linked to a place by its `place` text =
+  the place's `name` (case-insensitive), so frames (all days) and old activities link without a schema change.
+  Renaming a place renames it in activities and school ways.
+- Addresses are never guessed: `PlaceEditDialog` searches (Android Geocoder, 5 results near home/town) and the parent
+  picks one, or uses "📍 אני שם עכשיו" (fused location, reverse geocoded), and can check it on the map.
+- "How do they get there?" (`TravelSection`, in the activity and frame editors): drive (needs a place, drivers),
+  alone (ALONE/ALONE), at home ("בבית") or online ("אונליין") → NONE/NONE. `Activity.drives(parents)` decides
+  whether an address is needed; `needsAddress()` lists what is missing (Settings → "מקומות וכתובות", `FixDialog`:
+  add address, pick a saved place, or mark alone/no ride). Home ride rows show "📍 אין כתובת · להוספה".
+- School rides: `buildDay(..., school)` makes rides to the first lesson and from the last one from each child's
+  `SchoolWay` (default NONE = none), on a made-up activity `schoolKey(child)` ("school-<child>"); a one-day change is
+  a normal session with that key. Every `buildDay` caller passes `Places.book.value.school`.
+- `Routes` drives only to saved places (`Places.book.find(r.place)`); `Routes.id` includes the place's coordinates.
+  `Routes.locate` (geocoder guess) is only for delivery pickup points (`Nearby`).
 
 ## Data model (Firestore `families/{code}/…`, mirrored to Room v7)
 - `access/{uid}` {role, name, joinedAt, device?}: roles `admin | parent | child | viewer` (`Role` in `Access.kt`).

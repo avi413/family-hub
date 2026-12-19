@@ -30,6 +30,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
         // The family TV shows every reminder the admin has set, for the whole family, over whatever is on the screen.
         val tv = Access.display(c)
         try { WeatherRepo.refresh(c) } catch (_: Exception) { }
+        try { Places.pullIfOld(c) } catch (_: Exception) { }
         if (tv) {
             if (!TvOverlay.allowed(c)) return Result.success()
             try { Alerts.pullShared(c) } catch (_: Exception) { }
@@ -184,7 +185,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
         // Time to leave: to the driver, from home, with the traffic expected at that hour.
         if (!tv && me != null && me.role == "parent" && Alerts.leaveOn(c)) {
             val nowMin = LocalTime.now(zone).let { it.hour * 60 + it.minute }
-            val board = buildDay(today, acts, sess, db.members().everything().map { it.name to it.role })
+            val board = buildDay(today, acts, sess, db.members().everything().map { it.name to it.role }, Places.book.value.school)
             try { Routes.refresh(c, today, board.rides, nowMin) } catch (_: Exception) { }
             for (r in board.rides) {
                 if (!r.driver.trim().equals(me.name.trim(), true)) continue
@@ -208,7 +209,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
             val w = WeatherRepo.wx.value
             if (w != null && nowMin in (6 * 60 + 30)..(9 * 60) && !prefs.getBoolean(k, false)) {
                 val members = db.members().everything().map { it.name to it.role }
-                val t = tips(buildDay(today, acts, sess, members), w, nowMin).filter { it.key !in WeatherRepo.hidden.value }
+                val t = tips(buildDay(today, acts, sess, members, Places.book.value.school), w, nowMin).filter { it.key !in WeatherRepo.hidden.value }
                 if (t.isNotEmpty()) {
                     prefs.edit().putBoolean(k, true).apply()
                     if (tv) TvOverlay.show(c, t[0].icon, "מזג האוויר היום", t.take(2).joinToString("\n") { it.text }, TvOverlay.TEAL, 30_000)

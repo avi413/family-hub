@@ -65,7 +65,11 @@ private fun same(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = 
  * Builds the day of the family. [members] are (name, role) pairs with role "parent" or "child";
  * children come first. Rides are only for children (a parent drives themselves).
  */
-fun buildDay(day: Long, activities: List<Activity>, sessions: List<Session>, members: List<Pair<String, String>>): DayBoard {
+fun buildDay(
+    day: Long, activities: List<Activity>, sessions: List<Session>, members: List<Pair<String, String>>,
+    /** How each child gets to school (rides to and from the school day); none by default. */
+    school: Map<String, SchoolWay> = emptyMap()
+): DayBoard {
     val wd = weekdayOf(day)
     val parents = members.filter { it.second == "parent" }.map { it.first }
     val ordered = members.sortedBy { if (it.second == "child") 0 else 1 }.map { it.first }
@@ -78,7 +82,8 @@ fun buildDay(day: Long, activities: List<Activity>, sessions: List<Session>, mem
         val out = mutableListOf<Slot>()
         val lessons = if (offOn(day, p, "school", activities) != null) emptyList()
         else activities.filter { it.kind == SCHOOL && it.weekday == wd && same(it.who, p) && it.startMin >= 0 && it.endMin > it.startMin }
-        if (lessons.isNotEmpty()) out += Slot(p, "בית ספר", "", lessons.minOf { it.startMin }, lessons.maxOf { it.endMin }, school = true)
+        val way = school.entries.firstOrNull { same(it.key, p) }?.value
+        if (lessons.isNotEmpty()) out += Slot(p, "בית ספר", way?.place.orEmpty(), lessons.minOf { it.startMin }, lessons.maxOf { it.endMin }, school = true)
         for (o in occs) {
             if (o.activity.includes(p)) out += Slot(p, o.activity.name, o.activity.place, o.startMin, o.endMin, school = o.activity.key.startsWith("frame-"), occ = o)
         }
@@ -94,6 +99,19 @@ fun buildDay(day: Long, activities: List<Activity>, sessions: List<Session>, mem
         val w = kids.joinToString(", ")
         if (o.dropoff != NONE) rides += Ride(o, false, o.startMin, w, o.activity.name, o.activity.place, o.dropoff)
         if (o.pickup != NONE) rides += Ride(o, true, o.endMin, w, o.activity.name, o.activity.place, o.pickup)
+    }
+    // School: rides to the first lesson and from the last one, as set for the child (a day can be changed alone).
+    for (p in people) {
+        if (parents.any { same(it, p) }) continue
+        val day0 = slots[p]?.firstOrNull { it.school && it.occ == null } ?: continue
+        val way = school.entries.firstOrNull { same(it.key, p) }?.value ?: continue
+        if (way.drop == NONE && way.pickup == NONE) continue
+        val act = Activity(key = schoolKey(p), name = "בית הספר", who = p, kind = SCHOOL, place = way.place, defDrop = way.drop, defPickup = way.pickup)
+        val k = sessionKey(act.key, day)
+        val ses = sessions.firstOrNull { it.key == k }
+        val o = Occ(k, act, ses, day, day0.start, day0.end, ses?.dropoff ?: way.drop, ses?.pickup ?: way.pickup, false, "")
+        if (o.dropoff != NONE) rides += Ride(o, false, day0.start, p, "בית הספר", way.place, o.dropoff)
+        if (o.pickup != NONE) rides += Ride(o, true, day0.end, p, "בית הספר", way.place, o.pickup)
     }
     rides.sortBy { it.time }
 

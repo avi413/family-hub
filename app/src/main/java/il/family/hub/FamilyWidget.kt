@@ -88,7 +88,8 @@ class FamilyWidget : GlanceAppWidget() {
         val today = LocalDate.now().toEpochDay()
         val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
         val members = db.members().everything()
-        val board = buildDay(today, db.activities().everything(), db.sessions().everything(), members.map { it.name to it.role })
+        Places.load(context)
+        val board = buildDay(today, db.activities().everything(), db.sessions().everything(), members.map { it.name to it.role }, Places.book.value.school)
         val people = board.people.map { p ->
             val slots = board.slots[p].orEmpty()
             WPerson(p, statusText(slots, nowMin, true).first, storeColors(p).first(), nowAndNext(slots, nowMin).first != null)

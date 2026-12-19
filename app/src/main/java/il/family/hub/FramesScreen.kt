@@ -118,7 +118,7 @@ private fun FrameDialog(initial: Frame?, members: List<Member>, onDismiss: () ->
                 Text("סוג", fontWeight = FontWeight.Bold)
                 Chips(listOf("גן" to "גן", "מעון" to "מעון", "צהרון" to "צהרון", "בית ספר" to "בית ספר"), name) { name = it }
                 OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("שם (למשל גן שקד)") }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
-                OutlinedTextField(value = place, onValueChange = { place = it }, singleLine = true, label = { Text("כתובת או מקום") }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
+
                 Text("ימים", fontWeight = FontWeight.Bold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (d in 0..5) FilterChip(
@@ -132,8 +132,10 @@ private fun FrameDialog(initial: Frame?, members: List<Member>, onDismiss: () ->
                     Text("יום שישי", fontWeight = FontWeight.Bold)
                     TimeRow(friStart, friEnd, { friStart = it }, { friEnd = it })
                 }
-                PersonPicker("מי מביא בבוקר (קבוע)", drop, members.map { it.name }, parents) { drop = it }
-                PersonPicker("מי אוסף (קבוע)", pickup, members.map { it.name }, parents) { pickup = it }
+                TravelSection(
+                    name, place, drop, pickup, members.map { it.name }, parents, "מי מביא בבוקר (קבוע)", "מי אוסף (קבוע)",
+                    onPlace = { place = it }, onDrop = { drop = it }, onPickup = { pickup = it }
+                )
                 if (initial != null) TextButton(onClick = { confirmDelete = true }) { Text("מחיקת המסגרת", color = MaterialTheme.colorScheme.error) }
             }
         },

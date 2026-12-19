@@ -73,14 +73,16 @@ class BoardWidget : GlanceAppWidget() {
         val members = db.members().everything().map { it.name to it.role }
         val acts = db.activities().everything()
         val sess = db.sessions().everything()
-        val board = buildDay(today, acts, sess, members)
+        Places.load(context)
+        val ways = Places.book.value.school
+        val board = buildDay(today, acts, sess, members, ways)
         var rows = departures(board).filter { it.doneAt > nowMin }
         var day = today
         var people = board.people
         var shownBoard = board
         // Nothing more today: show tomorrow.
         if (rows.isEmpty()) {
-            val t = buildDay(today + 1, acts, sess, members)
+            val t = buildDay(today + 1, acts, sess, members, ways)
             rows = departures(t)
             day = today + 1
             people = t.people

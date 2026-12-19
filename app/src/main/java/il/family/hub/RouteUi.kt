@@ -59,23 +59,7 @@ fun RouteCard() {
         Text(if (hasKey) "2. TomTom מחובר ✓" else "2. חיבור ל-TomTom (חינם, בלי כרטיס אשראי)", fontSize = 14.sp)
         OutlinedButton(onClick = { keyOpen = true }, enabled = home != null) { Text(if (hasKey) "החלפת מפתח" else "חיבור TomTom") }
         if (problem.isNotBlank()) Text("⚠ $problem", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
-        if (home != null && hasKey) {
-            // How the places of the activities were found, so a wrong match can be fixed in the activity.
-            val places = remember(activities, leaves, redo) {
-                activities.filter { it.kind != il.family.hub.sched.VACATION && it.place.isNotBlank() }.map { it.place.trim() }.distinct().take(12)
-            }
-            if (places.isNotEmpty()) {
-                Text("מקומות הפעילויות:", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                for (pl in places) {
-                    val found = Routes.placeLabel(ctx, pl)
-                    Text(
-                        when (found) { null -> "📍 $pl: יחושב בהסעה הקרובה"; "" -> "❗ $pl: לא נמצא. כדאי לכתוב בפעילות כתובת מלאה"; else -> "📍 $pl → $found" },
-                        fontSize = 13.sp, color = if (found == "") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                TextButton(onClick = { Routes.forgetPlaces(ctx); redo++ }) { Text("לחפש את המקומות מחדש") }
-            }
-        }
+        Text("הכתובות של בית הספר, הגן והחוגים: בכרטיס ״מקומות וכתובות״ כאן למטה.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(Routes.CREDIT, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (homeOpen) HomeDialog { homeOpen = false }

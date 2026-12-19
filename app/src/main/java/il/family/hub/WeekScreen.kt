@@ -235,12 +235,11 @@ private fun ActivityDialog(
                     OutlinedButton(onClick = { pickDate(ctx, date) { date = it } }) { Text(dayLabel(date)) }
                 }
                 TimeRow(start, end, { start = it }, { end = it })
-                OutlinedTextField(
-                    value = place, onValueChange = { place = it }, label = { Text("מקום (לא חובה)") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                TravelSection(
+                    name, place, drop, pickup, known, parents,
+                    if (kind == FIXED) "מי מביא (ברירת מחדל)" else "מי מביא", if (kind == FIXED) "מי אוסף (ברירת מחדל)" else "מי אוסף",
+                    onPlace = { place = it }, onDrop = { drop = it }, onPickup = { pickup = it }
                 )
-                PersonPicker(if (kind == FIXED) "מי מביא (ברירת מחדל)" else "מי מביא", drop, known, parents) { drop = it }
-                PersonPicker(if (kind == FIXED) "מי אוסף (ברירת מחדל)" else "מי אוסף", pickup, known, parents) { pickup = it }
                 if (editing) {
                     TextButton(onClick = { onDelete(initial!!) }) {
                         Text("מחיקת הפעילות וכל המופעים שלה", color = MaterialTheme.colorScheme.error)

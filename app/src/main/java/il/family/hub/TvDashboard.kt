@@ -201,8 +201,10 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
     val today = remember(nowMin) { LocalDate.now().toEpochDay() }
     val day = today + offset
     val isToday = offset == 0
-    val board = remember(day, activities, sessions, members) { buildDay(day, activities, sessions, peopleOf(members)) }
-    val tomorrow = remember(day, activities, sessions, members) { buildDay(day + 1, activities, sessions, peopleOf(members)) }
+    LaunchedEffect(Unit) { while (true) { Places.pull(ctx); delay(30 * 60_000L) } }
+    val book by Places.book.collectAsState()
+    val board = remember(day, activities, sessions, members, book) { buildDay(day, activities, sessions, peopleOf(members), book.school) }
+    val tomorrow = remember(day, activities, sessions, members, book) { buildDay(day + 1, activities, sessions, peopleOf(members), book.school) }
     val busy = board.people.filter { board.slots[it].orEmpty().isNotEmpty() }
     val free = board.people.filter { board.slots[it].orEmpty().isEmpty() }
     val colorOf = remember(board.people) { board.people.withIndex().associate { (i, p) -> p to Tv.people[i % Tv.people.size] } }

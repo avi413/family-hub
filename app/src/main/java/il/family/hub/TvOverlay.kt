@@ -142,7 +142,8 @@ object TvOverlay {
         val today = LocalDate.now().toEpochDay()
         val now = LocalTime.now().let { it.hour * 60 + it.minute }
         val members = db.members().everything()
-        val board = buildDay(today, db.activities().everything(), db.sessions().everything(), members.map { it.name to it.role })
+        Places.load(ctx)
+        val board = buildDay(today, db.activities().everything(), db.sessions().everything(), members.map { it.name to it.role }, Places.book.value.school)
         val p = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
         val seen = p.getString("tv_rides_shown", "").orEmpty().split(',').filter { it.isNotBlank() }
         try { Routes.refresh(ctx, today, board.rides, now) } catch (_: Exception) { }

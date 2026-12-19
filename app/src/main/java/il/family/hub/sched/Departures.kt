@@ -35,6 +35,7 @@ fun departures(board: DayBoard): List<DepRow> {
         if (o != null && names.size > 1 && !shared.add(o.key)) continue
         val who = if (names.size > 1) names.joinToString(", ") else p
         val drop = o?.let { occ -> board.rides.firstOrNull { !it.pickup && it.occ.key == occ.key } }
+            ?: if (o == null && s.school) board.rides.firstOrNull { !it.pickup && it.occ.activity.key == schoolKey(p) } else null
         val (ride, warn) = when {
             o != null && o.activity.remote() -> "בלי הסעות" to false
             drop == null -> "" to false

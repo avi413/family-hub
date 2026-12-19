@@ -49,7 +49,8 @@ object Routes {
     private fun p(ctx: Context) = ctx.getSharedPreferences("route", Context.MODE_PRIVATE)
     private fun key(ctx: Context) = p(ctx).getString("key", "").orEmpty()
 
-    fun id(day: Long, r: Ride) = "$day|${r.key}|${r.time}|${r.place.trim()}"
+    /** Changes when the ride, its time, its place or the place's address change (then it is computed again). */
+    fun id(day: Long, r: Ride) = "$day|${r.key}|${r.time}|${r.place.trim()}|" + (Places.book.value.find(r.place)?.let { "${it.lat},${it.lon}" } ?: "")
     fun leave(day: Long, r: Ride): Leave? = leaves.value[id(day, r)]
 
     /** What this device already knows (no network). */
@@ -64,7 +65,7 @@ object Routes {
 
     /** id → [leave, travel, delay, target, fetchedAt]; only today and later. */
     private fun cache(ctx: Context): Map<String, JSONArray> {
-        val o = try { JSONObject(p(ctx).getString("leaves", "{}")!!) } catch (_: Exception) { JSONObject() }
+        val o = try { JSONObject(p(ctx).getString("leaves2", "{}")!!) } catch (_: Exception) { JSONObject() }
         val today = LocalDate.now().toEpochDay()
         return o.keys().asSequence().filter { (it.substringBefore('|').toLongOrNull() ?: 0) >= today }.associateWith { o.getJSONArray(it) }
     }
@@ -72,7 +73,7 @@ object Routes {
     private fun saveCache(ctx: Context, m: Map<String, JSONArray>) {
         val o = JSONObject()
         for ((k, v) in m) o.put(k, v)
-        p(ctx).edit().putString("leaves", o.toString()).apply()
+        p(ctx).edit().putString("leaves2", o.toString()).apply()
         leaves.value = m.mapValues { (_, a) -> Leave(a.getInt(0), a.getInt(1), a.getInt(2), a.getInt(3)) }
     }
 
@@ -105,7 +106,7 @@ object Routes {
         val pt = geocodeAndroid(ctx, address.trim(), null) ?: return "!לא מצאתי את הכתובת. נסו רחוב, מספר ועיר"
         save(ctx, mapOf("home" to pt.label, "lat" to pt.lat, "lon" to pt.lon))?.let { return "!$it" }
         p(ctx).edit().putString("home", pt.label).putFloat("lat", pt.lat.toFloat()).putFloat("lon", pt.lon.toFloat())
-            .remove("leaves").apply()
+            .remove("leaves2").apply()
         home.value = Home(pt.label, pt.lat, pt.lon)
         leaves.value = emptyMap()
         return pt.label
@@ -122,7 +123,7 @@ object Routes {
             }
         }
         save(ctx, mapOf("key" to clean))?.let { return it }
-        p(ctx).edit().putString("key", clean).remove("leaves").apply()
+        p(ctx).edit().putString("key", clean).remove("leaves2").apply()
         hasKey.value = clean.isNotEmpty()
         leaves.value = emptyMap()
         problem.value = ""
@@ -135,6 +136,7 @@ object Routes {
      */
     suspend fun refresh(ctx: Context, day: Long, rides: List<Ride>, nowMin: Int) {
         load(ctx)
+        Places.load(ctx)
         val pr = p(ctx)
         if (System.currentTimeMillis() - pr.getLong("pulled", 0) > 6 * 3_600_000L) pull(ctx)
         val k = key(ctx)
@@ -154,7 +156,9 @@ object Routes {
                 val age = old?.let { now - it.getLong(4) } ?: Long.MAX_VALUE
                 val soon = nowMin >= 0 && target - nowMin <= 180
                 if (old != null && !(soon && age > 30 * 60_000L) && age < 24 * 3_600_000L) continue
-                val to = place(ctx, r.place, h, k) ?: continue
+                // Only places with an address a parent chose; never a guess from the activity's text.
+                val spot = Places.book.value.find(r.place) ?: continue
+                val to = Pt(spot.lat, spot.lon, spot.address)
                 val at = LocalDate.ofEpochDay(day).atTime(target / 60, target % 60).atZone(ZoneId.systemDefault())
                 calls++
                 when (val res = route(k, Pt(h.lat, h.lon, ""), to, at.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))) {
@@ -206,7 +210,7 @@ object Routes {
     fun forgetPlaces(ctx: Context) {
         val e = p(ctx).edit()
         for (k in p(ctx).all.keys) if (k.startsWith("geo:")) e.remove(k)
-        e.remove("leaves").apply()
+        e.remove("leaves2").apply()
         leaves.value = emptyMap()
     }
 

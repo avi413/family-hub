@@ -72,7 +72,8 @@ Plain and warm. No greeting, no emojis, no lists, no quotes."""
 
         val db = AppDb.get(ctx)
         val members = db.members().everything().map { it.name to it.role }
-        val board = buildDay(todayDay, db.activities().everything(), db.sessions().everything(), members)
+        Places.pullIfOld(ctx)
+        val board = buildDay(todayDay, db.activities().everything(), db.sessions().everything(), members, Places.book.value.school)
         WeatherRepo.refresh(ctx)
         val wx = WeatherRepo.wx.value
         Routes.load(ctx)
