@@ -37,7 +37,11 @@ import il.family.hub.data.AppDb
 import il.family.hub.sched.DAY_NAMES
 import il.family.hub.sched.buildDay
 import il.family.hub.sched.departures
+import il.family.hub.sched.deg
 import il.family.hub.sched.hm
+import il.family.hub.sched.tips
+import il.family.hub.sched.wxDayLine
+import il.family.hub.sched.wxIcon
 import il.family.hub.sched.weekdayOf
 import java.time.LocalDate
 import java.time.LocalTime
@@ -49,7 +53,7 @@ suspend fun updateWidgets(ctx: Context) {
 }
 
 private data class BLine(val time: String, val who: String, val color: Color, val what: String, val ride: String, val warn: Boolean)
-private data class BData(val title: String, val sub: String, val lines: List<BLine>, val footer: String, val warnFooter: Boolean)
+private data class BData(val title: String, val sub: String, val lines: List<BLine>, val footer: String, val warnFooter: Boolean, val tip: String = "")
 
 private val BBg = Color(0xFF10151D)
 private val BInk = ColorProvider(Color(0xFFF1F3F6))
@@ -73,13 +77,19 @@ class BoardWidget : GlanceAppWidget() {
         var rows = departures(board).filter { it.doneAt > nowMin }
         var day = today
         var people = board.people
+        var shownBoard = board
         // Nothing more today: show tomorrow.
         if (rows.isEmpty()) {
             val t = buildDay(today + 1, acts, sess, members)
             rows = departures(t)
             day = today + 1
             people = t.people
+            shownBoard = t
         }
+        WeatherRepo.load(context)
+        val w = WeatherRepo.wx.value
+        val tip = w?.let { tips(shownBoard, it, if (day == today) nowMin else -1) }?.firstOrNull { it.key !in WeatherRepo.hidden.value }
+        val wxNow = w?.let { if (day == today) " · ${wxIcon(it.nowCode)} ${deg(it.nowTemp)}" else wxDayLine(it, day)?.let { l -> " · $l" } }.orEmpty()
         val colorOf = people.withIndex().associate { (i, p) -> p to Tv.people[i % Tv.people.size] }
         val lines = rows.map { BLine(hm(it.time), it.who, colorOf[it.who] ?: Color(0xFFAEB7C4), it.what, it.ride, it.warn) }
         val tasks = try {
@@ -93,8 +103,8 @@ class BoardWidget : GlanceAppWidget() {
         val d = LocalDate.ofEpochDay(day)
         val data = BData(
             if (day == today) "היום" else "מחר",
-            "יום ${DAY_NAMES[weekdayOf(day)]} ${d.dayOfMonth}/${d.monthValue}" + if (day == today) " · עודכן ${hm(nowMin)}" else "",
-            lines, footer, open > 0
+            "יום ${DAY_NAMES[weekdayOf(day)]} ${d.dayOfMonth}/${d.monthValue}" + wxNow,
+            lines, footer, open > 0, tip?.let { "${it.icon} ${it.text}" }.orEmpty()
         )
         provideContent { BoardContent(data) }
     }
@@ -105,7 +115,7 @@ private fun BoardContent(d: BData) {
     val ctx = LocalContext.current
     val size = LocalSize.current
     val wide = size.width >= 240.dp
-    val fit = maxOf(1, ((size.height.value - 64f) / 34f).toInt())
+    val fit = maxOf(1, ((size.height.value - 64f - if (d.tip.isNotBlank()) 34f else 0f) / 34f).toInt())
     Column(
         GlanceModifier.fillMaxSize().background(BBg).cornerRadius(20.dp).padding(horizontal = 12.dp, vertical = 10.dp)
             .clickable(actionStartActivity(Intent(ctx, MainActivity::class.java).putExtra("tab", 0)))
@@ -132,6 +142,7 @@ private fun BoardContent(d: BData) {
         }
         if (d.lines.size > fit) Text("+${d.lines.size - fit} עוד", style = TextStyle(fontSize = 12.sp, color = BInk2))
         Spacer(GlanceModifier.defaultWeight())
+        if (d.tip.isNotBlank()) Text(d.tip, maxLines = 2, style = TextStyle(fontSize = 12.sp, color = BInk))
         Text(d.footer, maxLines = 1, style = TextStyle(fontSize = 12.sp, color = if (d.warnFooter) BWarn else BInk2))
     }
 }

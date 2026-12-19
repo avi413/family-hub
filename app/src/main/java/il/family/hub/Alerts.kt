@@ -16,7 +16,7 @@ object Alerts {
     /** The settings the family TV copies from the admin's phone. */
     private val SHARED = listOf(
         "rem_offsets", "rem_on", "pickup_on", "equip_on", "equip_min", "chores_on", "bd_on", "bd_offsets",
-        "sf_on", "sf_offsets", "sl_on", "sl_offsets", "sl_kids"
+        "sf_on", "sf_offsets", "sl_on", "sl_offsets", "sl_kids", "wx_on"
     )
 
     /**
@@ -71,6 +71,10 @@ object Alerts {
 
     fun pickupOn(ctx: Context) = p(ctx).getBoolean("pickup_on", true)
     fun setPickupOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("pickup_on", v).apply().also { share(ctx) }
+
+    /** One morning message when the weather changes what the family should do (rain at a pickup, heat, cold…). */
+    fun wxOn(ctx: Context) = p(ctx).getBoolean("wx_on", true)
+    fun setWxOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("wx_on", v).apply().also { share(ctx) }
 
     fun equipOn(ctx: Context) = p(ctx).getBoolean("equip_on", true)
     fun setEquipOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("equip_on", v).apply().also { share(ctx) }

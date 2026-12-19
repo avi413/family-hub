@@ -6,6 +6,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import il.family.hub.data.AppDb
 import il.family.hub.sched.ALONE
+import il.family.hub.sched.buildDay
+import il.family.hub.sched.tips
 import il.family.hub.sched.choreOccurrences
 import il.family.hub.sched.nextBirthday
 import il.family.hub.sched.turning
@@ -27,6 +29,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
         val c = applicationContext
         // The family TV shows every reminder the admin has set, for the whole family, over whatever is on the screen.
         val tv = Access.display(c)
+        try { WeatherRepo.refresh(c) } catch (_: Exception) { }
         if (tv) {
             if (!TvOverlay.allowed(c)) return Result.success()
             try { Alerts.pullShared(c) } catch (_: Exception) { }
@@ -171,6 +174,21 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                     val whenText = when (left) { 0 -> "היום"; 1 -> "מחר"; else -> "בעוד $left ימים" }
                     val age = turning(b.year, next)?.let { " · גיל $it" } ?: ""
                     say(70_000 + (b.key.hashCode() and 0xFFFF), "🎂 יום הולדת ל${b.name}", whenText + age)
+                }
+            }
+        }
+        // Weather: one morning message, only when it changes what the family does.
+        if (Alerts.wxOn(c)) {
+            val nowMin = LocalTime.now(zone).let { it.hour * 60 + it.minute }
+            val k = "wx_sent_$today"
+            val w = WeatherRepo.wx.value
+            if (w != null && nowMin in (6 * 60 + 30)..(9 * 60) && !prefs.getBoolean(k, false)) {
+                val members = db.members().everything().map { it.name to it.role }
+                val t = tips(buildDay(today, acts, sess, members), w, nowMin).filter { it.key !in WeatherRepo.hidden.value }
+                if (t.isNotEmpty()) {
+                    prefs.edit().putBoolean(k, true).apply()
+                    if (tv) TvOverlay.show(c, t[0].icon, "מזג האוויר היום", t.take(2).joinToString("\n") { it.text }, TvOverlay.TEAL, 30_000)
+                    else Notifier.show(c, 80_000, "${t[0].icon} מזג האוויר היום", t.take(2).joinToString("\n") { "${it.text} (${it.why})" })
                 }
             }
         }

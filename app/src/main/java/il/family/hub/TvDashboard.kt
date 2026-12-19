@@ -35,6 +35,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import il.family.hub.data.AppDb
 import il.family.hub.sched.ALONE
+import il.family.hub.sched.Wx
+import il.family.hub.sched.deg
+import il.family.hub.sched.tips
+import il.family.hub.sched.wxDayLine
+import il.family.hub.sched.wxIcon
 import il.family.hub.sched.ChoreOcc
 import il.family.hub.sched.DayBoard
 import il.family.hub.sched.DepRow
@@ -163,7 +168,8 @@ internal data class TvData(
     val colorOf: Map<String, Color>,
     val todo: List<TvTask>,
     val msgs: List<ChatMsg>,
-    val cardColor: Color
+    val cardColor: Color,
+    val wx: Wx? = null
 ) {
     /** A person's color; for several names ("דנה, מיה") the first one's. */
     fun color(p: String) = colorOf[p] ?: colorOf[p.substringBefore(',').trim()] ?: Tv.ink2
@@ -183,6 +189,9 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
     val birthdays by db.birthdays().all().collectAsState(initial = emptyList())
     val chat by FamilyChat.messages.collectAsState()
     val music by TvMusic.now.collectAsState()
+    val wx by WeatherRepo.wx.collectAsState()
+    val hidden by WeatherRepo.hidden.collectAsState()
+    LaunchedEffect(Unit) { while (true) { WeatherRepo.refresh(ctx); delay(30 * 60_000L) } }
     val nowMin = rememberNowMin()
     val today = remember(nowMin) { LocalDate.now().toEpochDay() }
     val day = today + offset
@@ -198,7 +207,8 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
     val special = board.holidays.map { "🏖 $it" } + birthdays.filter { nextBirthday(it.month, it.day, day) == day }.map { "🎂 ${it.name}" }
     val night = nowMin < 6 * 60 || nowMin >= 22 * 60
     val cardColor = if (ambient) Color.Black.copy(alpha = 0.30f) else Tv.card
-    val data = TvData(board, tomorrow, isToday, if (isToday) nowMin else -1, busy, free, colorOf, todo, msgs, cardColor)
+    val data = TvData(board, tomorrow, isToday, if (isToday) nowMin else -1, busy, free, colorOf, todo, msgs, cardColor, wx)
+    val tipList = remember(wx, board, nowMin / 15, isToday) { wx?.let { tips(board, it, if (isToday) nowMin else -1) }.orEmpty() }.filter { it.key !in hidden }
 
     Box(
         Modifier.fillMaxSize().then(if (ambient) Modifier else Modifier.background(Tv.bg))
@@ -216,11 +226,31 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
                         fontSize = 16.sp, color = if (isToday) Tv.ink2 else Tv.warn
                     )
                 }
+                wx?.let { w ->
+                    Spacer(Modifier.width(24.dp))
+                    if (isToday) {
+                        Text(wxIcon(w.nowCode), fontSize = 34.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(deg(w.nowTemp), fontSize = 34.sp, fontWeight = FontWeight.SemiBold, color = Tv.ink)
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    wxDayLine(w, day)?.let { Text(it, fontSize = 16.sp, color = Tv.ink2) }
+                }
                 Spacer(Modifier.width(20.dp))
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (s in special.take(3)) TvPill(s, cardColor)
                 }
                 music?.let { TvPill("🎵 ${it.name}", cardColor, maxWidth = 220.dp) }
+            }
+            if (tipList.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (t in tipList.take(2)) Text(
+                        "${t.icon} ${t.text}", fontSize = 16.sp, color = Tv.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).clip(RoundedCornerShape(10.dp)).background(cardColor)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
             Spacer(Modifier.height(14.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -235,6 +265,7 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (free.isNotEmpty() && layout != "departures") Text("בלי לוז: " + free.joinToString(", "), fontSize = 14.sp, color = Tv.ink2, maxLines = 1)
                 Spacer(Modifier.weight(1f))
+                if (wx != null) Text(WeatherRepo.CREDIT + "  ·  ", fontSize = 13.sp, color = Tv.ink3)
                 Text(
                     if (ambient) "כל מקש בשלט חוזר ללוח" else "◀ ▶ ימים · OK היום · ▲ תפריט · ▼ שומר מסך",
                     fontSize = 13.sp, color = Tv.ink3
@@ -278,7 +309,10 @@ private fun DeparturesBody(d: TvData) {
                         if (d.isToday) "אין עוד דברים היום" else "אין לוז ביום הזה", fontSize = 18.sp, color = Tv.ink2,
                         modifier = Modifier.padding(10.dp)
                     )
-                    for ((i, r) in page.withIndex()) DepLine(r, d.color(r.who), first = d.isToday && idx == 0 && i == 0, nowMin = d.nowMin)
+                    for ((i, r) in page.withIndex()) DepLine(
+                        r, d.color(r.who), first = d.isToday && idx == 0 && i == 0, nowMin = d.nowMin,
+                        wet = d.wx?.hourAt(d.board.day, r.time)?.takeIf { it.rain >= 50 }?.let { "☔ ${it.rain}%" }.orEmpty()
+                    )
                 }
                 if (pages > 1) PageDots(idx, pages, Modifier.align(Alignment.BottomEnd))
             }
@@ -311,7 +345,7 @@ private fun DeparturesBody(d: TvData) {
 }
 
 @Composable
-private fun DepLine(r: DepRow, color: Color, first: Boolean, nowMin: Int) {
+private fun DepLine(r: DepRow, color: Color, first: Boolean, nowMin: Int, wet: String = "") {
     Row(
         Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(12.dp))
             .background(if (first) Color(0xFF222A36) else Color.Transparent).padding(horizontal = 10.dp),
@@ -331,7 +365,7 @@ private fun DepLine(r: DepRow, color: Color, first: Boolean, nowMin: Int) {
         }
         Column(Modifier.weight(1f)) {
             Text(r.what, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Tv.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val second = listOf(r.sub, r.where).filter { it.isNotBlank() }.joinToString(" · ")
+            val second = listOf(r.sub, r.where, wet).filter { it.isNotBlank() }.joinToString(" · ")
             if (second.isNotBlank()) Text(second, fontSize = 14.sp, color = Tv.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.width(168.dp)) {

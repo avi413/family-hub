@@ -24,7 +24,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `curl -s "https://api.github.com/repos/avi413/family-hub/actions/runs?per_page=1"`.
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`.
 - Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`.
 - Signing: fixed `app/debug.keystore` (public; see Security below). `applicationId` is `Il.family.hub` (capital I,
   must match Firebase). Kotlin package is `il.family.hub`. minSdk 26, target/compile 35.
@@ -40,6 +40,22 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   `families/{fam}/devices`, via FCM v1, and answers `devices N, to send N, sent N | first error …`.
   The script URL is stored in Firestore `families/{code}/config/push {url}` (Settings → push card), not in code.
   FCM data key `from` is reserved: the sender is sent as `sender`.
+
+## Weather and suggestions
+- Open-Meteo (no key, free for non-commercial use, CC BY 4.0: always show `WeatherRepo.CREDIT` where weather appears;
+  a commercial/store release needs their paid plan). A parent picks the town once (`PlaceDialog`, geocoding in Hebrew);
+  shared in `config/weather {name, lat, lon}` (existing `config/{id}` rule, no rules change). Each device caches the
+  forecast in prefs `weather` and refreshes at most hourly (`WeatherRepo.refresh`: Home, TV every 30 min, worker).
+- `sched/Weather.kt`: `Wx`, `tips(board, wx, nowMin)` = explainable rules (rain at a pickup/drop hour ≥50%, rain on the
+  school run, feels-like ≥32°, cold morning ≤8°, UV ≥8, wind ≥50, storms). Each tip has `why` and a per-day `key`
+  (closing hides it for that day). Activities at home/online are skipped. Degrees go through `deg()` (LRE/PDF), else
+  RTL shows "°21".
+- Shown: Home (`WeatherBlock`, ≤3 tips; rain badge + 🧭 navigation on each ride via `navigateTo` = geo: intent, Waze
+  web fallback), TV header + 2 tips + rain on departure rows, board widget. One morning message 06:30-09:00 only when
+  a tip exists (`Alerts.wxOn`, shared to the TV as an overlay).
+- Design basis: proactive help must be timely, explain why, and be easy to dismiss (Microsoft HAX G3/G8/G11); too many
+  proactive suggestions annoy. Not built yet: leave-by times with real travel time (needs a routing API key in config),
+  location reminders (geofences, opt-in, needs background location), a Gemini-written daily brief.
 
 ## Data model (Firestore `families/{code}/…`, mirrored to Room v7)
 - `access/{uid}` {role, name, joinedAt, device?}: roles `admin | parent | child | viewer` (`Role` in `Access.kt`).

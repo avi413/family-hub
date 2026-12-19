@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
@@ -130,6 +131,7 @@ fun HomeScreen(
     var calling by remember { mutableStateOf(false) }
     val chat by FamilyChat.messages.collectAsState()
     val myName = Sync.deviceName(ctx)
+    val wx by WeatherRepo.wx.collectAsState()
     val openTasks = chat.filter { it.kind == "task" && !it.done }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }
 
     val waiting = deliveries.filter { !it.collected }
@@ -162,6 +164,7 @@ fun HomeScreen(
                 }
             }
         }
+        item { WeatherBlock(board, offset, nowMin, canEdit) }
         if (Sync.familyCode(ctx) == null) {
             item {
                 Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -249,7 +252,12 @@ fun HomeScreen(
                             Text(hm(r.time), fontWeight = FontWeight.Bold, modifier = Modifier.width(52.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(rideText(r), maxLines = 2)
-                                if (r.place.isNotBlank()) Text(r.place, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                val wet = wx?.hourAt(day, r.time)?.takeIf { it.rain >= 50 }?.let { "☔ גשם ${it.rain}%" }.orEmpty()
+                                val sub = listOf(r.place, wet).filter { it.isNotBlank() }.joinToString(" · ")
+                                if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                            if (r.place.isNotBlank() && !past) IconButton(onClick = { navigateTo(ctx, r.place) }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Rounded.Directions, contentDescription = "ניווט אל ${r.place}", tint = MaterialTheme.colorScheme.primary)
                             }
                             when {
                                 r.open && canEdit && !past -> FilledTonalButton(

@@ -83,6 +83,7 @@ fun SettingsScreen() {
         if (!Access.secure(LocalContext.current)) FamilyCard()
         MembersCard()
         AlertsCard()
+        WeatherCard(Access.role.collectAsState().value.canEdit())
         WakeCard()
         PushCard()
         if (Access.role.collectAsState().value.canEdit()) TvCard()
