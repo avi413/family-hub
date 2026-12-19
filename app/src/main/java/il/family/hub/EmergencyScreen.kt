@@ -116,6 +116,8 @@ fun EmergencyScreen(onClose: () -> Unit) {
     val standbyOn by Sos.standby.collectAsState()
     val canEdit = Access.role.collectAsState().value.canEdit()
     var askAll by remember { mutableStateOf(false) }
+    val outingUntil by Sos.outingUntil.collectAsState()
+    var meetName by remember { mutableStateOf("") }
     val peers by Mesh.peers.collectAsState()
     val myLoc by Sos.myLoc.collectAsState()
     val problem by Sos.problem.collectAsState()
@@ -179,6 +181,34 @@ fun EmergencyScreen(onClose: () -> Unit) {
                     Chip(myLoc?.let { "📍 ±${it.accuracy.toInt()} מ׳" } ?: "📍 מחפש…", myLoc != null)
                 }
                 if (problem.isNotBlank()) Text("⚠ $problem", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                // The meeting point (works without any network: GPS and the compass).
+                il.family.hub.sched.latestMeet(msgs, now)?.let { mp ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(16.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("📍 נקודת המפגש: ${mp.text}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                val ml = myLoc
+                                if (ml != null) {
+                                    val d = distanceM(ml.latitude, ml.longitude, mp.lat!!, mp.lon!!)
+                                    Text(distanceHe(d) + if (d >= 20) " · " + directionHe(bearingDeg(ml.latitude, ml.longitude, mp.lat, mp.lon)) else "", fontSize = 14.sp)
+                                }
+                                Text("נקבעה ע״י ${mp.who} · ${agoHe(mp.at, now)}", fontSize = 12.sp)
+                                TextButton(onClick = { showOnMap(ctx, mp.lat!!, mp.lon!!, mp.text) }) { Text("🗺 במפה") }
+                            }
+                            val ml = myLoc
+                            if (ml != null && distanceM(ml.latitude, ml.longitude, mp.lat!!, mp.lon!!) >= 20) {
+                                val b = bearingDeg(ml.latitude, ml.longitude, mp.lat, mp.lon).toFloat()
+                                Box(Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                                    Text("⬆", fontSize = 36.sp, modifier = Modifier.rotate(b - (heading ?: 0f)))
+                                }
+                            }
+                        }
+                    }
+                }
+                if (Sos.noSim(ctx)) Text(
+                    "📵 בטלפון הזה אין סים: הוא מתקשר רק דרך טלפונים קרובים או Wi-Fi (גם נקודה חמה של הורה).", fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 // What the nearby connection needs, checked live, with a one-tap fix for each. Since late 2026 Nearby
                 // Connections no longer turns Bluetooth or Wi-Fi on by itself (code 8007 when they are off).
                 val radios = remember(now, permTick) { Radios.read(ctx) }
@@ -247,6 +277,28 @@ fun EmergencyScreen(onClose: () -> Unit) {
                             if (!Sos.sms(ctx, m)) sent = "לא נמצאה אפליקציית הודעות"
                         }
                     }, modifier = Modifier.weight(1f)) { Text("📩 SMS להורים") }
+                }
+                if (canEdit) {
+                    // A family outing to a crowded place, and the meeting point.
+                    Text("🎡 יציאה משפחתית למקום עמוס", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    if (outingUntil > now) {
+                        val t = java.time.Instant.ofEpochMilli(outingUntil).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("פעילה עד ${"%02d:%02d".format(t.hour, t.minute)}: כל הטלפונים מקשיבים זה לזה", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            OutlinedButton(onClick = { scope.launch { sent = Sos.endOuting(ctx) ?: "✓ היציאה הסתיימה" } }) { Text("סיום") }
+                        }
+                    } else {
+                        Text("מפעילים לפני שיוצאים מהבית (כשלכל הטלפונים יש Wi-Fi). כל טלפון יקשיב לאחרים גם כשהרשת הסלולרית קורסת בעומס.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (h in listOf(3, 6, 12)) OutlinedButton(onClick = { scope.launch { sent = Sos.startOuting(ctx, h) ?: "✓ יציאה משפחתית ל-$h שעות" } }) { Text("$h שעות") }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(meetName, { meetName = it.take(60) }, placeholder = { Text("שם המקום (למשל: ליד הבמה)") }, modifier = Modifier.weight(1f), singleLine = true)
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = { scope.launch { sent = Sos.setMeet(ctx, meetName) ?: "✓ נקודת המפגש נשלחה לכולם"; meetName = "" } }) { Text("📍 כאן") }
+                    }
+                    Text("״📍 כאן״ קובע את המקום שבו אתה עומד כנקודת המפגש של כולם.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (canEdit) Button(
                     onClick = { askAll = true }, modifier = Modifier.fillMaxWidth(),
@@ -401,6 +453,7 @@ fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
         Text(if (ready) "✓ הטלפון מוכן (המפתח המשפחתי שמור בו)" else "❗ פתחו את האפליקציה עם אינטרנט כדי להכין את הטלפון", fontSize = 14.sp,
             color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
         Text("בחירום: לחיצה ארוכה על סמל האפליקציה ← 🆘, או הכפתור 🆘 במסך ״היום״.", fontSize = 13.sp)
+        Text("טלפון בלי סים: עובד דרך טלפונים קרובים, Wi-Fi, או נקודה חמה של הורה (כדאי לשמור אותה בטלפון של הילד מראש).", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Standby: every phone listens in the background, so nobody has to remember to turn anything on.
         Text("🛡 כוננות", fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Text(

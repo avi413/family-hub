@@ -58,6 +58,14 @@ class SosTest {
         assertFalse("אבא" in s)
     }
 
+    @Test fun theNewestMeetingPointCounts() {
+        val a = SosMsg("m1", "אבא", "meet", "ליד הבמה", 32.1, 34.8, 0, 1_000L)
+        val b = a.copy(id = "m2", text = "בכניסה", at = 2_000L)
+        assertEquals("בכניסה", latestMeet(listOf(a, b, m), 3_000L)!!.text)
+        assertNull(latestMeet(listOf(a), 1_000L + 25 * 3_600_000L))
+        assertFalse("אבא" in sosStatuses(listOf(a)))
+    }
+
     @Test fun distanceAndDirection() {
         // About 1.1 km north, then east.
         val d = distanceM(32.0, 34.8, 32.01, 34.8)

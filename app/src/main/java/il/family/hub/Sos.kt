@@ -54,11 +54,17 @@ import java.util.concurrent.ConcurrentHashMap
 object Sos {
     /** The chat text of a family-wide start; an urgent push with it switches every phone to emergency mode. */
     const val START_TEXT = "הפעלתי מצב חירום לכל המשפחה. פתחו את האפליקציה ← 🆘"
+    /** Chat texts of an outing; their urgent push starts or stops the listener on every phone. */
+    const val OUTING_TEXT = "🎡 יציאה משפחתית: הטלפונים מקשיבים זה לזה עד"
+    const val OUTING_END_TEXT = "🎡 היציאה המשפחתית הסתיימה"
     val active = MutableStateFlow(false)
     /** "off", "standby" (listening in the background, low power) or "full" (emergency: normal power and GPS). */
     val mode = MutableStateFlow("off")
     /** The family's standby setting (a parent turns it on in tense times): every phone listens in the background. */
     val standby = MutableStateFlow(false)
+    /** Family outing to a crowded place (until this time, ms): phones listen like on standby, then stop by themselves. */
+    val outingUntil = MutableStateFlow(0L)
+    fun outing() = outingUntil.value > System.currentTimeMillis()
     /** Raised when a family message arrives, so a phone on standby switches to full emergency mode. */
     val wantFull = MutableStateFlow(0)
     val msgs = MutableStateFlow<List<SosMsg>>(emptyList())
@@ -93,6 +99,9 @@ object Sos {
             val sb = d.getBoolean("standby") == true
             standby.value = sb
             e.putBoolean("standby", sb)
+            val ou = d.getLong("outingUntil") ?: 0L
+            outingUntil.value = ou
+            e.putLong("outingUntil", ou)
             if (!k.isNullOrBlank()) e.putString("key", k)
             e.putString("phones", org.json.JSONObject(ph).toString()).apply()
             phones.value = ph
@@ -122,6 +131,56 @@ object Sos {
         } catch (e: CancellationException) { throw e } catch (e: Exception) { "השמירה נכשלה: ${e.message}" }
     }
 
+    /**
+     * Starts a family outing for [hours] (a parent): every phone listens to the others until then, so nobody is lost
+     * when the cell network is too busy in a crowd. Start it before leaving, while every phone still has Wi-Fi.
+     */
+    suspend fun startOuting(ctx: Context, hours: Int): String? {
+        val fam = Sync.familyRef(ctx) ?: return "קודם מחברים את המשפחה"
+        val until = System.currentTimeMillis() + hours * 3_600_000L
+        return try {
+            fam.collection("config").document("emergency").set(mapOf("outingUntil" to until), com.google.firebase.firestore.SetOptions.merge()).await()
+            outingUntil.value = until
+            p(ctx).edit().putLong("outingUntil", until).apply()
+            val t = java.time.Instant.ofEpochMilli(until).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+            FamilyChat.send(ctx, OUTING_TEXT + " " + "%02d:%02d".format(t.hour, t.minute) + ". אם הולכים לאיבוד: פותחים 🆘")
+            ensureStandby(ctx, bg = false)
+            null
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { "השמירה נכשלה: ${e.message}" }
+    }
+
+    suspend fun endOuting(ctx: Context): String? {
+        val fam = Sync.familyRef(ctx) ?: return "קודם מחברים את המשפחה"
+        return try {
+            fam.collection("config").document("emergency").set(mapOf("outingUntil" to 0L), com.google.firebase.firestore.SetOptions.merge()).await()
+            outingUntil.value = 0L
+            p(ctx).edit().putLong("outingUntil", 0L).apply()
+            FamilyChat.send(ctx, OUTING_END_TEXT)
+            if (!standby.value && mode.value == "standby") stop(ctx)
+            null
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { "השמירה נכשלה: ${e.message}" }
+    }
+
+    /** Sets a meeting point here (my position now) for everyone, over every channel. */
+    suspend fun setMeet(ctx: Context, name: String): String? {
+        load(ctx)
+        val loc = position(ctx) ?: return "אין מיקום עדיין. בדקו שהמיקום דלוק ונסו שוב"
+        val m = SosMsg(
+            UUID.randomUUID().toString().replace("-", "").take(14), me(ctx), "meet", name.trim().ifBlank { "נקודת המפגש" }.take(60),
+            loc.latitude, loc.longitude, loc.accuracy.toInt(), System.currentTimeMillis(), SOS_TTL
+        )
+        router.first(m.id)
+        record(ctx, m)
+        Mesh.broadcast(m)
+        upload(ctx, m, relayed = false)
+        return null
+    }
+
+    /** True when this phone has no SIM card: it can reach others only over Wi-Fi or nearby phones. */
+    fun noSim(ctx: Context): Boolean = try {
+        (ctx.getSystemService(Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager).simState == android.telephony.TelephonyManager.SIM_STATE_ABSENT
+    } catch (_: Exception) { false }
+
     /** This phone opted out of standby (for example a phone that is rarely used). */
     fun localOff(ctx: Context) = p(ctx).getBoolean("standby_local_off", false)
     fun setLocalOff(ctx: Context, off: Boolean) {
@@ -149,7 +208,7 @@ object Sos {
      */
     fun ensureStandby(ctx: Context, bg: Boolean = true) {
         load(ctx)
-        if (!standby.value || localOff(ctx) || mode.value != "off" || Access.display(ctx)) return
+        if (!(standby.value || outing()) || localOff(ctx) || mode.value != "off" || Access.display(ctx)) return
         if (!meshAllowed(ctx)) { remind(ctx, "🛡 כוננות חירום: חסרות הרשאות", "לחצו ואשרו בלוטות' ומכשירים קרובים"); return }
         if (!start(ctx, full = false, bg = bg)) remind(ctx, "🛡 כוננות חירום לא פעילה בטלפון הזה", "לחצו כדי להפעיל אותה")
     }
@@ -174,6 +233,7 @@ object Sos {
             msgs.value = list
         } catch (_: Exception) { }
         standby.value = pr.getBoolean("standby", false)
+        outingUntil.value = pr.getLong("outingUntil", 0L)
         try {
             val o = org.json.JSONObject(pr.getString("phones", "{}")!!)
             phones.value = o.keys().asSequence().associateWith { o.getString(it) }
@@ -248,7 +308,7 @@ object Sos {
             return
         }
         record(ctx, m)
-        if (m.kind != "loc" && !m.who.equals(me(ctx), true)) wantFull.value = wantFull.value + 1
+        if (m.kind != "loc" && m.kind != "meet" && !m.who.equals(me(ctx), true)) wantFull.value = wantFull.value + 1
         // Tell the sender that the message got here.
         if (!m.who.equals(me(ctx), true) && m.kind != "loc") {
             val r = SosMsg(UUID.randomUUID().toString().replace("-", "").take(14), me(ctx), "seen", m.id, at = System.currentTimeMillis())
@@ -296,6 +356,7 @@ object Sos {
             "help" -> "🆘 ${m.who} צריך/ה עזרה"
             "ask" -> "📍 ${m.who} שואל/ת איפה כולם"
             "start" -> "🆘 ${m.who} הפעיל/ה מצב חירום"
+            "meet" -> "📍 נקודת מפגש: ${m.text}"
             else -> "🆘 ${m.who}"
         }
         loud(ctx, 97_000 + (m.who.hashCode() and 0xFFF), title, listOf(sosStateHe(m.kind), m.text).filter { it.isNotBlank() && m.kind != "ask" }.joinToString(" · ").ifBlank { "לחצו לפתיחת מצב החירום" })
@@ -328,6 +389,7 @@ object Sos {
             "ask" -> "איפה כולם? (במסך החירום)"
             "start" -> START_TEXT
             "loc" -> "המיקום שלי עודכן"
+            "meet" -> "נקודת מפגש: ${m.text}"
             else -> listOf(sosStateHe(m.kind), m.text).filter { it.isNotBlank() }.joinToString(" · ")
         } + (if (m.lat != null) " 📍" else "") + (if (relayed) " (הגיע בלי אינטרנט)" else "")
         try {

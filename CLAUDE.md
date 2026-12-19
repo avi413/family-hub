@@ -135,6 +135,13 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   notification), boot/app update (`SosBootReceiver`). A family message or 5 minutes without internet → "full" + a
   loud `sos_alert_v1` notification. `Sos.end` goes back to standby. Per-phone opt-out `standby_local_off`.
   From the background the service gets the location type only with background location (else no GPS fixes).
+- Crowds (owner): cell networks collapse at busy events, and the little kids' phones have no SIM. Family outing
+  (`Sos.startOuting(hours)`, `config/emergency.outingUntil`, a parent, from the 🆘 screen; start it at home while
+  every phone has Wi-Fi): chat text `OUTING_TEXT` → urgent push → every phone starts the listener in standby; it
+  stops by itself at the end (no 5-min-offline escalation during an outing). Meeting point: kind "meet" (my GPS
+  position + a name) sent on every channel; `latestMeet` shown with distance and a compass arrow (works offline),
+  and on Home during an outing. `Sos.noSim` shows a tip on SIM-less phones. Hardware was discussed, not built:
+  Google gives no API for Find Hub tags; PMR446 walkie-talkies are sold in Israel as licence-free; LoRa unclear.
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
   Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 

@@ -170,6 +170,23 @@ fun HomeScreen(
                 }
             }
         }
+        if (offset == 0) item {
+            val until by Sos.outingUntil.collectAsState()
+            LaunchedEffect(Unit) { Sos.load(ctx) }
+            if (until > nowMs) {
+                val t = java.time.Instant.ofEpochMilli(until).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                val meet = il.family.hub.sched.latestMeet(Sos.msgs.collectAsState().value, nowMs)
+                Card(
+                    Modifier.fillMaxWidth().clickable { goTo(99) }, shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("🎡 יציאה משפחתית עד ${"%02d:%02d".format(t.hour, t.minute)}", fontWeight = FontWeight.Bold)
+                        Text(meet?.let { "📍 נקודת המפגש: ${it.text}" } ?: "הולכים לאיבוד? לוחצים כאן", fontSize = 13.sp)
+                    }
+                }
+            }
+        }
         if (offset == 0) item { BriefBlock() }
         item { WeatherBlock(board, offset, nowMin, canEdit) }
         if (Sync.familyCode(ctx) == null) {

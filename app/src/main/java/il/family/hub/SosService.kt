@@ -68,7 +68,8 @@ class SosService : Service() {
                 while (true) {
                     delay(60_000)
                     offline = if (Sos.online(this@SosService)) 0 else offline + 1
-                    if (Sos.mode.value == "standby" && offline >= 5) upgrade("🆘 אין אינטרנט כבר 5 דקות: מצב חירום הופעל")
+                    if (Sos.mode.value == "standby" && offline >= 5 && Sos.standby.value) upgrade("🆘 אין אינטרנט כבר 5 דקות: מצב חירום הופעל")
+                    if (Sos.mode.value == "standby" && !Sos.standby.value && !Sos.outing()) { Sos.stop(this@SosService); break }
                 }
             }
         }
