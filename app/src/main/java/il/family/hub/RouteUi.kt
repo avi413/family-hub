@@ -124,7 +124,8 @@ private fun KeyDialog(onDismiss: () -> Unit) {
     var key by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
-    var show by remember { mutableStateOf(false) }
+    // Shown by default: it is not a password, and seeing it helps to check that the whole key was pasted.
+    var show by remember { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("🚗 חיבור TomTom") },
@@ -150,9 +151,10 @@ private fun KeyDialog(onDismiss: () -> Unit) {
                     TextButton(onClick = { show = !show }) { Text(if (show) "הסתרה" else "הצגה") }
                 }
                 OutlinedTextField(
-                    key, { key = it.trim() }, label = { Text("המפתח") }, singleLine = true,
+                    key, { v -> key = Regex("[A-Za-z0-9]{20,}").find(v.substringAfter("key=", v))?.value ?: v.trim() },
+                    label = { Text("המפתח") }, singleLine = true,
                     visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
                 )
                 if (key.isNotEmpty()) Text("${key.length} תווים", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (busy) CircularProgressIndicator()
