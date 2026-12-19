@@ -224,8 +224,20 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   screen saver: Settings → Device Preferences → Screen saver).
 - Hebrew/RTL pitfalls: time ranges use an ASCII hyphen (`08:00-12:45`); an en dash made them show reversed.
   Digit groups split by a space (a TV code "123 456") need `TextDirection.Ltr`.
-- Accounts: `Access.kt`, `AccessUi.kt` (sign-in, secure family, invites, roles, TV pairing card in Settings),
-  `MembersSettings.kt`, `SettingsScreen.kt`.
+- Accounts: `Access.kt`, `AccessUi.kt` (`AccessCard` = "החשבון שלי": sign-in, secure family, join, my name, leave;
+  `PeopleCard` = people, roles, invites), `MembersSettings.kt`, `SettingsScreen.kt`.
+- Simplification plan (owner approved, Dec 2026; a Claude doc "תוכנית פישוט"): phase 1 = hide by role, nothing
+  deleted; phase 2 = chat voice as hold-to-talk + shorter input row, a parent's voice message auto-plays on a child's
+  phone with the chat open; phase 3 = simple emergency screen, standby + outing merged into one switch with a
+  duration. No Google Calendar (owner: no double management; everything stays in the app). Defaults: official
+  school holidays built in once a year; quick replies "אני בדרך", "הגעתי", "מי אוסף?".
+- Settings (phase 1): `SettingsScreen` = this phone and its user only: update, my account, notifications (a child
+  doesn't see pickup / last lesson / leave time / weather switches), reminders by place, wake alarms, emergency (this
+  phone; SMS number for parents), message intake (parents). "🛠 ניהול המשפחה" (`ManageScreen`, admin only; in the
+  legacy family-code mode everyone is admin) holds: people (`PeopleCard`), legacy family code, members, weather town,
+  TomTom, places, family standby (`EmergencyFamilyCard`), tags, TV, push script, AI brief, App Check.
+- Child view (role CHILD, phone linked to a member via `Alerts.meKey`): Home shows only "היום שלי" (their slots, their
+  rides, their + open tasks, no clashes); the schedule hides "גן וצהרון" and "חופשות"; the 🆘 screen hides tags.
 - Background: `SyncWorker`, `ReminderWorker` (also update notice), `ActivityReminderWorker` (school alerts, widget
   refresh every 15 min; on the TV shows them as overlays). Widgets: `FamilyWidget.kt` (cards) and `BoardWidget.kt`
   ("לוח המראות" list); refresh both with `updateWidgets(ctx)`.

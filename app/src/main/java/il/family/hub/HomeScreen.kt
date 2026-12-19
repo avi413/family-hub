@@ -137,7 +137,14 @@ fun HomeScreen(
     val wx by WeatherRepo.wx.collectAsState()
     val leaves by Routes.leaves.collectAsState()
     LaunchedEffect(day, board.rides, nowMin / 10) { if (canEdit) Routes.refresh(ctx, day, board.rides, if (offset == 0) nowMin else -1) }
-    val openTasks = chat.filter { it.kind == "task" && !it.done }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }
+    val allTasks = chat.filter { it.kind == "task" && !it.done }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }
+    // A child sees only their own day: where they are, their rides, their tasks (and tasks anyone can take).
+    // If this phone is not linked to a family member, everything shows as before.
+    val kidView = !canEdit && me != null && Access.role.collectAsState().value == Role.CHILD
+    fun isMe(name: String) = me != null && name.trim().equals(me.trim(), true)
+    val people = if (kidView) board.people.filter { isMe(it) }.ifEmpty { board.people } else board.people
+    val rides = if (kidView) board.rides.filter { r -> whoList(r.who).any { isMe(it) } } else board.rides
+    val openTasks = if (kidView) allTasks.filter { it.open || it.mine(me!!) } else allTasks
 
     val waiting = deliveries.filter { !it.collected }
     val active = coupons.filter { !it.used && !couponExpired(it) }
@@ -212,16 +219,16 @@ fun HomeScreen(
             }
         }
         // Who is where
-        item { SectionLabel(if (offset == 0) "מי איפה עכשיו" else "מי עסוק ב${if (offset == 1) "מחר" else "יום " + DAY_NAMES[weekdayOf(day)]}") }
-        if (board.people.isEmpty()) {
+        item { SectionLabel(if (kidView) (if (offset == 0) "היום שלי" else "התוכנית שלי") else if (offset == 0) "מי איפה עכשיו" else "מי עסוק ב${if (offset == 1) "מחר" else "יום " + DAY_NAMES[weekdayOf(day)]}") }
+        if (people.isEmpty()) {
             item {
                 Text(
-                    "עוד אין בני משפחה. מוסיפים בהגדרות ← בני משפחה, ואז חוגים ומערכת שעות בלשונית לוז.",
+                    "עוד אין בני משפחה. מוסיפים בהגדרות ← ניהול המשפחה ← בני המשפחה, ואז חוגים ומערכת שעות בלשונית לוז.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp
                 )
             }
         }
-        items(board.people.chunked(2)) { pair ->
+        items(people.chunked(2)) { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (p in pair) {
                     val (a, b) = statusText(board.slots[p].orEmpty(), nowMin, offset == 0)
@@ -252,10 +259,10 @@ fun HomeScreen(
 
         // Rides
         item {
-            val open = board.rides.count { it.open && !(offset == 0 && it.time < nowMin) }
-            SectionLabel("הסעות ואיסופים" + if (open > 0) " · $open בלי נהג" else "")
+            val open = rides.count { it.open && !(offset == 0 && it.time < nowMin) }
+            SectionLabel((if (kidView) "ההסעות שלי" else "הסעות ואיסופים") + if (open > 0) " · $open בלי נהג" else "")
         }
-        if (board.rides.isEmpty()) {
+        if (rides.isEmpty()) {
             item { Text("אין הסעות ${if (offset == 0) "היום" else "ביום הזה"}.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
         } else item {
             Card(
@@ -264,7 +271,7 @@ fun HomeScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column {
-                    board.rides.forEachIndexed { i, r ->
+                    rides.forEachIndexed { i, r ->
                         val past = offset == 0 && r.time < nowMin
                         if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                         Row(
@@ -307,14 +314,14 @@ fun HomeScreen(
                             }
                         }
                     }
-                    if (board.rides.any { leaves[Routes.id(day, it)] != null }) Text(
+                    if (rides.any { leaves[Routes.id(day, it)] != null }) Text(
                         Routes.CREDIT + " · מהבית", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                     )
                 }
             }
         }
-        items(board.clashes) { c ->
+        if (!kidView) items(board.clashes) { c ->
             Text("⚠️ $c", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
         }
 
@@ -406,7 +413,7 @@ private fun RideDialog(r: Ride, members: List<Member>, onDismiss: () -> Unit, on
                 Text("${dayLabel(r.occ.date)} · ${hm(r.time)}" + if (r.place.isNotBlank()) " · ${r.place}" else "", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 PersonPicker(if (r.pickup) "מי אוסף" else "מי מביא", driver, members.map { it.name }, parents) { driver = it }
                 Text("משנה רק את היום הזה. לשינוי קבוע ערכו את החוג בלשונית לוז.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (r.occ.activity.key.startsWith("school-")) Text("הדרך הקבועה לבית הספר: הגדרות ← מקומות וכתובות.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (r.occ.activity.key.startsWith("school-")) Text("הדרך הקבועה לבית הספר: הגדרות ← ניהול המשפחה ← מקומות וכתובות.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else OutlinedButton(onClick = onNoRides, modifier = Modifier.fillMaxWidth()) { Text("🏠 מהבית או אונליין · בלי הסעות בכלל") }
             }
         },

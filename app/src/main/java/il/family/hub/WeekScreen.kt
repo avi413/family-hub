@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -457,6 +458,7 @@ fun WeekScreen(
     val allNames = remember(members, chores, choreItems) {
         (members.map { it.name } + chores.map { it.assignee } + choreItems.map { it.assignee }).filter { it.isNotBlank() }.distinct()
     }
+    LaunchedEffect(canEdit, mode) { if (!canEdit && (mode == 4 || mode == 5)) onMode(0) }
     Column(Modifier.fillMaxSize()) {
     FlowRow(
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -464,8 +466,8 @@ fun WeekScreen(
     ) {
         FilterChip(selected = mode == 0, onClick = { onMode(0) }, label = { Text("פעילויות ואירועים") })
         FilterChip(selected = mode == 1, onClick = { onMode(1) }, label = { Text("מערכת שעות") })
-        FilterChip(selected = mode == 4, onClick = { onMode(4) }, label = { Text("גן וצהרון") })
-        FilterChip(selected = mode == 5, onClick = { onMode(5) }, label = { Text("חופשות") })
+        if (canEdit) FilterChip(selected = mode == 4, onClick = { onMode(4) }, label = { Text("גן וצהרון") })
+        if (canEdit) FilterChip(selected = mode == 5, onClick = { onMode(5) }, label = { Text("חופשות") })
         FilterChip(selected = mode == 2, onClick = { onMode(2) }, label = { Text("מטלות") })
         FilterChip(selected = mode == 3, onClick = { onMode(3) }, label = { Text("ימי הולדת") })
         if (canEdit) AssistChip(onClick = onScan, label = { Text("📷 סריקה מתמונה") })

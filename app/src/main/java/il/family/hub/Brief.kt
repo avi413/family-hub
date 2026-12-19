@@ -103,7 +103,7 @@ Plain and warm. No greeting, no emojis, no lists, no quotes."""
                 throw e
             } catch (e: Exception) {
                 val m = generateSequence(e as Throwable?) { it.cause }.joinToString(" | ") { it.message.orEmpty() }
-                err = if (m.contains("App Check", true) || m.contains("403")) "גוגל עוד לא אישרה את הטלפון הזה (הגדרות ← אימות מול גוגל)" else "הכתיבה נכשלה"
+                err = if (m.contains("App Check", true) || m.contains("403")) "גוגל עוד לא אישרה את הטלפון הזה (הגדרות ← ניהול המשפחה ← אימות מול גוגל)" else "הכתיבה נכשלה"
             }
         }
         lastError.value = err

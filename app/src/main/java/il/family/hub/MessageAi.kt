@@ -82,7 +82,7 @@ Never invent anything. Leave out what is not written."""
                     return null
                 }
                 val m = chain.joinToString(" | ") { it.message.orEmpty() }
-                lastError = if (m.contains("App Check", true) || m.contains("403")) "גוגל עוד לא אישרה את הטלפון הזה (הגדרות ← אימות מול גוגל)" else "הקריאה נכשלה"
+                lastError = if (m.contains("App Check", true) || m.contains("403")) "גוגל עוד לא אישרה את הטלפון הזה (הגדרות ← ניהול המשפחה ← אימות מול גוגל)" else "הקריאה נכשלה"
             }
         }
         return null

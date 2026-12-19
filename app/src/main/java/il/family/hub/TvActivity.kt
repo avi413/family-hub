@@ -271,7 +271,7 @@ private fun PairScreen(onPaired: () -> Unit) {
         Text("📺 מסך משפחתי", fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(24.dp))
         Text("באפליקציה בטלפון של הורה:", fontSize = 22.sp)
-        Text("הגדרות ← 📺 מסך משפחתי ← מקלידים את הקוד", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("הגדרות ← ניהול המשפחה ← 📺 מסך משפחתי ← מקלידים את הקוד", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(32.dp))
         Box(
             Modifier.clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 48.dp, vertical = 20.dp)

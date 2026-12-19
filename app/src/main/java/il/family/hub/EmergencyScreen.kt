@@ -314,7 +314,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 Text("המשפחה", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 for (p in people) Person(p, statuses[p] ?: statuses.entries.firstOrNull { it.key.equals(p, true) }?.value, myLoc, heading, now)
                 if (heading == null) Text("לטלפון אין מצפן: הכיוון מחושב לפי הצפון.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TagsSection()
+                if (canEdit) TagsSection()
 
                 val recent = msgs.filter { it.kind != "loc" }.takeLast(8).reversed()
                 if (recent.isNotEmpty()) {
@@ -432,6 +432,27 @@ private fun Person(name: String, s: SosStatus?, me: android.location.Location?, 
     }
 }
 
+/** Family management (admin): standby for the whole family, so nobody has to remember to turn anything on. */
+@Composable
+fun EmergencyFamilyCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { Sos.prepare(ctx) }
+    val standbyOn by Sos.standby.collectAsState()
+    var msg by remember { mutableStateOf("") }
+    SectionCard("כוננות משפחתית", "🛡") {
+        Text(
+            "בתקופות מתוחות: כל טלפון במשפחה מקשיב ברקע בחיסכון בסוללה. כשמגיעה הודעת חירום, או אחרי 5 דקות בלי אינטרנט, הוא עובר לבד למצב חירום ומצפצף.",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("כוננות לכל המשפחה", modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(standbyOn, { on -> scope.launch { msg = Sos.setStandby(ctx, on) ?: "" } })
+        }
+        if (msg.isNotEmpty()) Text(msg, fontSize = 13.sp)
+    }
+}
+
 /** Settings: get ready before an emergency (family key on the phone, permissions, the parents' numbers). */
 @Composable
 fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
@@ -459,16 +480,7 @@ fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
             color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
         Text("בחירום: לחיצה ארוכה על סמל האפליקציה ← 🆘, או הכפתור 🆘 במסך ״היום״.", fontSize = 13.sp)
         Text("טלפון בלי סים: עובד דרך טלפונים קרובים, Wi-Fi, או נקודה חמה של הורה (כדאי לשמור אותה בטלפון של הילד מראש).", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        // Standby: every phone listens in the background, so nobody has to remember to turn anything on.
-        Text("🛡 כוננות", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "בתקופות מתוחות: כל טלפון במשפחה מקשיב ברקע בחיסכון בסוללה. כשמגיעה הודעת חירום, או אחרי 5 דקות בלי אינטרנט, הוא עובר לבד למצב חירום ומצפצף.",
-            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (canEdit) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("כוננות לכל המשפחה", modifier = Modifier.weight(1f))
-            androidx.compose.material3.Switch(standbyOn, { on -> scope.launch { msg = Sos.setStandby(ctx, on) ?: "" } })
-        } else Text(if (standbyOn) "הכוננות המשפחתית פעילה" else "הכוננות המשפחתית כבויה (הורה מפעיל)", fontSize = 13.sp)
+        Text(if (standbyOn) "🛡 הכוננות המשפחתית פעילה" else "הכוננות המשפחתית כבויה (המנהל מפעיל אותה)", fontSize = 13.sp)
         Text(
             "הטלפון הזה: " + when (mode) { "full" -> "🆘 במצב חירום"; "standby" -> "🛡 בכוננות"; else -> if (standbyOn && !localOff) "❗ לא בכוננות" else "כבוי" },
             fontSize = 14.sp

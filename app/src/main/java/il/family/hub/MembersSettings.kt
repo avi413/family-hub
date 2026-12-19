@@ -135,6 +135,8 @@ fun AlertsCard() {
     var choresOn by remember { mutableStateOf(Alerts.choresOn(ctx)) }
     var bdOn by remember { mutableStateOf(Alerts.birthdaysOn(ctx)) }
     var bdOffsets by remember { mutableStateOf(Alerts.bdOffsets(ctx).toSet()) }
+    // Rides, pickups, leave times and the weather message are the parents' business: hidden on a child's phone.
+    val parent = Access.role.collectAsState().value.canEdit()
     SectionCard("התראות", "🔔") {
         SwitchRow("תזכורת לפני חוג או פעילות", activityOn) { activityOn = it; Alerts.setActivityOn(ctx, it) }
         if (activityOn) {
@@ -156,14 +158,14 @@ fun AlertsCard() {
             }
             if (offsets.isEmpty()) Text("לא נבחר זמן, ולכן לא יגיעו תזכורות.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
         }
-        SwitchRow("התרעה כשאין מי שאוסף (להורים)", pickupOn) { pickupOn = it; Alerts.setPickupOn(ctx, it) }
+        if (parent) SwitchRow("התרעה כשאין מי שאוסף (להורים)", pickupOn) { pickupOn = it; Alerts.setPickupOn(ctx, it) }
         SwitchRow("לפני השיעור הראשון (ילד והורים)", sfOn) { sfOn = it; Alerts.setSchoolFirstOn(ctx, it) }
         if (sfOn) {
             Text("הילד מקבל את שלו וההורים של כל הילדים. אפשר לבחור כמה זמנים.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OffsetChips(SCHOOL_OFFSETS, sfOffsets) { sfOffsets = it; Alerts.setSchoolFirstOffsets(ctx, it) }
         }
-        SwitchRow("לפני השיעור האחרון (הורים)", slOn) { slOn = it; Alerts.setSchoolLastOn(ctx, it) }
-        if (slOn) {
+        if (parent) SwitchRow("לפני השיעור האחרון (הורים)", slOn) { slOn = it; Alerts.setSchoolLastOn(ctx, it) }
+        if (parent && slOn) {
             Text("ההתראה כוללת את שעת סוף היום, כדי לדעת מתי לאסוף.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OffsetChips(SCHOOL_OFFSETS, slOffsets) { slOffsets = it; Alerts.setSchoolLastOffsets(ctx, it) }
             SwitchRow("גם לילד", slKids) { slKids = it; Alerts.setSchoolLastKids(ctx, it) }
@@ -174,8 +176,8 @@ fun AlertsCard() {
                 android.app.TimePickerDialog(ctx, { _, h, m -> equipMin = h * 60 + m; Alerts.setEquipMin(ctx, equipMin) }, equipMin / 60, equipMin % 60, true).show()
             }) { Text("שעת ההתראה ${hm(equipMin)}") }
         }
-        SwitchRow("🚗 מתי לצאת, לנהג של ההסעה (לפי עומסי תנועה)", leaveOn) { leaveOn = it; Alerts.setLeaveOn(ctx, it) }
-        SwitchRow("🌤 מזג אוויר בבוקר, רק כשצריך משהו (מטרייה, מעיל, מים)", wxOn) { wxOn = it; Alerts.setWxOn(ctx, it) }
+        if (parent) SwitchRow("🚗 מתי לצאת, לנהג של ההסעה (לפי עומסי תנועה)", leaveOn) { leaveOn = it; Alerts.setLeaveOn(ctx, it) }
+        if (parent) SwitchRow("🌤 מזג אוויר בבוקר, רק כשצריך משהו (מטרייה, מעיל, מים)", wxOn) { wxOn = it; Alerts.setWxOn(ctx, it) }
         SwitchRow("תזכורת למטלות (למי ששויך)", choresOn) { choresOn = it; Alerts.setChoresOn(ctx, it) }
         SwitchRow("ימי הולדת", bdOn) { bdOn = it; Alerts.setBirthdaysOn(ctx, it) }
         if (bdOn) {

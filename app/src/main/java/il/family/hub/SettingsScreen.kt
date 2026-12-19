@@ -4,6 +4,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,38 +72,85 @@ fun SectionCard(title: String, emoji: String, content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * Settings = what belongs to this phone and its user (4 to 6 cards). Everything set up once for the whole family
+ * (people, places, TomTom, TV, push script, App Check, AI, emergency standby, tags) is under "ניהול המשפחה",
+ * which only the admin sees (in the legacy family-code mode everyone is admin, as before).
+ */
 @Composable
 fun SettingsScreen() {
+    val role by Access.role.collectAsState()
+    var manage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (manage && role.isAdmin()) {
+        androidx.activity.compose.BackHandler { manage = false }
+        ManageScreen { manage = false }
+        return
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ScreenTitle("הגדרות", "משפחה, הודעות והתאמות")
+        ScreenTitle("הגדרות", "הטלפון הזה וההעדפות שלי")
+        if (role.isAdmin()) ManageEntry { manage = true }
         UpdateCard(full = true)
         AccessCard()
-        if (!Access.secure(LocalContext.current)) FamilyCard()
-        MembersCard()
         AlertsCard()
-        WeatherCard(Access.role.collectAsState().value.canEdit())
-        if (Access.role.collectAsState().value.canEdit()) RouteCard()
-        if (Access.role.collectAsState().value.canEdit()) PlacesCard()
-        NearbyCard()
-        EmergencyCard(Access.role.collectAsState().value.canEdit()) { Nav.tab = 99 }
-        TagsCard(Access.role.collectAsState().value.canEdit())
-        if (Access.role.collectAsState().value == Role.ADMIN) BriefCard()
+        if (role.canSeeMoney()) NearbyCard()
         WakeCard()
-        PushCard()
-        if (Access.role.collectAsState().value.canEdit()) TvCard()
-        AppCheckCard()
-        MessagesCard()
-        if (BuildConfig.HAS_SMS) SourcesCard()
-        SectionCard("טיפים", "💡") {
-            Text("ווידג'ט: לחיצה ארוכה על מסך הבית ← ווידג'טים ← משפחה.", fontSize = 14.sp)
-            Text(
-                "כדי שתזכורות יגיעו בזמן, הוסיפו את האפליקציה לרשימת האפליקציות שאינן מוגבלות בסוללה.",
-                fontSize = 14.sp
-            )
+        EmergencyCard(role.canEdit()) { Nav.tab = 99 }
+        if (role.canEdit()) MessagesCard()
+        if (BuildConfig.HAS_SMS && role.canEdit()) SourcesCard()
+        Spacer(Modifier.height(100.dp))
+    }
+}
+
+/** The admin's way into family management, at the top of the settings. */
+@Composable
+private fun ManageEntry(onOpen: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("🛠", fontSize = 22.sp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("ניהול המשפחה", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("אנשים, מקומות, טלוויזיה, חירום ועוד. רק המנהל רואה את זה.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Text("‹", fontSize = 24.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
+    }
+}
+
+/** Family management (admin only): what is set up once for everyone, in five groups. */
+@Composable
+private fun ManageScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        TextButton(onClick = onBack) { Text("→ חזרה להגדרות") }
+        ScreenTitle("ניהול המשפחה", "מה שמגדירים פעם אחת לכולם")
+        SectionLabel("אנשים והרשאות")
+        PeopleCard()
+        if (!Access.secure(ctx)) FamilyCard()
+        MembersCard()
+        SectionLabel("מקומות, דרכים ומזג אוויר")
+        WeatherCard(true)
+        RouteCard()
+        PlacesCard()
+        SectionLabel("חירום ותגים")
+        EmergencyFamilyCard()
+        TagsCard(true)
+        SectionLabel("טלוויזיה והתראות מיידיות")
+        TvCard()
+        PushCard()
+        SectionLabel("מתקדם")
+        BriefCard()
+        AppCheckCard()
         Spacer(Modifier.height(100.dp))
     }
 }

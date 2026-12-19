@@ -89,7 +89,7 @@ fun ChatScreen(members: List<Member>) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp)) { ScreenTitle("צ'אט משפחה", "לחיצה ארוכה על הודעה: עריכה, מחיקה או משימה") }
         if (!inFamily) {
-            EmptyState("💬", "קודם מחברים את המשפחה", "הגדרות ← חשבון והרשאות")
+            EmptyState("💬", "קודם מחברים את המשפחה", "הגדרות ← החשבון שלי")
             return@Column
         }
         LazyColumn(

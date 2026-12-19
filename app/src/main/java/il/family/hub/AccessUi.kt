@@ -69,7 +69,6 @@ fun AccessCard() {
             people = withContext(Dispatchers.IO) { Access.refresh(ctx); Access.people(ctx) }
         }
     }
-    LaunchedEffect(secure, signedIn) { if (secure && signedIn) refreshPeople() }
 
     fun run(block: suspend () -> String?) {
         if (busy) return
@@ -83,7 +82,7 @@ fun AccessCard() {
         }
     }
 
-    SectionCard("חשבון והרשאות", "🔐") {
+    SectionCard("החשבון שלי", "🔐") {
         if (!signedIn) {
             Text(
                 "כדי לשמור על הפרטיות של המשפחה, כל אחד נכנס עם חשבון גוגל משלו, ורואה ועושה רק מה שהתפקיד שלו מאפשר.",
@@ -164,22 +163,12 @@ fun AccessCard() {
             label = { Text("השם שלך (מוצג לשאר המשפחה)") }, shape = MaterialTheme.shapes.medium,
             modifier = Modifier.fillMaxWidth()
         )
-        if (r.canEdit()) {
-            Text("אנשים במשפחה", fontWeight = FontWeight.Bold)
-            for (p in people) PersonRow(p, canManage = r.isAdmin() && p.uid != Account.user()?.uid, isMe = p.uid == Account.user()?.uid) {
-                refreshPeople()
-            }
-        }
-        if (r.isAdmin()) {
-            Button(onClick = { showInvite = true }, modifier = Modifier.fillMaxWidth()) { Text("➕ הזמנת בן משפחה") }
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { confirmLeave = true }) { Text("עזיבת המשפחה") }
             TextButton(onClick = { scope.launch { Account.signOut(ctx); signedIn = false } }) { Text("התנתקות") }
         }
     }
 
-    if (showInvite) InviteDialog(onDismiss = { showInvite = false })
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
@@ -194,6 +183,30 @@ fun AccessCard() {
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("ביטול") } }
         )
     }
+}
+
+/** Family management (admin): who is in the family, their roles, and inviting someone new. */
+@Composable
+fun PeopleCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val role by Access.role.collectAsState()
+    var people by remember { mutableStateOf<List<Person>>(emptyList()) }
+    var showInvite by remember { mutableStateOf(false) }
+    val ready = Account.signedIn() && Access.secure(ctx) && role != null
+    fun refresh() {
+        scope.launch { people = withContext(Dispatchers.IO) { Access.refresh(ctx); Access.people(ctx) } }
+    }
+    LaunchedEffect(ready) { if (ready) refresh() }
+    SectionCard("אנשים והרשאות", "👥") {
+        if (!ready) {
+            Text("קודם עוברים למשפחה מאובטחת: הגדרות ← החשבון שלי.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@SectionCard
+        }
+        for (p in people) PersonRow(p, canManage = role.isAdmin() && p.uid != Account.user()?.uid, isMe = p.uid == Account.user()?.uid) { refresh() }
+        if (role.isAdmin()) Button(onClick = { showInvite = true }, modifier = Modifier.fillMaxWidth()) { Text("➕ הזמנת בן משפחה") }
+    }
+    if (showInvite) InviteDialog(onDismiss = { showInvite = false })
 }
 
 @Composable
@@ -292,7 +305,7 @@ private fun InviteDialog(onDismiss: () -> Unit) {
                             Intent.EXTRA_TEXT,
                             "הוזמנת להצטרף למשפחה באפליקציית משפחה (${role.label}).\n" +
                                 "1. מתקינים: $APK_LINK\n2. נכנסים עם חשבון גוגל\n" +
-                                "3. הגדרות ← חשבון והרשאות ← הצטרפות, ומדביקים את הקוד:\n$c"
+                                "3. הגדרות ← החשבון שלי ← הצטרפות, ומדביקים את הקוד:\n$c"
                         )
                     }
                     ctx.startActivity(Intent.createChooser(send, null))
