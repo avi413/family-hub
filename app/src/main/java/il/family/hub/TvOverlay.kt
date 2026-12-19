@@ -18,6 +18,7 @@ import android.widget.TextView
 import il.family.hub.data.AppDb
 import il.family.hub.sched.buildDay
 import il.family.hub.sched.hm
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -127,11 +128,20 @@ object TvOverlay {
 
     /** A chat message, task or call reached the TV (by push or by the background check). */
     fun onChat(ctx: Context, m: ChatMsg) {
+        if (m.kind == "call") playParentCall(ctx.applicationContext, m)
         if (Live.visible) return // the family screen is open: its own pop-up shows it
         when (m.kind) {
             "msg" -> show(ctx, "💬", m.from.ifBlank { "משפחה" }, m.text, TEAL)
             "task" -> show(ctx, "📌", "משימה חדשה מ${m.from}", m.text + if (m.to.isNotEmpty()) " · ל${m.to.joinToString(", ")}" else " · מי לוקח?", AMBER)
             "call" -> show(ctx, "📣", "${m.from} קורא/ת ל${m.to.joinToString(", ")}", m.text, WHITE, 4_000)
+        }
+    }
+
+    /** A parent's call (hold-to-talk) is heard on the TV at once, whatever is on the screen; other calls only show. */
+    private fun playParentCall(app: Context, m: ChatMsg) {
+        bgScope.launch {
+            val (file, parent) = Intercom.callInfo(app, m.id)
+            if (parent && file != null) Intercom.playAndWait(file)
         }
     }
 
