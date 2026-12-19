@@ -33,7 +33,7 @@ object Places {
     private var loaded = false
 
     private fun p(ctx: Context) = ctx.getSharedPreferences("places", Context.MODE_PRIVATE)
-    private fun doc(ctx: Context) = Sync.familyRef(ctx)?.collection("config")?.document("places")
+    private suspend fun doc(ctx: Context) = Sync.familyRef(ctx)?.collection("config")?.document("places")
 
     fun load(ctx: Context) {
         if (loaded) return
