@@ -358,6 +358,7 @@ private fun FixDialog(n: NeedsAddress, onDismiss: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SchoolDialog(child: String, known: List<String>, parents: List<String>, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
