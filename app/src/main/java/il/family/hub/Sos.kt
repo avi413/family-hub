@@ -97,7 +97,7 @@ object Sos {
             @Suppress("UNCHECKED_CAST")
             val ph = (d.get("phones") as? Map<String, Any?>).orEmpty().mapNotNull { (n, v) -> (v as? String)?.let { n to it } }.toMap()
             val e = p(ctx).edit()
-            val sb = d.getBoolean("standby") == true
+            val sb = d.getBoolean("standby") != false // never chosen = on: nobody has to remember to turn it on
             standby.value = sb
             e.putBoolean("standby", sb)
             @Suppress("UNCHECKED_CAST")
@@ -235,7 +235,7 @@ object Sos {
             list.forEach { router.first(it.id) }
             msgs.value = list
         } catch (_: Exception) { }
-        standby.value = pr.getBoolean("standby", false)
+        standby.value = pr.getBoolean("standby", true)
         outingUntil.value = pr.getLong("outingUntil", 0L)
         try {
             val o = org.json.JSONObject(pr.getString("phones", "{}")!!)
@@ -300,7 +300,28 @@ object Sos {
         record(ctx, m)
         Mesh.broadcast(m)
         upload(ctx, m, relayed = false)
+        if (kind in RETRY_KINDS) retry(ctx, m)
         return m
+    }
+
+    private val RETRY_KINDS = setOf("ok", "help", "ask", "start", "meet")
+
+    /**
+     * An emergency often comes without a plan: until someone confirms (or 3 minutes pass) the message goes out again
+     * on every channel, and the nearby search is restarted if no phone is connected.
+     */
+    private fun retry(ctx: Context, m: SosMsg) {
+        val app = ctx.applicationContext
+        bgScope.launch {
+            val waits = listOf(10, 20, 30, 40, 40, 40).map { it * 1_000L }
+            for (w in waits) {
+                delay(w)
+                if (acks.value[m.id].orEmpty().any { it != "אינטרנט" }) return@launch
+                if (Mesh.peers.value.isEmpty() && active.value) Mesh.restart(app)
+                Mesh.broadcast(m)
+                if (online(app) && !acks.value[m.id].orEmpty().contains("אינטרנט")) try { upload(app, m, relayed = false) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
+        }
     }
 
     /** A message this phone makes about someone else (a child's tag it heard): sent like my own. */
@@ -465,6 +486,16 @@ object Sos {
     fun shareOut(ctx: Context, m: SosMsg): Boolean {
         val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, sosSms(m))
         return try { ctx.startActivity(Intent.createChooser(i, "שליחה דרך אפליקציה אחרת").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
+    }
+
+    /** The saved number of one family member (a parent), or null. */
+    fun phoneOf(name: String): String? = phones.value.entries.firstOrNull { it.key.trim().equals(name.trim(), true) }?.value?.takeIf { it.isNotBlank() }
+
+    /** Opens the SMS app with my status to one person (the person presses send). */
+    fun smsTo(ctx: Context, m: SosMsg, name: String): Boolean {
+        val n = phoneOf(name) ?: return false
+        val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$n")).putExtra("sms_body", sosSms(m)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try { ctx.startActivity(i); true } catch (_: Exception) { false }
     }
 
     /** Opens the SMS app with my status to the parents (the person presses send). */

@@ -238,3 +238,23 @@ fun sosFromSms(body: String, at: Long): SosMsg? {
         m.groupValues[3].toDoubleOrNull(), m.groupValues[4].toDoubleOrNull(), m.groupValues[5].toIntOrNull() ?: 0, at, 0
     )
 }
+
+/** How far one of my messages got: the cloud, and which family members' phones confirmed it. */
+data class Delivery(val internet: Boolean, val reached: List<String>, val missing: List<String>) {
+    val nobody get() = !internet && reached.isEmpty()
+}
+
+/** [acks] are the names that confirmed a message ("אינטרנט" = the cloud has it); [people] are the other family members. */
+fun deliveryOf(acks: Set<String>, people: List<String>): Delivery {
+    val got = people.filter { p -> acks.any { it.trim().equals(p.trim(), true) } }
+    return Delivery(acks.any { it.trim() == "אינטרנט" }, got, people - got.toSet())
+}
+
+/** How reachable one family member looks: connected to this phone now, heard from lately, or unknown. */
+data class Reach(val name: String, val connected: Boolean, val heardAt: Long)
+
+fun reachOf(people: List<String>, connectedNames: Collection<String>, msgs: Collection<SosMsg>, now: Long, hours: Int = 24): List<Reach> =
+    people.map { p ->
+        val last = msgs.filter { it.who.trim().equals(p.trim(), true) && now - it.at < hours * 3_600_000L }.maxOfOrNull { it.at } ?: 0L
+        Reach(p, connectedNames.any { it.trim().equals(p.trim(), true) }, last)
+    }

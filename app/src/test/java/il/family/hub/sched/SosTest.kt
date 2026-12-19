@@ -105,3 +105,22 @@ class SosTest {
         assertEquals("AAEC", SosEnvelope.read(SosEnvelope.seal(key, v).bytes())!!.open(key)!!.audio)
     }
 }
+
+class SosDeliveryTest {
+    @org.junit.Test fun deliveryListsWhoGotIt() {
+        val d = deliveryOf(setOf("אינטרנט", "דנה"), listOf("דנה", "רון"))
+        org.junit.Assert.assertTrue(d.internet)
+        org.junit.Assert.assertEquals(listOf("דנה"), d.reached)
+        org.junit.Assert.assertEquals(listOf("רון"), d.missing)
+    }
+    @org.junit.Test fun nobodyReachedWhenNothingConfirmed() {
+        org.junit.Assert.assertTrue(deliveryOf(emptySet(), listOf("דנה")).nobody)
+    }
+    @org.junit.Test fun reachUsesConnectionOrRecentMessage() {
+        val m = SosMsg(id = "a", who = "רון", kind = "ok", at = 1_000L)
+        val r = reachOf(listOf("דנה", "רון", "מיה"), listOf("דנה"), listOf(m), 2_000L)
+        org.junit.Assert.assertTrue(r[0].connected)
+        org.junit.Assert.assertEquals(1_000L, r[1].heardAt)
+        org.junit.Assert.assertEquals(0L, r[2].heardAt)
+    }
+}
