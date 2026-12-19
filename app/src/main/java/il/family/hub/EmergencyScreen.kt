@@ -156,6 +156,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
         }
     }
     LaunchedEffect(chat) { Sos.fromChat(ctx, chat) }
+    DisposableEffect(Unit) { Sos.screenOpen = true; onDispose { Sos.screenOpen = false } }
 
     fun say(kind: String, t: String = "") {
         scope.launch {
@@ -269,6 +270,8 @@ fun EmergencyScreen(onClose: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Button(enabled = text.isNotBlank(), onClick = { say("msg", text); text = "" }) { Text("שליחה") }
                 }
+                // Walkie-talkie: works phone to phone with no internet or cell service.
+                WalkieTalkieButton { sent = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { say("ask") }, modifier = Modifier.weight(1f)) { Text("📍 איפה כולם?") }
                     OutlinedButton(onClick = {
@@ -321,6 +324,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
                             "${m.who}: " + listOf(il.family.hub.sched.sosStateHe(m.kind), m.text).filter { it.isNotBlank() }.joinToString(" · ") + " · " + agoHe(m.at, now),
                             fontSize = 13.sp
                         )
+                        if (m.kind == "voice") VoiceRow(m.id, il.family.hub.sched.voiceSecOf(m.text), MaterialTheme.colorScheme.primary)
                         if (m.who.equals(me, true)) Text(
                             acks[m.id]?.takeIf { it.isNotEmpty() }?.let { "   ✓ הגיע ל: " + it.joinToString(", ") } ?: "   ⏳ עוד לא אושר שהגיע",
                             fontSize = 12.sp, color = if (acks[m.id].isNullOrEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary

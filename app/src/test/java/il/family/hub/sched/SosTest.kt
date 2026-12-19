@@ -90,4 +90,18 @@ class SosTest {
         assertEquals("help", sosFromSms(sosSms(m.copy(kind = "help", text = "")), 1L)!!.kind)
         assertNull(sosFromSms("סתם הודעה", 1L))
     }
+
+    @Test fun voiceTravelsWithItsRecording() {
+        val v = m.copy(kind = "voice", text = "🎙 הודעה קולית (0:08)", audio = "AAEC")
+        val back = sosFromJson(v.toJson())!!
+        assertEquals("voice", back.kind)
+        assertEquals("AAEC", back.audio)
+        assertEquals("", sosFromJson(m.toJson())!!.audio)
+        assertTrue("audio" !in v.toMap())
+        assertEquals(8, voiceSecOf(v.text))
+        assertEquals(75, voiceSecOf("x (1:15)"))
+        assertEquals(0, voiceSecOf("בלי אורך"))
+        val key = SosCrypto.newKey()
+        assertEquals("AAEC", SosEnvelope.read(SosEnvelope.seal(key, v).bytes())!!.open(key)!!.audio)
+    }
 }

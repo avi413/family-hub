@@ -28,10 +28,13 @@ data class SosMsg(
     val acc: Int = 0,
     val at: Long,
     /** Phone-to-phone hops left. */
-    val ttl: Int = SOS_TTL
+    val ttl: Int = SOS_TTL,
+    /** A "voice" message's recording (AAC, base64). Travels between phones; kept on disk, not in the message list. */
+    val audio: String = ""
 ) {
     fun toJson(): String = JSONObject().put("id", id).put("who", who).put("kind", kind).put("text", text)
-        .put("lat", lat ?: JSONObject.NULL).put("lon", lon ?: JSONObject.NULL).put("acc", acc).put("at", at).put("ttl", ttl).toString()
+        .put("lat", lat ?: JSONObject.NULL).put("lon", lon ?: JSONObject.NULL).put("acc", acc).put("at", at).put("ttl", ttl)
+        .apply { if (audio.isNotEmpty()) put("audio", audio) }.toString()
 
     /** For the chat document (the same fields; the chat message id is [id]). */
     fun toMap(): Map<String, Any> = buildMap {
@@ -43,7 +46,8 @@ data class SosMsg(
 const val SOS_TTL = 7
 /** "seen" = a family phone got the message whose id is in [SosMsg.text] (a delivery receipt, never shown as a status). */
 /** "meet" = a meeting point (its name in text, its position in lat/lon), set by a parent; it travels like any message. */
-val SOS_KINDS = setOf("ok", "help", "ask", "msg", "loc", "start", "seen", "meet")
+/** "voice" = walkie-talkie: a short recording that hops from phone to phone like any message. */
+val SOS_KINDS = setOf("ok", "help", "ask", "msg", "loc", "start", "seen", "meet", "voice")
 
 fun sosFromJson(s: String): SosMsg? = try {
     val o = JSONObject(s)
@@ -51,7 +55,7 @@ fun sosFromJson(s: String): SosMsg? = try {
     if (kind !in SOS_KINDS) null else SosMsg(
         o.getString("id"), o.getString("who"), kind, o.optString("text"),
         if (o.isNull("lat")) null else o.getDouble("lat"), if (o.isNull("lon")) null else o.getDouble("lon"),
-        o.optInt("acc"), o.getLong("at"), o.optInt("ttl", 0).coerceIn(0, SOS_TTL)
+        o.optInt("acc"), o.getLong("at"), o.optInt("ttl", 0).coerceIn(0, SOS_TTL), o.optString("audio")
     )
 } catch (_: Exception) { null }
 
@@ -201,6 +205,11 @@ fun agoHe(at: Long, now: Long): String {
 }
 
 fun sosStateHe(kind: String) = when (kind) { "ok" -> "אני בסדר"; "help" -> "צריך/ה עזרה"; "ask" -> "איפה כולם?"; else -> "" }
+
+private val SEC_RE = Regex("\\((\\d+):(\\d\\d)\\)")
+
+/** Seconds of a voice message from its text "… (m:ss)" (0 if unknown). */
+fun voiceSecOf(text: String): Int = SEC_RE.find(text)?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() } ?: 0
 
 /** The SMS sent when there is no internet but the phone network works. Another family phone can read it back. */
 fun sosSms(m: SosMsg): String {

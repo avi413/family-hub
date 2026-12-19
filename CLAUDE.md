@@ -150,6 +150,12 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   message about the child (every 4 min per tag, `Sos.relayOwn`), so the child shows in the family list.
   AirTag/Find Hub/SmartTag rotate their address and cannot be used. `BLUETOOTH_SCAN` has no neverForLocation (it
   would filter beacons). "loc" chat docs are hidden in the chat, the unread count, the TV and notifications.
+- Walkie-talkie (`WalkieTalkieButton` in `Voice.kt`, on the 🆘 screen): hold and talk, up to 15 s AAC at 16 kb/s
+  (≈30 KB; Nearby BYTES payloads allow ~1 MB). Kind "voice" with `SosMsg.audio` (base64) hops like any message
+  (relay, receipts, store-and-forward via `Sos.withAudio`); `record` keeps the audio as `voice_<id>.m4a`, not in the
+  list. Plays by itself on family phones with the 🆘 screen open (`Sos.screenOpen`), else a loud notification.
+  Online, `upload` writes `voice/{msg id}` + a chat voice message (`voiceId`, `voiceSec` from the text "(m:ss)").
+  Live two-way calls over Nearby were not built: they need a steady direct link and do not survive relaying.
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
   Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 

@@ -247,7 +247,11 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                     else -> ""
                 }
                 if (head.isNotBlank()) Text(head, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (task) fg else MaterialTheme.colorScheme.primary)
-                if (m.isVoice) VoiceRow(m.voiceId, m.voiceSec, MaterialTheme.colorScheme.primary)
+                if (m.isVoice) {
+                    // An emergency recording: who said it (it may have been uploaded by another phone).
+                    if (m.sos != null) Text(m.text, fontSize = 12.sp, color = fg)
+                    VoiceRow(m.voiceId, m.voiceSec, MaterialTheme.colorScheme.primary)
+                }
                 else Text(m.text, color = fg, fontSize = if (task) 16.sp else 15.sp, fontWeight = if (task) FontWeight.SemiBold else FontWeight.Normal)
                 if (task) {
                     if (m.kind == "remind") {

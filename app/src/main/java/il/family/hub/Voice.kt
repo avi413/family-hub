@@ -8,7 +8,14 @@ import android.media.MediaPlayer
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -51,6 +58,10 @@ object Voice {
     const val MAX_MS = 120_000
     const val BIT_RATE = 24_000
     const val MAX_BYTES = 700_000L
+    /** Walkie-talkie between nearby phones: 15 seconds at 16 kb/s ≈ 30 KB, so it hops quickly even over Bluetooth. */
+    const val MESH_MS = 15_000
+    const val MESH_BIT_RATE = 16_000
+    const val MESH_MAX_BYTES = 60_000L
 
     /** The clip that plays now ("" = none), and how far it got (0..1). */
     val playing = MutableStateFlow("")
@@ -175,5 +186,51 @@ fun VoiceRecordBar(onClose: () -> Unit) {
                 }
             }) { Text("➤", fontSize = 18.sp) }
         }
+    }
+}
+
+/**
+ * Walkie-talkie for the emergency screen: hold, talk (up to 15 seconds), let go. The recording hops from phone to
+ * phone like the other emergency messages, also with no internet or cell service, and plays by itself on family
+ * phones that have the emergency screen open. Holding is the walkie-talkie habit and keeps clips short enough to hop.
+ */
+@Composable
+fun WalkieTalkieButton(onStatus: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val rec = remember { VoiceRecorder(ctx, Voice.MESH_MS, Voice.MESH_BIT_RATE) }
+    var on by remember { mutableStateOf(false) }
+    var ms by remember { mutableLongStateOf(0L) }
+    var hasMic by remember { mutableStateOf(ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasMic = it }
+    LaunchedEffect(on) { while (on) { ms = rec.elapsed().coerceAtMost(Voice.MESH_MS.toLong()); delay(200) } }
+    DisposableEffect(Unit) { onDispose { rec.cancel() } }
+    Box(
+        Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(32.dp))
+            .background(if (on) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondaryContainer)
+            .pointerInput(hasMic) {
+                detectTapGestures(onPress = {
+                    if (!hasMic) { askMic.launch(Manifest.permission.RECORD_AUDIO); return@detectTapGestures }
+                    Voice.stop()
+                    on = rec.start()
+                    if (!on) { onStatus("המיקרופון תפוס או לא זמין"); return@detectTapGestures }
+                    val t0 = System.currentTimeMillis()
+                    tryAwaitRelease()
+                    val sec = (((System.currentTimeMillis() - t0).coerceAtMost(Voice.MESH_MS.toLong()) + 500) / 1000).toInt().coerceAtLeast(1)
+                    on = false
+                    val f = rec.stop()
+                    if (f == null) onStatus("קצר מדי: מחזיקים את הכפתור בזמן הדיבור")
+                    else bgScope.launch {
+                        val m = Sos.sendVoice(ctx, f, sec)
+                        withContext(Dispatchers.Main) { onStatus(if (m != null) "✓ ההקלטה נשלחה לכולם" else "ההקלטה לא נשלחה") }
+                    }
+                })
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            if (on) "🔴 מקליט ${ms / 1000}/${Voice.MESH_MS / 1000} · שחררו לשליחה" else "🎙 החזיקו ודברו לכל המשפחה",
+            fontSize = 17.sp, fontWeight = FontWeight.Bold,
+            color = if (on) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSecondaryContainer
+        )
     }
 }

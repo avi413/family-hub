@@ -28,6 +28,7 @@ import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.google.android.gms.nearby.connection.Strategy
 import com.google.firebase.auth.FirebaseAuth
 import il.family.hub.sched.SOS_TTL
+import il.family.hub.sched.voiceSecOf
 import il.family.hub.sched.SosCrypto
 import il.family.hub.sched.SosEnvelope
 import il.family.hub.sched.SosMsg
@@ -242,7 +243,13 @@ object Sos {
         } catch (_: Exception) { }
     }
 
-    private fun record(ctx: Context, m: SosMsg) {
+    private fun record(ctx: Context, m0: SosMsg) {
+        // A recording is kept as a file (it plays from there, and goes again to phones that join later).
+        val m = if (m0.audio.isEmpty()) m0 else {
+            val f = Voice.cached(ctx, m0.id)
+            if (!f.exists()) try { f.writeBytes(Base64.decode(m0.audio, Base64.DEFAULT)) } catch (_: Exception) { }
+            m0.copy(audio = "")
+        }
         val list = (msgs.value + m).sortedBy { it.at }.takeLast(300)
         msgs.value = list
         val a = JSONArray(); list.forEach { a.put(it.toJson()) }
@@ -304,6 +311,28 @@ object Sos {
         bgScope.launch { upload(ctx, m, relayed = false) }
     }
 
+    /** True while the emergency screen is open: walkie-talkie messages then play by themselves. */
+    @Volatile var screenOpen = false
+
+    /** Walkie-talkie: a short recording to the whole family, on every channel (nearby phones, and the chat when online). */
+    suspend fun sendVoice(ctx: Context, file: java.io.File, sec: Int): SosMsg? {
+        load(ctx)
+        if (file.length() !in 1..Voice.MESH_MAX_BYTES) return null
+        val m = mine(ctx, "voice", "🎙 הודעה קולית (${Voice.len(sec)})").copy(audio = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
+        router.first(m.id)
+        record(ctx, m)
+        Mesh.broadcast(m)
+        upload(ctx, m, relayed = false)
+        return m
+    }
+
+    /** The message with its recording put back (for phones that join later). */
+    fun withAudio(ctx: Context, m: SosMsg): SosMsg {
+        if (m.kind != "voice" || m.audio.isNotEmpty()) return m
+        val f = Voice.cached(ctx, m.id)
+        return if (f.exists() && f.length() in 1..Voice.MESH_MAX_BYTES) m.copy(audio = Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)) else m
+    }
+
     private fun ack(id: String, who: String) {
         acks.value = acks.value + (id to (acks.value[id].orEmpty() + who))
     }
@@ -329,6 +358,10 @@ object Sos {
         bgScope.launch { upload(ctx, m, relayed = true) }
         alert(ctx, m)
         if (m.kind == "ask" && !m.who.equals(me(ctx), true)) answer(ctx)
+        // Like a walkie-talkie: with the emergency screen open, a family member's voice plays at once.
+        if (m.kind == "voice" && screenOpen && !m.who.equals(me(ctx), true) && Voice.playing.value.isEmpty()) {
+            bgScope.launch(kotlinx.coroutines.Dispatchers.Main) { Voice.toggle(ctx, m.id) }
+        }
     }
 
     /** Messages of the emergency that came through the internet (chat). They are passed on to nearby phones too. */
@@ -338,7 +371,9 @@ object Sos {
             val m = c.sos?.let { sosFromMap(it) } ?: continue
             if (!router.first(m.id)) continue
             record(ctx, m)
-            if (active.value) Mesh.broadcast(m.copy(ttl = SOS_TTL - 1))
+            // A recording that came through the chat is passed on only if this phone has it.
+            val out = withAudio(ctx, m)
+            if (active.value && (m.kind != "voice" || out.audio.isNotEmpty())) Mesh.broadcast(out.copy(ttl = SOS_TTL - 1))
             if (m.kind == "ask" && active.value && !m.who.equals(me(ctx), true) && System.currentTimeMillis() - m.at < 30 * 60_000L) answer(ctx)
             if (m.kind == "start" && !m.who.equals(me(ctx), true) && System.currentTimeMillis() - m.at < 3 * 3_600_000L && mode.value != "full") start(ctx, full = true)
         }
@@ -366,6 +401,7 @@ object Sos {
             "help" -> "🆘 ${m.who} צריך/ה עזרה"
             "ask" -> "📍 ${m.who} שואל/ת איפה כולם"
             "start" -> "🆘 ${m.who} הפעיל/ה מצב חירום"
+            "voice" -> "🎙 ${m.who}: הודעה קולית"
             "meet" -> "📍 נקודת מפגש: ${m.text}"
             else -> "🆘 ${m.who}"
         }
@@ -400,16 +436,23 @@ object Sos {
             "start" -> START_TEXT
             "loc" -> m.text.ifBlank { "המיקום שלי עודכן" }
             "meet" -> "נקודת מפגש: ${m.text}"
+            "voice" -> m.text
             else -> listOf(sosStateHe(m.kind), m.text).filter { it.isNotBlank() }.joinToString(" · ")
         } + (if (m.lat != null) " 📍" else "") + (if (relayed) " (הגיע בלי אינטרנט)" else "")
         try {
+            // A walkie-talkie recording becomes a normal voice message in the chat (voice/{same id}; a second
+            // phone's copy is refused by the rules, which is fine).
+            val audio = withAudio(ctx, m).audio
+            if (m.kind == "voice" && audio.isNotEmpty()) fam.collection("voice").document(m.id).set(
+                mapOf("data" to audio, "mime" to "audio/mp4", "at" to m.at, "from" to m.who)
+            )
             val ref = fam.collection("chat").document(m.id)
             val w = ref.set(
                 mapOf(
                     "text" to text, "from" to Sync.deviceName(ctx), "at" to m.at, "kind" to "msg", "to" to emptyList<String>(),
                     "acks" to emptyMap<String, String>(), "claimedBy" to "", "doneBy" to "", "dueAt" to 0L,
                     "fromUid" to (FirebaseAuth.getInstance().currentUser?.uid ?: ""), "sos" to m.toMap()
-                )
+                ) + (if (m.kind == "voice" && audio.isNotEmpty()) mapOf("voiceId" to m.id, "voiceSec" to voiceSecOf(m.text)) else emptyMap())
             )
             if (!relayed) w.addOnSuccessListener { ack(m.id, "אינטרנט") }
             if (online(ctx) && m.kind != "loc") bgScope.launch {
@@ -614,7 +657,7 @@ object Mesh {
     /** A phone that just joined gets what was said in the last 6 hours (ours and others', store and forward). */
     private fun backlog(id: String) {
         val since = System.currentTimeMillis() - 6 * 3_600_000L
-        key?.let { k -> for (m in Sos.msgs.value.filter { it.at > since }.takeLast(40)) send(SosEnvelope.seal(k, m.copy(ttl = SOS_TTL - 1)), only = id) }
+        key?.let { k -> for (m in Sos.msgs.value.filter { it.at > since }.takeLast(40)) send(SosEnvelope.seal(k, Sos.withAudio(appCtx, m).copy(ttl = SOS_TTL - 1)), only = id) }
         for ((at, e) in foreign.toList()) if (at > since && e.ttl > 1) send(e.next(), only = id)
     }
 }
