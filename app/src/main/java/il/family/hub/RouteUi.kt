@@ -124,6 +124,7 @@ private fun KeyDialog(onDismiss: () -> Unit) {
     var key by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("🚗 חיבור TomTom") },
@@ -131,17 +132,29 @@ private fun KeyDialog(onDismiss: () -> Unit) {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("פעם אחת, לכל המשפחה:", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Text("1. פותחים את האתר ונרשמים (חינם, בלי כרטיס אשראי).", fontSize = 14.sp)
-                Text("2. נכנסים ל-Dashboard ← Keys ומעתיקים את המפתח.", fontSize = 14.sp)
-                Text("3. מדביקים כאן ולוחצים ״בדיקה ושמירה״.", fontSize = 14.sp)
+                Text("2. בתפריט: Keys ← API & SDK Keys.", fontSize = 14.sp)
+                Text("3. נוגעים פעם אחת במפתח המוסתר (עמודה Key). הוא מועתק לבד, גם אם לא רואים הודעה.", fontSize = 14.sp)
+                Text("4. חוזרים לכאן ולוחצים ״📋 הדבקה״, ואז ״בדיקה ושמירה״.", fontSize = 14.sp)
                 Text("את המפתח לא שולחים לאף אחד בצ׳אט. הוא נשמר רק בתוך המשפחה.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedButton(onClick = {
                     try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Routes.SIGNUP)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
                 }) { Text("פתיחת האתר של TomTom") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val clip = (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                            .primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+                        // Takes the key even from a copied link ("...key=XXXX...") or with spaces around it.
+                        val found = Regex("[A-Za-z0-9]{20,}").find(clip.substringAfter("key=", clip))?.value
+                        if (found != null) { key = found; msg = "" } else msg = "לא נמצא מפתח בהעתקה. נגעו שוב במפתח באתר ונסו שוב"
+                    }) { Text("📋 הדבקה") }
+                    TextButton(onClick = { show = !show }) { Text(if (show) "הסתרה" else "הצגה") }
+                }
                 OutlinedTextField(
-                    key, { key = it }, label = { Text("המפתח") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    key, { key = it.trim() }, label = { Text("המפתח") }, singleLine = true,
+                    visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
                 )
+                if (key.isNotEmpty()) Text("${key.length} תווים", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (busy) CircularProgressIndicator()
                 if (msg.isNotEmpty()) Text(msg, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
             }

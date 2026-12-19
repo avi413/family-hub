@@ -35,7 +35,8 @@ object Routes {
     data class Pt(val lat: Double, val lon: Double, val label: String)
 
     const val CREDIT = "זמני נסיעה: TomTom"
-    const val SIGNUP = "https://developer.tomtom.com/"
+    /** MyTomTom's list of keys (asks to sign in or register first). */
+    const val SIGNUP = "https://my.tomtom.com/keys"
 
     val home = MutableStateFlow<Home?>(null)
     val hasKey = MutableStateFlow(false)
