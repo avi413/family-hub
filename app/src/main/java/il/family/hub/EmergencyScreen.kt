@@ -118,6 +118,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
     val phones by Sos.phones.collectAsState()
     val chat by FamilyChat.messages.collectAsState()
     val heading = rememberHeading()
+    val acks by Sos.acks.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var online by remember { mutableStateOf(Sos.online(ctx)) }
     var text by remember { mutableStateOf("") }
@@ -176,6 +177,20 @@ fun EmergencyScreen(onClose: () -> Unit) {
                     ) { Text("🆘 צריך עזרה", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
                 }
                 if (sent.isNotEmpty()) Text(sent, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                // Not delivered anywhere yet: offer the ways out (SMS, or plain text through any other app).
+                val last = msgs.lastOrNull { it.who.equals(me, true) && it.kind in setOf("ok", "help", "msg") }
+                if (last != null && acks[last.id].isNullOrEmpty() && now - last.at > 90_000 && now - last.at < 6 * 3_600_000L) Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("⏳ ההודעה האחרונה עוד לא הגיעה לאף אחד", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text("אפשר לנסות דרך אחרת (ההודעה תצא בלי הצפנה):", fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { if (!Sos.sms(ctx, last)) sent = "לא נמצאה אפליקציית הודעות" }, modifier = Modifier.weight(1f)) { Text("📩 SMS") }
+                            Button(onClick = { if (!Sos.shareOut(ctx, last)) sent = "אין אפליקציה לשיתוף" }, modifier = Modifier.weight(1f)) { Text("📤 אפליקציה אחרת") }
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(text, { text = it.take(200) }, placeholder = { Text("הודעה קצרה (איפה אני, מה קורה)") }, modifier = Modifier.weight(1f), maxLines = 3)
                     Spacer(Modifier.width(8.dp))
@@ -201,10 +216,16 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 val recent = msgs.filter { it.kind != "loc" }.takeLast(8).reversed()
                 if (recent.isNotEmpty()) {
                     Text("מה נשלח", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    for (m in recent) Text(
-                        "${m.who}: " + listOf(il.family.hub.sched.sosStateHe(m.kind), m.text).filter { it.isNotBlank() }.joinToString(" · ") + " · " + agoHe(m.at, now),
-                        fontSize = 13.sp
-                    )
+                    for (m in recent) {
+                        Text(
+                            "${m.who}: " + listOf(il.family.hub.sched.sosStateHe(m.kind), m.text).filter { it.isNotBlank() }.joinToString(" · ") + " · " + agoHe(m.at, now),
+                            fontSize = 13.sp
+                        )
+                        if (m.who.equals(me, true)) Text(
+                            acks[m.id]?.takeIf { it.isNotEmpty() }?.let { "   ✓ הגיע ל: " + it.joinToString(", ") } ?: "   ⏳ עוד לא אושר שהגיע",
+                            fontSize = 12.sp, color = if (acks[m.id].isNullOrEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
                 Text(
                     "בלי אינטרנט, ההודעות קופצות מטלפון לטלפון בבלוטות' וב-Wi-Fi (עשרות מטרים בין טלפונים). כל טלפון עם האפליקציה מעביר הלאה, גם של שכנים וקרובים שלא במשפחה, בלי לקרוא. כשטלפון אחד חוזר לאינטרנט, הכול עולה לצ'אט.",

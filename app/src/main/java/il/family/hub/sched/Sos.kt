@@ -41,7 +41,8 @@ data class SosMsg(
 }
 
 const val SOS_TTL = 7
-val SOS_KINDS = setOf("ok", "help", "ask", "msg", "loc", "start")
+/** "seen" = a family phone got the message whose id is in [SosMsg.text] (a delivery receipt, never shown as a status). */
+val SOS_KINDS = setOf("ok", "help", "ask", "msg", "loc", "start", "seen")
 
 fun sosFromJson(s: String): SosMsg? = try {
     val o = JSONObject(s)
@@ -151,7 +152,7 @@ data class SosStatus(
 
 /** The newest state, position and text of each person, from all messages heard on any channel. */
 fun sosStatuses(msgs: Collection<SosMsg>): Map<String, SosStatus> =
-    msgs.filter { it.kind != "ask" && it.kind != "start" }.groupBy { it.who.trim() }.mapValues { (who, list) ->
+    msgs.filter { it.kind != "ask" && it.kind != "start" && it.kind != "seen" }.groupBy { it.who.trim() }.mapValues { (who, list) ->
         val st = list.filter { it.kind == "ok" || it.kind == "help" }.maxByOrNull { it.at }
         val loc = list.filter { it.lat != null && it.lon != null }.maxByOrNull { it.at }
         val txt = list.filter { it.text.isNotBlank() }.maxByOrNull { it.at }

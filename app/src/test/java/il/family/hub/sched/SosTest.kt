@@ -48,7 +48,7 @@ class SosTest {
         val s = sosStatuses(
             listOf(
                 m, m.copy(id = "a2", kind = "help", lat = null, lon = null, at = 2_000_000L, text = ""),
-                SosMsg("b1", "אבא", "ask", at = 3_000_000L)
+                SosMsg("b1", "אבא", "ask", at = 3_000_000L), SosMsg("b2", "אבא", "seen", "a2", at = 3_100_000L)
             )
         )
         val n = s.getValue("נועה")

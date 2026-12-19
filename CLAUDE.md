@@ -119,7 +119,10 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   `config/emergency {key, phones}` (made by a parent's phone, cached in prefs `sos`); other families' envelopes are
   forwarded unread (kept 6 h for store-and-forward), so encryption never limits reach. Relay with TTL 7,
   dedupe by id (`SosRouter`), store-and-forward of the last 6 h to a phone that joins, "ask" auto-answered with my
-  position (≤1/min). `SosService` = foreground service (connectedDevice|location), GPS every 60 s, position every 5 min.
+  position (≤1/min). Receipts: a family phone that gets a message sends a hidden "seen" (text = message id) back
+  over the mesh; the cloud write's success counts as "אינטרנט" (`Sos.acks`). If my last status has no receipt after
+  90 s, the screen offers the ways out in plain text: SMS, or the share sheet to any other app (bitchat, WhatsApp…).
+  `SosService` = foreground service (connectedDevice|location), GPS every 60 s, position every 5 min.
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
   Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 

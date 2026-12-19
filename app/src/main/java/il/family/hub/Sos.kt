@@ -57,6 +57,8 @@ object Sos {
     val myLoc = MutableStateFlow<Location?>(null)
     val problem = MutableStateFlow("")
     val phones = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Who got each of my messages (message id → names; "אינטרנט" once the cloud has it). */
+    val acks = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
     private val router = SosRouter()
     private var loaded = false
     private var lastAnswer = 0L
@@ -168,10 +170,26 @@ object Sos {
         return m
     }
 
+    private fun ack(id: String, who: String) {
+        acks.value = acks.value + (id to (acks.value[id].orEmpty() + who))
+    }
+
     /** A message from a nearby family phone. */
     fun fromMesh(ctx: Context, m: SosMsg, endpoint: String) {
         if (!router.first(m.id)) return
+        if (m.kind == "seen") {
+            // A receipt: pass it on so it reaches the sender, never shown as a status.
+            ack(m.text, m.who)
+            if (m.ttl > 1) Mesh.broadcast(m.copy(ttl = m.ttl - 1), except = endpoint)
+            return
+        }
         record(ctx, m)
+        // Tell the sender that the message got here.
+        if (!m.who.equals(me(ctx), true) && m.kind != "loc") {
+            val r = SosMsg(UUID.randomUUID().toString().replace("-", "").take(14), me(ctx), "seen", m.id, at = System.currentTimeMillis())
+            router.first(r.id)
+            Mesh.broadcast(r)
+        }
         if (m.ttl > 1) Mesh.broadcast(m.copy(ttl = m.ttl - 1), except = endpoint)
         bgScope.launch { upload(ctx, m, relayed = true) }
         alert(ctx, m)
@@ -239,10 +257,17 @@ object Sos {
                     "fromUid" to (FirebaseAuth.getInstance().currentUser?.uid ?: ""), "sos" to m.toMap()
                 )
             )
+            if (!relayed) w.addOnSuccessListener { ack(m.id, "אינטרנט") }
             if (online(ctx) && m.kind != "loc") bgScope.launch {
                 if (kotlinx.coroutines.withTimeoutOrNull(15_000) { w.await(); true } == true) Push.deliver(ctx, m.id)
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
+
+    /** Opens the share sheet with my status as plain text, to send through any other app (bitchat, WhatsApp, Signal…). */
+    fun shareOut(ctx: Context, m: SosMsg): Boolean {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, sosSms(m))
+        return try { ctx.startActivity(Intent.createChooser(i, "שליחה דרך אפליקציה אחרת").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
     }
 
     /** Opens the SMS app with my status to the parents (the person presses send). */
