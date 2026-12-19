@@ -123,6 +123,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   over the mesh; the cloud write's success counts as "אינטרנט" (`Sos.acks`). If my last status has no receipt after
   90 s, the screen offers the ways out in plain text: SMS, or the share sheet to any other app (bitchat, WhatsApp…).
   `SosService` = foreground service (connectedDevice|location), GPS every 60 s, position every 5 min.
+- Since late 2026 Nearby Connections no longer turns radios on by itself: Bluetooth AND Wi-Fi (on, not connected) and
+  location must be on, else code 8007 (seen on the owner's first test in airplane mode). The screen checks them live
+  (`Radios`) with one-tap fixes at the top, and restarts the search by itself once they are back.
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
   Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 

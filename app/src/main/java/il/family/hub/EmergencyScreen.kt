@@ -140,7 +140,15 @@ fun EmergencyScreen(onClose: () -> Unit) {
             if (Sos.meshAllowed(ctx)) Sos.start(ctx) else ask.launch(Sos.meshPermissions())
         }
     }
-    LaunchedEffect(Unit) { while (true) { delay(10_000); now = System.currentTimeMillis(); online = Sos.online(ctx) } }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(3_000)
+            now = System.currentTimeMillis(); online = Sos.online(ctx)
+            if (Sos.active.value && Mesh.peers.value.isEmpty() && Mesh.lastError.value.contains("8007") && Radios.read(ctx).ok) {
+                Mesh.restart(ctx)
+            }
+        }
+    }
     LaunchedEffect(chat) { Sos.fromChat(ctx, chat) }
 
     fun say(kind: String, t: String = "") {
@@ -163,40 +171,40 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 // What works right now.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(if (online) "🌐 יש אינטרנט" else "🌐 אין אינטרנט", online)
-                    Chip(if (active) "📡 ${peers.size} מכשירים קרובים" else "📡 כבוי", active && peers.isNotEmpty())
+                    Chip(if (!active) "📡 כבוי" else if (peers.isEmpty()) "📡 מחפש טלפונים…" else "📡 ${peers.size} טלפונים מחוברים", active && peers.isNotEmpty())
                     Chip(myLoc?.let { "📍 ±${it.accuracy.toInt()} מ׳" } ?: "📍 מחפש…", myLoc != null)
                 }
                 if (problem.isNotBlank()) Text("⚠ $problem", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
-                // Diagnostics while no phone is connected: what is off, what was seen, the last error.
-                if (active && peers.isEmpty() && activeSince > 0 && now - activeSince > 30_000) {
-                    val bt = try { (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter?.isEnabled == true } catch (_: Exception) { false }
-                    val gps = try { androidx.core.location.LocationManagerCompat.isLocationEnabled(ctx.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager) } catch (_: Exception) { false }
-                    val wifi = try { (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager).isWifiEnabled } catch (_: Exception) { false }
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(12.dp)) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("אבחון: עוד לא נמצא טלפון", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                (if (bt) "✓" else "✗") + " בלוטות'  ·  " + (if (gps) "✓" else "✗") + " מיקום  ·  " + (if (wifi) "✓" else "–") + " Wi-Fi  ·  " +
-                                    (if (searching) "✓ מחפש" else "✗ לא מחפש") + "  ·  נראו: $seenNearby  ·  גרסה ${BuildConfig.VERSION_CODE}",
-                                fontSize = 12.sp
-                            )
-                            if (!bt) Text("❗ צריך להדליק בלוטות' (מצב טיסה מכבה אותו)", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                            if (!gps) Text("❗ צריך להדליק מיקום", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                            if (seenNearby > 0) Text("טלפון נראה אבל החיבור עוד לא הצליח, מנסה שוב כל 15 שניות", fontSize = 12.sp)
-                            if (meshError.isNotBlank()) Text("שגיאה אחרונה: $meshError", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (!bt) OutlinedButton(onClick = {
-                                    try { ctx.startActivity(android.content.Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
-                                }) { Text("הדלקת בלוטות'") }
-                                OutlinedButton(onClick = { Mesh.restart(ctx)?.let { sent = it }; activeSince = System.currentTimeMillis() }) { Text("🔄 חיפוש מחדש") }
-                            }
+                // What the nearby connection needs, checked live, with a one-tap fix for each. Since late 2026 Nearby
+                // Connections no longer turns Bluetooth or Wi-Fi on by itself (code 8007 when they are off).
+                val radios = remember(now, permTick) { Radios.read(ctx) }
+                if (!active || peers.isEmpty()) Card(
+                    colors = CardDefaults.cardColors(containerColor = if (radios.ok && active) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.errorContainer),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            when {
+                                !radios.ok -> "כדי להתחבר לטלפונים קרובים בלי אינטרנט צריך:"
+                                !active -> "החיבור לטלפונים קרובים כבוי"
+                                else -> "מחפש טלפונים קרובים… (נראו: $seenNearby)"
+                            },
+                            fontWeight = FontWeight.Bold, fontSize = 14.sp
+                        )
+                        Text("צריך שיהיה פעיל בכל טלפון שמשתתף: שלך, של הילדים, ושל כל טלפון בדרך.", fontSize = 12.sp)
+                        if (!radios.bt) FixRow("✗ בלוטות' כבוי (מצב טיסה מכבה אותו)", "הדלקה") { Radios.bluetooth(ctx) }
+                        if (!radios.wifi) FixRow("✗ Wi-Fi כבוי (מספיק דלוק, לא צריך רשת)", "הדלקה") { Radios.wifi(ctx) }
+                        if (!radios.gps) FixRow("✗ מיקום כבוי", "הדלקה") { Radios.location(ctx) }
+                        if (!Sos.meshAllowed(ctx)) FixRow("✗ חסרות הרשאות", "אישור") { ask.launch(Sos.meshPermissions()) }
+                        if (meshError.isNotBlank() && active) Text("שגיאה אחרונה: $meshError", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                        if (seenNearby > 0 && active) Text("טלפון נראה והחיבור עוד לא הצליח. מנסה שוב כל 15 שניות.", fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!active) Button(onClick = { if (Sos.meshAllowed(ctx)) Sos.start(ctx) else ask.launch(Sos.meshPermissions()) }) { Text("▶ הפעלה") }
+                            else OutlinedButton(onClick = { Mesh.restart(ctx)?.let { sent = it } }) { Text("🔄 חיפוש מחדש") }
                         }
+                        Text("גרסה ${BuildConfig.VERSION_CODE}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (!Sos.meshAllowed(ctx) && permTick > 0) Text(
-                    "בלי ההרשאות אין חיבור לטלפונים קרובים. עדיין אפשר לשלוח באינטרנט וב-SMS.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error
-                )
-
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = { say("ok") }, modifier = Modifier.weight(1f).height(72.dp),
@@ -263,7 +271,6 @@ fun EmergencyScreen(onClose: () -> Unit) {
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (active) OutlinedButton(onClick = { askEnd = true }, modifier = Modifier.fillMaxWidth()) { Text("⏹ סיום מצב חירום בטלפון הזה") }
-                else Button(onClick = { if (Sos.meshAllowed(ctx)) Sos.start(ctx) else ask.launch(Sos.meshPermissions()) }, modifier = Modifier.fillMaxWidth()) { Text("▶ הפעלת חיבור לטלפונים קרובים") }
                 Spacer(Modifier.height(40.dp))
             }
         }
@@ -275,6 +282,34 @@ fun EmergencyScreen(onClose: () -> Unit) {
         confirmButton = { Button(onClick = { askEnd = false; Sos.stop(ctx) }) { Text("סיום") } },
         dismissButton = { TextButton(onClick = { askEnd = false }) { Text("ביטול") } }
     )
+}
+
+/** Bluetooth, Wi-Fi and location, and the system screens that turn them on. */
+object Radios {
+    data class State(val bt: Boolean, val wifi: Boolean, val gps: Boolean) { val ok get() = bt && wifi && gps }
+
+    fun read(ctx: Context) = State(
+        try { (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter?.isEnabled == true } catch (_: Exception) { false },
+        try { (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager).isWifiEnabled } catch (_: Exception) { false },
+        try { androidx.core.location.LocationManagerCompat.isLocationEnabled(ctx.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager) } catch (_: Exception) { false }
+    )
+
+    private fun open(ctx: Context, vararg actions: String) {
+        for (a in actions) try { ctx.startActivity(android.content.Intent(a).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) { }
+    }
+
+    fun bluetooth(ctx: Context) = open(ctx, android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE, android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+    fun wifi(ctx: Context) = if (android.os.Build.VERSION.SDK_INT >= 29) open(ctx, android.provider.Settings.Panel.ACTION_WIFI, android.provider.Settings.ACTION_WIFI_SETTINGS)
+        else open(ctx, android.provider.Settings.ACTION_WIFI_SETTINGS)
+    fun location(ctx: Context) = open(ctx, android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+}
+
+@Composable
+private fun FixRow(text: String, button: String, onFix: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Button(onClick = onFix) { Text(button) }
+    }
 }
 
 @Composable

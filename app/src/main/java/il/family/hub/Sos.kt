@@ -359,7 +359,11 @@ object Mesh {
 
     private fun why(e: Exception): String {
         val code = (e as? com.google.android.gms.common.api.ApiException)?.statusCode
-        return if (code != null) com.google.android.gms.nearby.connection.ConnectionsStatusCodes.getStatusCodeString(code) + " ($code)" else e.message.orEmpty()
+        return when (code) {
+            null -> e.message.orEmpty()
+            8007 -> "בלוטות' או Wi-Fi כבויים (8007)"
+            else -> com.google.android.gms.nearby.connection.ConnectionsStatusCodes.getStatusCodeString(code) + " ($code)"
+        }
     }
 
     private fun ask(id: String) {
@@ -398,7 +402,7 @@ object Mesh {
             asking.remove(id)
             if (r.status.isSuccess) { publish(); backlog(id) } else {
                 connected.remove(id); publish()
-                lastError.value = "חיבור לא הצליח: " + com.google.android.gms.nearby.connection.ConnectionsStatusCodes.getStatusCodeString(r.status.statusCode)
+                lastError.value = "חיבור לא הצליח: " + if (r.status.statusCode == 8007) "בלוטות' או Wi-Fi כבויים (8007)" else com.google.android.gms.nearby.connection.ConnectionsStatusCodes.getStatusCodeString(r.status.statusCode) + " (${r.status.statusCode})"
             }
         }
         override fun onDisconnected(id: String) { connected.remove(id); publish() }
