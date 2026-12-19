@@ -106,8 +106,10 @@ object Intercom {
             )
             b.addAction(0, if (playing) "🔊 משמיע…" else "▶ להשמיע", play)
         }
-        b.addAction(0, "✓ אני בא/ה", reply(1, "✓ אני בא/ה"))
-        b.addAction(0, "⏱ עוד 5 דקות", reply(2, "⏱ עוד 5 דקות"))
+        // Android shows three answers at most: "heard it" and "coming" always, "5 more minutes" when there is room.
+        b.addAction(0, "👍 שמעתי", reply(3, "👍 שמעתי"))
+        b.addAction(0, "🏃 אני בא/ה", reply(1, "🏃 אני בא/ה"))
+        if (!hasVoice) b.addAction(0, "⏱ עוד 5 דקות", reply(2, "⏱ עוד 5 דקות"))
         return b.build()
     }
 

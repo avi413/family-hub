@@ -56,10 +56,13 @@ fun IntercomDialog(members: List<Member>, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("למי", fontWeight = FontWeight.Bold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Everyone at once, e.g. "good morning, time to get up".
+                    val all = names.isNotEmpty() && who.containsAll(names)
+                    FilterChip(selected = all, onClick = { who = if (all) emptySet() else names.toSet() }, label = { Text("👨‍👩‍👧‍👦 כולם") })
                     for (n in names) FilterChip(selected = n in who, onClick = { who = if (n in who) who - n else who + n }, label = { Text(n) })
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (t in listOf("בוא/י אליי", "לאכול! 🍽", "תרד/י למטה", "לסלון", "לישון 🌙")) {
+                    for (t in listOf("בוקר טוב, קמים! ☀️", "בוא/י אליי", "לאכול! 🍽", "תרד/י למטה", "לסלון", "לישון 🌙")) {
                         FilterChip(selected = text == t, onClick = { text = t }, label = { Text(t) })
                     }
                 }

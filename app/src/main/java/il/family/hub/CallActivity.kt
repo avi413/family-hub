@@ -100,7 +100,9 @@ private fun CallScreen(id: String, from: String, text: String, onPlay: (File) ->
             voice != null -> Button(onClick = { voice?.let(onPlay) }, modifier = Modifier.fillMaxWidth().height(64.dp)) { Text("▶ להשמיע את ההקלטה", fontSize = 22.sp) }
         }
         Spacer(Modifier.height(32.dp))
-        Button(onClick = { answer("✓ אני בא/ה") }, modifier = Modifier.fillMaxWidth().height(64.dp)) { Text("✓ אני בא/ה", fontSize = 22.sp) }
+        Button(onClick = { answer("👍 שמעתי") }, modifier = Modifier.fillMaxWidth().height(64.dp)) { Text("👍 שמעתי", fontSize = 22.sp) }
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { answer("🏃 אני בא/ה") }, modifier = Modifier.fillMaxWidth().height(64.dp)) { Text("🏃 אני בא/ה", fontSize = 22.sp) }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(onClick = { answer("⏱ עוד 5 דקות") }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("⏱ עוד 5 דקות", fontSize = 18.sp) }
         Spacer(Modifier.height(12.dp))
