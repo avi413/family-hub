@@ -126,6 +126,15 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Since late 2026 Nearby Connections no longer turns radios on by itself: Bluetooth AND Wi-Fi (on, not connected) and
   location must be on, else code 8007 (seen on the owner's first test in airplane mode). The screen checks them live
   (`Radios`) with one-tap fixes at the top, and restarts the search by itself once they are back.
+- Nobody has to remember to turn it on (owner's concern): (1) a parent's "🆘 הפעלת מצב חירום אצל כל המשפחה" sends
+  kind "start"; its chat text `Sos.START_TEXT` comes as an urgent (HIGH) push, and `PushService` starts the listener
+  in full mode (Android allows a foreground service from a high-priority FCM message); a "start" heard in the chat or
+  over the mesh does the same. (2) Family standby (`config/emergency.standby`, a parent's switch): every phone runs
+  `SosService` in "standby" (Nearby low power = BLE only, no GPS), started from the UI, the 15-min worker (allowed in
+  the background only with battery optimization off → `Sos.askUnrestricted`; else a daily "tap to turn on"
+  notification), boot/app update (`SosBootReceiver`). A family message or 5 minutes without internet → "full" + a
+  loud `sos_alert_v1` notification. `Sos.end` goes back to standby. Per-phone opt-out `standby_local_off`.
+  From the background the service gets the location type only with background location (else no GPS fixes).
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
   Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 

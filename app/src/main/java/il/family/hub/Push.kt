@@ -162,6 +162,10 @@ class PushService : FirebaseMessagingService() {
                 "claimedBy" to "", "doneBy" to ""
             )
         ) ?: return
+        // Android lets an app start its emergency listener from an urgent push (it is high priority).
+        if (m.text.contains(Sos.START_TEXT.take(30)) && !m.from.trim().equals(Sync.deviceName(applicationContext).trim(), true)) {
+            Sos.start(applicationContext, full = true, bg = true)
+        }
         FamilyChat.notify(applicationContext, m)
         if (m.kind == "task") bgScope.launch { FamilyChat.refreshTasks(applicationContext) }
     }

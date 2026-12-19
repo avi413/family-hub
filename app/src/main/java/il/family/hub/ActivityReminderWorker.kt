@@ -180,6 +180,8 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
         }
         // The AI morning summary (admin's phone, once a day, when turned on).
         if (!tv) try { Brief.generate(c) } catch (_: Exception) { }
+        // Emergency standby (when the family turned it on).
+        if (!tv) try { Sos.prepare(c); Sos.ensureStandby(c, bg = true) } catch (_: Exception) { }
         // Reminders near delivery pickup points (only on phones that turned them on).
         if (!tv) try { Nearby.sync(c) } catch (_: Exception) { }
         // Time to leave: to the driver, from home, with the traffic expected at that hour.

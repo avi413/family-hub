@@ -52,7 +52,15 @@ import java.util.concurrent.ConcurrentHashMap
  * encrypted with the family's key) and, by a tap, SMS to the parents. Positions come from GPS, which needs no network.
  */
 object Sos {
+    /** The chat text of a family-wide start; an urgent push with it switches every phone to emergency mode. */
+    const val START_TEXT = "הפעלתי מצב חירום לכל המשפחה. פתחו את האפליקציה ← 🆘"
     val active = MutableStateFlow(false)
+    /** "off", "standby" (listening in the background, low power) or "full" (emergency: normal power and GPS). */
+    val mode = MutableStateFlow("off")
+    /** The family's standby setting (a parent turns it on in tense times): every phone listens in the background. */
+    val standby = MutableStateFlow(false)
+    /** Raised when a family message arrives, so a phone on standby switches to full emergency mode. */
+    val wantFull = MutableStateFlow(0)
     val msgs = MutableStateFlow<List<SosMsg>>(emptyList())
     val myLoc = MutableStateFlow<Location?>(null)
     val problem = MutableStateFlow("")
@@ -82,6 +90,9 @@ object Sos {
             @Suppress("UNCHECKED_CAST")
             val ph = (d.get("phones") as? Map<String, Any?>).orEmpty().mapNotNull { (n, v) -> (v as? String)?.let { n to it } }.toMap()
             val e = p(ctx).edit()
+            val sb = d.getBoolean("standby") == true
+            standby.value = sb
+            e.putBoolean("standby", sb)
             if (!k.isNullOrBlank()) e.putString("key", k)
             e.putString("phones", org.json.JSONObject(ph).toString()).apply()
             phones.value = ph
@@ -99,6 +110,58 @@ object Sos {
         } catch (e: CancellationException) { throw e } catch (e: Exception) { "השמירה נכשלה: ${e.message}" }
     }
 
+    /** Turns family standby on or off (a parent). */
+    suspend fun setStandby(ctx: Context, on: Boolean): String? {
+        val fam = Sync.familyRef(ctx) ?: return "קודם מחברים את המשפחה"
+        return try {
+            fam.collection("config").document("emergency").set(mapOf("standby" to on), com.google.firebase.firestore.SetOptions.merge()).await()
+            standby.value = on
+            p(ctx).edit().putBoolean("standby", on).apply()
+            if (on) ensureStandby(ctx, bg = false) else if (mode.value == "standby") stop(ctx)
+            null
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { "השמירה נכשלה: ${e.message}" }
+    }
+
+    /** This phone opted out of standby (for example a phone that is rarely used). */
+    fun localOff(ctx: Context) = p(ctx).getBoolean("standby_local_off", false)
+    fun setLocalOff(ctx: Context, off: Boolean) {
+        p(ctx).edit().putBoolean("standby_local_off", off).apply()
+        if (off && mode.value == "standby") stop(ctx) else if (!off) ensureStandby(ctx, bg = false)
+    }
+
+    /** True when the system lets this app start the background listener by itself (battery optimization off). */
+    fun unrestricted(ctx: Context) = try {
+        (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(ctx.packageName)
+    } catch (_: Exception) { false }
+
+    /** Asks to let the app run in the background without battery limits (needed for standby). */
+    fun askUnrestricted(ctx: Context) {
+        try {
+            ctx.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            try { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
+        }
+    }
+
+    /**
+     * Keeps this phone listening when the family is on standby. From the background Android allows it only after a
+     * reboot, after an urgent push, or when battery optimization is off; otherwise a notification asks for one tap.
+     */
+    fun ensureStandby(ctx: Context, bg: Boolean = true) {
+        load(ctx)
+        if (!standby.value || localOff(ctx) || mode.value != "off" || Access.display(ctx)) return
+        if (!meshAllowed(ctx)) { remind(ctx, "🛡 כוננות חירום: חסרות הרשאות", "לחצו ואשרו בלוטות' ומכשירים קרובים"); return }
+        if (!start(ctx, full = false, bg = bg)) remind(ctx, "🛡 כוננות חירום לא פעילה בטלפון הזה", "לחצו כדי להפעיל אותה")
+    }
+
+    private fun remind(ctx: Context, title: String, text: String) {
+        val pr = p(ctx)
+        val today = java.time.LocalDate.now().toEpochDay()
+        if (pr.getLong("standby_reminded", 0) == today) return
+        pr.edit().putLong("standby_reminded", today).apply()
+        Notifier.show(ctx, 98_002, title, text, openTab = 99)
+    }
+
     fun load(ctx: Context) {
         if (loaded) return
         loaded = true
@@ -110,6 +173,7 @@ object Sos {
             list.forEach { router.first(it.id) }
             msgs.value = list
         } catch (_: Exception) { }
+        standby.value = pr.getBoolean("standby", false)
         try {
             val o = org.json.JSONObject(pr.getString("phones", "{}")!!)
             phones.value = o.keys().asSequence().associateWith { o.getString(it) }
@@ -184,6 +248,7 @@ object Sos {
             return
         }
         record(ctx, m)
+        if (m.kind != "loc" && !m.who.equals(me(ctx), true)) wantFull.value = wantFull.value + 1
         // Tell the sender that the message got here.
         if (!m.who.equals(me(ctx), true) && m.kind != "loc") {
             val r = SosMsg(UUID.randomUUID().toString().replace("-", "").take(14), me(ctx), "seen", m.id, at = System.currentTimeMillis())
@@ -205,6 +270,7 @@ object Sos {
             record(ctx, m)
             if (active.value) Mesh.broadcast(m.copy(ttl = SOS_TTL - 1))
             if (m.kind == "ask" && active.value && !m.who.equals(me(ctx), true) && System.currentTimeMillis() - m.at < 30 * 60_000L) answer(ctx)
+            if (m.kind == "start" && !m.who.equals(me(ctx), true) && System.currentTimeMillis() - m.at < 3 * 3_600_000L && mode.value != "full") start(ctx, full = true)
         }
     }
 
@@ -232,7 +298,23 @@ object Sos {
             "start" -> "🆘 ${m.who} הפעיל/ה מצב חירום"
             else -> "🆘 ${m.who}"
         }
-        Notifier.show(ctx, 97_000 + (m.who.hashCode() and 0xFFF), title, listOf(sosStateHe(m.kind), m.text).filter { it.isNotBlank() && m.kind != "ask" }.joinToString(" · ").ifBlank { "לחצו לפתיחת מצב החירום" }, openTab = 99)
+        loud(ctx, 97_000 + (m.who.hashCode() and 0xFFF), title, listOf(sosStateHe(m.kind), m.text).filter { it.isNotBlank() && m.kind != "ask" }.joinToString(" · ").ifBlank { "לחצו לפתיחת מצב החירום" })
+    }
+
+    /** A loud, high-priority notification that opens the emergency screen. */
+    fun loud(ctx: Context, id: Int, title: String, text: String) {
+        if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
+            android.app.NotificationChannel("sos_alert_v1", "התראות חירום", android.app.NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) }
+        )
+        val pi = android.app.PendingIntent.getActivity(
+            ctx, 99, Intent(ctx, MainActivity::class.java).putExtra("tab", 99), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        nm.notify(id, androidx.core.app.NotificationCompat.Builder(ctx, "sos_alert_v1").setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle(title).setContentText(text).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MAX).setCategory(androidx.core.app.NotificationCompat.CATEGORY_ALARM)
+            .setContentIntent(pi).setAutoCancel(true).build())
     }
 
     /** Puts the message in the family chat with this id (once). Without internet Firestore keeps it until it can send. */
@@ -244,7 +326,7 @@ object Sos {
         val fam = Sync.familyRef(ctx) ?: return
         val text = "🆘 ${m.who}: " + when (m.kind) {
             "ask" -> "איפה כולם? (במסך החירום)"
-            "start" -> "הפעלתי מצב חירום. פתחו את האפליקציה ← 🆘"
+            "start" -> START_TEXT
             "loc" -> "המיקום שלי עודכן"
             else -> listOf(sosStateHe(m.kind), m.text).filter { it.isNotBlank() }.joinToString(" · ")
         } + (if (m.lat != null) " 📍" else "") + (if (relayed) " (הגיע בלי אינטרנט)" else "")
@@ -278,18 +360,30 @@ object Sos {
         return try { ctx.startActivity(i); true } catch (_: Exception) { false }
     }
 
-    fun start(ctx: Context) {
+    /**
+     * Starts (or switches) the emergency listener. [full] = emergency mode; else standby. [bg] = started without the
+     * app on screen (then no location type for the service unless background location was allowed).
+     */
+    fun start(ctx: Context, full: Boolean = true, bg: Boolean = false, force: Boolean = false): Boolean {
         val app = ctx.applicationContext
-        try {
-            androidx.core.content.ContextCompat.startForegroundService(app, Intent(app, SosService::class.java))
-            active.value = true
-        } catch (e: Exception) { problem.value = "לא הצלחתי להפעיל: ${e.message}" }
+        return try {
+            androidx.core.content.ContextCompat.startForegroundService(
+                app, Intent(app, SosService::class.java).putExtra("mode", if (full) "full" else "standby").putExtra("bg", bg).putExtra("force", force)
+            )
+            true
+        } catch (e: Exception) { problem.value = "לא הצלחתי להפעיל: ${e.message}"; false }
     }
 
     fun stop(ctx: Context) {
         val app = ctx.applicationContext
         app.stopService(Intent(app, SosService::class.java))
         active.value = false
+        mode.value = "off"
+    }
+
+    /** Ends emergency mode on this phone: back to standby when the family is on standby, else off. */
+    fun end(ctx: Context) {
+        if (standby.value && !localOff(ctx)) start(ctx, full = false, force = true) else stop(ctx)
     }
 }
 
@@ -320,8 +414,14 @@ object Mesh {
      * Starts the nearby network. Every phone with the app connects to every other one (also of other families or
      * with no family at all), so a message can hop through any of them; only the family can read its own.
      */
-    fun start(ctx: Context): String? {
-        if (client != null) return null
+    /** Standby uses Bluetooth Low Energy only (saves battery); emergency mode uses every radio. */
+    var lowPower = false
+        private set
+
+    fun start(ctx: Context, lowPower: Boolean = false): String? {
+        if (client != null && this.lowPower == lowPower) return null
+        if (client != null) stop()
+        this.lowPower = lowPower
         appCtx = ctx.applicationContext
         if (!Sos.meshAllowed(appCtx)) return "חסרות הרשאות לחיבור למכשירים קרובים"
         key = Sos.key(appCtx)
@@ -330,9 +430,9 @@ object Mesh {
         val c = Nearby.getConnectionsClient(appCtx)
         client = c
         lastError.value = ""
-        c.startAdvertising(myName, SERVICE_ID, life, AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
+        c.startAdvertising(myName, SERVICE_ID, life, AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).setLowPower(lowPower).build())
             .addOnFailureListener { lastError.value = "פרסום נכשל: " + why(it) }
-        c.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
+        c.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).setLowPower(lowPower).build())
             .addOnSuccessListener { searching.value = true }
             .addOnFailureListener { searching.value = false; lastError.value = "חיפוש נכשל: " + why(it) }
         // Phones that were seen but did not connect are asked again every 15 seconds.
@@ -355,7 +455,7 @@ object Mesh {
     }
 
     /** Starts again from scratch (the "search again" button). */
-    fun restart(ctx: Context): String? { stop(); return start(ctx) }
+    fun restart(ctx: Context): String? { val lp = lowPower; stop(); return start(ctx, lp) }
 
     private fun why(e: Exception): String {
         val code = (e as? com.google.android.gms.common.api.ApiException)?.statusCode

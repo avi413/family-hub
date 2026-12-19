@@ -112,6 +112,10 @@ fun EmergencyScreen(onClose: () -> Unit) {
     val members by db.members().all().collectAsState(initial = emptyList())
     val msgs by Sos.msgs.collectAsState()
     val active by Sos.active.collectAsState()
+    val mode by Sos.mode.collectAsState()
+    val standbyOn by Sos.standby.collectAsState()
+    val canEdit = Access.role.collectAsState().value.canEdit()
+    var askAll by remember { mutableStateOf(false) }
     val peers by Mesh.peers.collectAsState()
     val myLoc by Sos.myLoc.collectAsState()
     val problem by Sos.problem.collectAsState()
@@ -136,7 +140,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
     LaunchedEffect(Unit) {
         Sos.load(ctx)
         Sos.prepare(ctx)
-        if (!Sos.active.value) {
+        if (Sos.mode.value != "full") {
             if (Sos.meshAllowed(ctx)) Sos.start(ctx) else ask.launch(Sos.meshPermissions())
         }
     }
@@ -154,7 +158,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
     fun say(kind: String, t: String = "") {
         scope.launch {
             Sos.send(ctx, kind, t)
-            sent = when (kind) { "ok" -> "✓ נשלח: אני בסדר"; "help" -> "✓ נשלח: צריך עזרה"; "ask" -> "✓ נשלחה שאלה לכולם"; else -> "✓ נשלח" }
+            sent = when (kind) { "ok" -> "✓ נשלח: אני בסדר"; "help" -> "✓ נשלח: צריך עזרה"; "ask" -> "✓ נשלחה שאלה לכולם"; "start" -> "✓ נשלח לכל המשפחה"; else -> "✓ נשלח" }
         }
     }
 
@@ -244,6 +248,10 @@ fun EmergencyScreen(onClose: () -> Unit) {
                         }
                     }, modifier = Modifier.weight(1f)) { Text("📩 SMS להורים") }
                 }
+                if (canEdit) Button(
+                    onClick = { askAll = true }, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = HelpBg, contentColor = Color.White)
+                ) { Text("🆘 הפעלת מצב חירום אצל כל המשפחה") }
                 if (phones.filterKeys { !it.equals(me, true) }.isEmpty()) Text(
                     "כדי לשלוח SMS, ההורים צריכים לשמור את המספר שלהם: הגדרות ← מצב חירום.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -270,16 +278,25 @@ fun EmergencyScreen(onClose: () -> Unit) {
                     "בלי אינטרנט, ההודעות קופצות מטלפון לטלפון בבלוטות' וב-Wi-Fi (עשרות מטרים בין טלפונים). כל טלפון עם האפליקציה מעביר הלאה, גם של שכנים וקרובים שלא במשפחה, בלי לקרוא. כשטלפון אחד חוזר לאינטרנט, הכול עולה לצ'אט.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (active) OutlinedButton(onClick = { askEnd = true }, modifier = Modifier.fillMaxWidth()) { Text("⏹ סיום מצב חירום בטלפון הזה") }
+                if (mode == "full") OutlinedButton(onClick = { askEnd = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (standbyOn) "⏹ סיום מצב חירום (חזרה לכוננות)" else "⏹ סיום מצב חירום בטלפון הזה")
+                }
                 Spacer(Modifier.height(40.dp))
             }
         }
     }
+    if (askAll) AlertDialog(
+        onDismissRequest = { askAll = false },
+        title = { Text("להפעיל מצב חירום אצל כולם?") },
+        text = { Text("כל טלפון של המשפחה שמקבל את ההודעה (באינטרנט או דרך טלפונים קרובים) יעבור לבד למצב חירום, יצפצף ויתחיל לחפש.") },
+        confirmButton = { Button(onClick = { askAll = false; say("start") }) { Text("הפעלה לכולם") } },
+        dismissButton = { TextButton(onClick = { askAll = false }) { Text("ביטול") } }
+    )
     if (askEnd) AlertDialog(
         onDismissRequest = { askEnd = false },
         title = { Text("לסיים את מצב החירום?") },
         text = { Text("הטלפון יפסיק להעביר הודעות לטלפונים קרובים ולשתף מיקום.") },
-        confirmButton = { Button(onClick = { askEnd = false; Sos.stop(ctx) }) { Text("סיום") } },
+        confirmButton = { Button(onClick = { askEnd = false; Sos.end(ctx) }) { Text("סיום") } },
         dismissButton = { TextButton(onClick = { askEnd = false }) { Text("ביטול") } }
     )
 }
@@ -368,6 +385,14 @@ fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
     var number by remember { mutableStateOf(phones[Sos.me(ctx)] ?: "") }
     var msg by remember { mutableStateOf("") }
     val ready = Sos.key(ctx) != null
+    val standbyOn by Sos.standby.collectAsState()
+    val mode by Sos.mode.collectAsState()
+    var tick by remember { mutableIntStateOf(0) }
+    val askPerms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
+    LaunchedEffect(tick) { while (true) { delay(2_000); tick++ ; break } }
+    val allowed = remember(tick, mode) { Sos.meshAllowed(ctx) }
+    val unrestricted = remember(tick, mode) { Sos.unrestricted(ctx) }
+    var localOff by remember { mutableStateOf(Sos.localOff(ctx)) }
     SectionCard("מצב חירום", "🆘") {
         Text(
             "כשאין אינטרנט או קליטה: ״אני בסדר״ או ״צריך עזרה״ עם מיקום, ומרחק וכיוון לכל אחד. קופץ מטלפון לטלפון בבלוטות' וב-Wi-Fi דרך כל טלפון עם האפליקציה (גם של שכנים וקרובים), וגם ב-SMS כשיש קליטה בלי אינטרנט.",
@@ -376,6 +401,33 @@ fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
         Text(if (ready) "✓ הטלפון מוכן (המפתח המשפחתי שמור בו)" else "❗ פתחו את האפליקציה עם אינטרנט כדי להכין את הטלפון", fontSize = 14.sp,
             color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
         Text("בחירום: לחיצה ארוכה על סמל האפליקציה ← 🆘, או הכפתור 🆘 במסך ״היום״.", fontSize = 13.sp)
+        // Standby: every phone listens in the background, so nobody has to remember to turn anything on.
+        Text("🛡 כוננות", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "בתקופות מתוחות: כל טלפון במשפחה מקשיב ברקע בחיסכון בסוללה. כשמגיעה הודעת חירום, או אחרי 5 דקות בלי אינטרנט, הוא עובר לבד למצב חירום ומצפצף.",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (canEdit) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("כוננות לכל המשפחה", modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(standbyOn, { on -> scope.launch { msg = Sos.setStandby(ctx, on) ?: "" } })
+        } else Text(if (standbyOn) "הכוננות המשפחתית פעילה" else "הכוננות המשפחתית כבויה (הורה מפעיל)", fontSize = 13.sp)
+        Text(
+            "הטלפון הזה: " + when (mode) { "full" -> "🆘 במצב חירום"; "standby" -> "🛡 בכוננות"; else -> if (standbyOn && !localOff) "❗ לא בכוננות" else "כבוי" },
+            fontSize = 14.sp
+        )
+        if (!allowed) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("❗ צריך לאשר בלוטות' ומכשירים קרובים", fontSize = 13.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+            Button(onClick = { askPerms.launch(Sos.meshPermissions()) }) { Text("אישור") }
+        }
+        if (standbyOn && !unrestricted) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("❗ כדי שהכוננות תחזיק ברקע: לבטל הגבלת סוללה לאפליקציה", fontSize = 13.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+            Button(onClick = { Sos.askUnrestricted(ctx) }) { Text("ביטול הגבלה") }
+        }
+        if (standbyOn) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("כוננות בטלפון הזה", modifier = Modifier.weight(1f), fontSize = 13.sp)
+            androidx.compose.material3.Switch(!localOff, { on -> localOff = !on; Sos.setLocalOff(ctx, !on) })
+        }
+        if (standbyOn && !localOff && mode == "off" && allowed) Button(onClick = { Sos.ensureStandby(ctx, bg = false) }) { Text("🛡 הפעלת כוננות עכשיו") }
         if (canEdit) {
             OutlinedTextField(number, { number = it }, label = { Text("המספר שלי, ל-SMS בחירום") }, singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone))
