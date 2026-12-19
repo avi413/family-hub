@@ -31,7 +31,13 @@ data class ChatMsg(
     val acks: Map<String, String>,
     val claimedBy: String = "",
     val doneBy: String = "",
-    val dueAt: Long = 0L
+    val dueAt: Long = 0L,
+    /** Who wrote it (their sign-in id); only they may edit it. */
+    val fromUid: String = "",
+    /** When the text was last changed by its writer (0 = never). */
+    val editedAt: Long = 0L,
+    /** An emergency status ([Sos]) carried by this message, or null. */
+    val sos: Map<String, Any?>? = null
 ) {
     private fun same(a: String, b: String) = a.trim().equals(b.trim(), true)
     val isTask get() = kind == "task" || kind == "remind"
@@ -63,7 +69,8 @@ object FamilyChat {
             id, text, m["from"] as? String ?: "", (m["at"] as? Number)?.toLong() ?: 0L, m["kind"] as? String ?: "msg",
             (m["to"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
             (m["acks"] as? Map<String, Any?>)?.mapValues { it.value as? String ?: "" } ?: emptyMap(),
-            m["claimedBy"] as? String ?: "", m["doneBy"] as? String ?: "", (m["dueAt"] as? Number)?.toLong() ?: 0L
+            m["claimedBy"] as? String ?: "", m["doneBy"] as? String ?: "", (m["dueAt"] as? Number)?.toLong() ?: 0L,
+            m["fromUid"] as? String ?: "", (m["editedAt"] as? Number)?.toLong() ?: 0L, m["sos"] as? Map<String, Any?>
         )
     }
 
@@ -146,6 +153,28 @@ object FamilyChat {
         } catch (e: Exception) {
             false
         }
+    }
+
+    /** Changes the text of a message this person wrote. True when saved (or queued offline). */
+    suspend fun edit(ctx: Context, id: String, text: String): Boolean {
+        val fam = Sync.familyRef(ctx) ?: return false
+        return try {
+            fam.collection("chat").document(id).update("text", text.trim().take(1000), "editedAt", System.currentTimeMillis()).await()
+            true
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    }
+
+    /** Deletes a message this person wrote. */
+    suspend fun delete(ctx: Context, id: String): Boolean {
+        val fam = Sync.familyRef(ctx) ?: return false
+        return try { fam.collection("chat").document(id).delete().await(); true }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    }
+
+    /** True when this device's user wrote [m] (by sign-in id; older messages by the device name). */
+    fun isMine(ctx: Context, m: ChatMsg): Boolean {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        return if (m.fromUid.isNotBlank() && uid != null) m.fromUid == uid else m.from.trim().equals(Sync.deviceName(ctx).trim(), true)
     }
 
     suspend fun system(ctx: Context, text: String) {

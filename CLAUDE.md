@@ -121,6 +121,8 @@ The owner is the family's admin. He is not a developer: he installs builds on th
     `whoList()` / `Activity.includes(person)` / `isEveryone()` (sched/Board.kt). Children going together share one
     ride whose `who` is the joined names; parents in the list need no ride.
 - `chat` docs: kinds `msg`, `task` (to, claimedBy, doneBy, dueAt), `call` (to, voiceId), `remind` (legacy), `system`.
+  Long-press a message: edit/delete (own only; `FamilyChat.isMine` by `fromUid`), make a task, copy. An edit sets
+  `text` + `editedAt` ("נערך"); the rules allow only the writer to change exactly those two fields.
 - `voice/{id}`: base64 AAC clip (≤15 s) of a call. `devices/{uid}`: FCM token. `config/push`: script URL.
 - `families/_pairing/codes/{6 digits}`: TV pairing (TV writes {uid, createdAt}; an admin's phone adds
   {family, secure, by} and creates `access/{tvUid}` as a viewer named "📺 מסך משפחתי").

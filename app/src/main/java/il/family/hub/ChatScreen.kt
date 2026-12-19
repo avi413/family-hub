@@ -60,6 +60,9 @@ fun ChatScreen(members: List<Member>) {
     var text by remember { mutableStateOf("") }
     var taskFrom by remember { mutableStateOf<String?>(null) }
     var calling by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<ChatMsg?>(null) }
+    var editing by remember { mutableStateOf<ChatMsg?>(null) }
+    var deleting by remember { mutableStateOf<ChatMsg?>(null) }
     val list = rememberLazyListState()
     val inFamily = Sync.familyCode(ctx) != null
 
@@ -83,7 +86,7 @@ fun ChatScreen(members: List<Member>) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp)) { ScreenTitle("צ'אט משפחה", "לחיצה ארוכה על הודעה הופכת אותה למשימה") }
+        Column(Modifier.padding(horizontal = 16.dp)) { ScreenTitle("צ'אט משפחה", "לחיצה ארוכה על הודעה: עריכה, מחיקה או משימה") }
         if (!inFamily) {
             EmptyState("💬", "קודם מחברים את המשפחה", "הגדרות ← חשבון והרשאות")
             return@Column
@@ -94,7 +97,7 @@ fun ChatScreen(members: List<Member>) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (msgs.isEmpty()) item { EmptyState("👋", "עוד אין הודעות", "כתבו משהו, או צרו משימה בכפתור 📌") }
-            items(msgs, key = { it.id }) { m -> Bubble(m, me) { taskFrom = m.text } }
+            items(msgs, key = { it.id }) { m -> Bubble(m, me) { menuFor = m } }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -119,6 +122,68 @@ fun ChatScreen(members: List<Member>) {
     }
 
     if (calling) IntercomDialog(members) { calling = false }
+    menuFor?.let { m ->
+        val mine = FamilyChat.isMine(ctx, m)
+        AlertDialog(
+            onDismissRequest = { menuFor = null },
+            title = { Text(m.text.take(60), maxLines = 2) },
+            text = {
+                Column {
+                    if (mine && (m.kind == "msg" || m.kind == "task")) TextButton(onClick = { editing = m; menuFor = null }) { Text("✏️ עריכה") }
+                    if (!m.isTask) TextButton(onClick = { taskFrom = m.text; menuFor = null }) { Text("📌 להפוך למשימה") }
+                    TextButton(onClick = {
+                        (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("msg", m.text))
+                        menuFor = null
+                    }) { Text("📋 העתקה") }
+                    if (mine) TextButton(onClick = { deleting = m; menuFor = null }) { Text("🗑 מחיקה", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { menuFor = null }) { Text("סגירה") } }
+        )
+    }
+    editing?.let { m ->
+        var t by remember(m.id) { mutableStateOf(m.text) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(if (m.isTask) "עריכת משימה" else "עריכת הודעה") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(t, { t = it }, modifier = Modifier.fillMaxWidth(), maxLines = 6)
+                    Text("כולם יראו ״נערך״ ליד ההודעה.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                Button(enabled = t.isNotBlank() && t.trim() != m.text.trim(), onClick = {
+                    val id = m.id; val nt = t
+                    editing = null
+                    bgScope.launch {
+                        val ok = FamilyChat.edit(ctx, id, nt)
+                        if (!ok) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { toast(ctx, "העריכה לא נשמרה. אולי צריך לפרסם את כללי האבטחה החדשים") }
+                    }
+                }) { Text("שמירה") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("ביטול") } }
+        )
+    }
+    deleting?.let { m ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("למחוק את ההודעה?") },
+            text = { Text("היא תימחק אצל כל בני המשפחה.") },
+            confirmButton = {
+                Button(onClick = {
+                    val id = m.id
+                    deleting = null
+                    bgScope.launch {
+                        val ok = FamilyChat.delete(ctx, id)
+                        if (!ok) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { toast(ctx, "המחיקה נכשלה. בדקו חיבור") }
+                    }
+                }) { Text("מחיקה") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("ביטול") } }
+        )
+    }
     taskFrom?.let { initial ->
         TaskDialog(members, me, initial, onDismiss = { taskFrom = null }) { body, to, due ->
             taskFrom = null
@@ -162,7 +227,7 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                 else -> MaterialTheme.colorScheme.surfaceVariant
             },
             border = if (task && !m.done) BorderStroke(1.dp, Palette.SoonFg.copy(alpha = 0.4f)) else null,
-            modifier = Modifier.widthIn(max = 300.dp).combinedClickable(onClick = {}, onLongClick = { if (!task) onMakeTask() })
+            modifier = Modifier.widthIn(max = 300.dp).combinedClickable(onClick = {}, onLongClick = onMakeTask)
         ) {
             val fg = when {
                 task && m.done -> MaterialTheme.colorScheme.onTertiaryContainer
@@ -188,7 +253,7 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                         if (m.kind == "remind" && m.forMe(me)) TextButton(onClick = { bgScope.launch { FamilyChat.ack(ctx, m.id, "done") } }) { Text("✓ בוצע", color = fg) }
                     }
                 }
-                Text(timeOf(m.at), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(timeOf(m.at) + if (m.editedAt > 0) " · נערך" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

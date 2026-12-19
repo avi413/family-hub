@@ -133,7 +133,11 @@ service cloud.firestore {
       match /chat/{id} {
         allow read: if isMember(f);
         allow create: if isMember(f) && request.resource.data.fromUid == request.auth.uid;
-        allow update: if isMember(f) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acks', 'claimedBy', 'doneBy']);
+        // Everybody may confirm, take or finish; only the writer may change the text (marked as edited).
+        allow update: if isMember(f) && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acks', 'claimedBy', 'doneBy'])
+          || (resource.data.fromUid == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])));
         allow delete: if isAdmin(f) || (isMember(f) && resource.data.fromUid == request.auth.uid);
       }
 
