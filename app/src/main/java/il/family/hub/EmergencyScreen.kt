@@ -119,6 +119,11 @@ fun EmergencyScreen(onClose: () -> Unit) {
     val chat by FamilyChat.messages.collectAsState()
     val heading = rememberHeading()
     val acks by Sos.acks.collectAsState()
+    val seenNearby by Mesh.seen.collectAsState()
+    val searching by Mesh.searching.collectAsState()
+    val meshError by Mesh.lastError.collectAsState()
+    var activeSince by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(active) { activeSince = if (active) System.currentTimeMillis() else 0L }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var online by remember { mutableStateOf(Sos.online(ctx)) }
     var text by remember { mutableStateOf("") }
@@ -162,6 +167,32 @@ fun EmergencyScreen(onClose: () -> Unit) {
                     Chip(myLoc?.let { "📍 ±${it.accuracy.toInt()} מ׳" } ?: "📍 מחפש…", myLoc != null)
                 }
                 if (problem.isNotBlank()) Text("⚠ $problem", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                // Diagnostics while no phone is connected: what is off, what was seen, the last error.
+                if (active && peers.isEmpty() && activeSince > 0 && now - activeSince > 30_000) {
+                    val bt = try { (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter?.isEnabled == true } catch (_: Exception) { false }
+                    val gps = try { androidx.core.location.LocationManagerCompat.isLocationEnabled(ctx.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager) } catch (_: Exception) { false }
+                    val wifi = try { (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager).isWifiEnabled } catch (_: Exception) { false }
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(12.dp)) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("אבחון: עוד לא נמצא טלפון", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                (if (bt) "✓" else "✗") + " בלוטות'  ·  " + (if (gps) "✓" else "✗") + " מיקום  ·  " + (if (wifi) "✓" else "–") + " Wi-Fi  ·  " +
+                                    (if (searching) "✓ מחפש" else "✗ לא מחפש") + "  ·  נראו: $seenNearby  ·  גרסה ${BuildConfig.VERSION_CODE}",
+                                fontSize = 12.sp
+                            )
+                            if (!bt) Text("❗ צריך להדליק בלוטות' (מצב טיסה מכבה אותו)", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                            if (!gps) Text("❗ צריך להדליק מיקום", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                            if (seenNearby > 0) Text("טלפון נראה אבל החיבור עוד לא הצליח, מנסה שוב כל 15 שניות", fontSize = 12.sp)
+                            if (meshError.isNotBlank()) Text("שגיאה אחרונה: $meshError", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!bt) OutlinedButton(onClick = {
+                                    try { ctx.startActivity(android.content.Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
+                                }) { Text("הדלקת בלוטות'") }
+                                OutlinedButton(onClick = { Mesh.restart(ctx)?.let { sent = it }; activeSince = System.currentTimeMillis() }) { Text("🔄 חיפוש מחדש") }
+                            }
+                        }
+                    }
+                }
                 if (!Sos.meshAllowed(ctx) && permTick > 0) Text(
                     "בלי ההרשאות אין חיבור לטלפונים קרובים. עדיין אפשר לשלוח באינטרנט וב-SMS.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error
                 )

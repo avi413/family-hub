@@ -304,6 +304,12 @@ object Mesh {
     private lateinit var appCtx: Context
     private val asking = ConcurrentHashMap.newKeySet<String>()
     private val connected = ConcurrentHashMap<String, String>()
+    private val found = ConcurrentHashMap<String, String>()
+    /** For the diagnostics line: phones seen nearby, whether searching works, and the last connection problem. */
+    val seen = MutableStateFlow(0)
+    val searching = MutableStateFlow(false)
+    val lastError = MutableStateFlow("")
+    private var retry: kotlinx.coroutines.Job? = null
     /** Envelopes of other families: passed on, never opened (and kept 6 hours for phones that join later). */
     private val foreignSeen = SosRouter()
     private val foreign = java.util.concurrent.ConcurrentLinkedDeque<Pair<Long, SosEnvelope>>()
@@ -320,21 +326,45 @@ object Mesh {
         if (!Sos.meshAllowed(appCtx)) return "חסרות הרשאות לחיבור למכשירים קרובים"
         key = Sos.key(appCtx)
         myTag = key?.let { SosCrypto.tag(it) } ?: ""
-        myName = "FH$myTag|" + Sos.me(appCtx).ifBlank { "טלפון" }.take(20)
+        myName = "FH$myTag|" + Sos.me(appCtx).ifBlank { "טלפון" }.take(10)
         val c = Nearby.getConnectionsClient(appCtx)
         client = c
+        lastError.value = ""
         c.startAdvertising(myName, SERVICE_ID, life, AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
-            .addOnFailureListener { Sos.problem.value = "פרסום למכשירים קרובים נכשל: ${it.message}" }
+            .addOnFailureListener { lastError.value = "פרסום נכשל: " + why(it) }
         c.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
-            .addOnFailureListener { Sos.problem.value = "חיפוש מכשירים קרובים נכשל: ${it.message}" }
+            .addOnSuccessListener { searching.value = true }
+            .addOnFailureListener { searching.value = false; lastError.value = "חיפוש נכשל: " + why(it) }
+        // Phones that were seen but did not connect are asked again every 15 seconds.
+        retry = bgScope.launch {
+            while (true) {
+                delay(15_000)
+                if (client == null) break
+                for ((id, _) in found) if (!connected.containsKey(id) && asking.add(id)) ask(id)
+            }
+        }
         return if (key == null) "הטלפון לא מחובר למשפחה: הוא רק מעביר הלאה הודעות של אחרים" else null
     }
 
     fun stop() {
+        retry?.cancel(); retry = null
         client?.let { it.stopAdvertising(); it.stopDiscovery(); it.stopAllEndpoints() }
         client = null
-        connected.clear(); asking.clear()
-        peers.value = emptyMap()
+        connected.clear(); asking.clear(); found.clear()
+        peers.value = emptyMap(); seen.value = 0; searching.value = false
+    }
+
+    /** Starts again from scratch (the "search again" button). */
+    fun restart(ctx: Context): String? { stop(); return start(ctx) }
+
+    private fun why(e: Exception): String {
+        val code = (e as? com.google.android.gms.common.api.ApiException)?.statusCode
+        return if (code != null) com.google.android.gms.nearby.connection.ConnectionsStatusCodes.getStatusCodeString(code) + " ($code)" else e.message.orEmpty()
+    }
+
+    private fun ask(id: String) {
+        val c = client ?: run { asking.remove(id); return }
+        c.requestConnection(myName, id, life).addOnFailureListener { asking.remove(id); lastError.value = "חיבור נכשל: " + why(it) }
     }
 
     private fun label(name: String) = name.substringAfter('|')
@@ -343,16 +373,18 @@ object Mesh {
     private val discovery = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
             val name = info.endpointName
-            if (!name.startsWith("FH") || connected.containsKey(id) || !asking.add(id)) return
+            if (!name.startsWith("FH")) return
+            found[id] = name; seen.value = found.size
+            if (connected.containsKey(id) || !asking.add(id)) return
             // Only one of the two phones asks first; the other one asks too if nothing happened after a while.
             val wait = if (myName < name) 0L else 8_000L
             bgScope.launch {
                 delay(wait)
                 if (connected.containsKey(id)) { asking.remove(id); return@launch }
-                client?.requestConnection(myName, id, life)?.addOnFailureListener { asking.remove(id) }
+                ask(id)
             }
         }
-        override fun onEndpointLost(id: String) { asking.remove(id) }
+        override fun onEndpointLost(id: String) { asking.remove(id); found.remove(id); seen.value = found.size }
     }
 
     private val life = object : ConnectionLifecycleCallback() {
@@ -364,7 +396,10 @@ object Mesh {
         }
         override fun onConnectionResult(id: String, r: ConnectionResolution) {
             asking.remove(id)
-            if (r.status.isSuccess) { publish(); backlog(id) } else { connected.remove(id); publish() }
+            if (r.status.isSuccess) { publish(); backlog(id) } else {
+                connected.remove(id); publish()
+                lastError.value = "חיבור לא הצליח: " + com.google.android.gms.nearby.connection.ConnectionsStatusCodes.getStatusCodeString(r.status.statusCode)
+            }
         }
         override fun onDisconnected(id: String) { connected.remove(id); publish() }
     }
