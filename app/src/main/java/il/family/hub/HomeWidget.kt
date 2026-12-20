@@ -90,8 +90,6 @@ class HomeWidget : GlanceAppWidget() {
         val open = board.rides.count { it.driver.isBlank() && it.time >= nowMin }
         if (open > 0) lines += HLine("⚠ $open הסעות בלי נהג", true)
         if (prefs.getInt("latest_build", 0) > Updater.current) lines += HLine("🎁 יש גרסה חדשה של האפליקציה", true)
-        if (parcelsSoon > 0) lines += HLine("📦 $parcelsSoon חבילות לאיסוף עד מחר", true)
-        birthdays.forEach { lines += HLine("🎂 יום הולדת ל${it.name}", color = HAmber) }
         // Counters that are always visible, so a long list of plans never hides them.
         val now = System.currentTimeMillis()
         val day = 24 * 3_600_000L
@@ -111,6 +109,8 @@ class HomeWidget : GlanceAppWidget() {
             if (expiring > 0) add(HChip("🎟 $expiring פג השבוע", 3, true))
         }
         val birthdays = db.birthdays().everything().filter { il.family.hub.sched.nextBirthday(it.month, it.day, today) == today }
+        if (parcelsSoon > 0) lines += HLine("📦 $parcelsSoon חבילות לאיסוף עד מחר", true)
+        birthdays.forEach { lines += HLine("🎂 יום הולדת ל${it.name}", color = HAmber) }
         val colorOf = board.people.withIndex().associate { (i, p) -> p to Tv.people[i % Tv.people.size] }
         for (r in departures(board).filter { it.doneAt > nowMin }.take(6)) lines += HLine(r.what, time = hm(r.time), who = r.who, color = colorOf[r.who] ?: HSky)
         val tip = w?.let { tips(board, it, nowMin) }?.firstOrNull { it.key !in WeatherRepo.hidden.value }
