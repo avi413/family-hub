@@ -74,9 +74,15 @@ class SosService : Service() {
                     delay(60_000)
                     offline = if (Sos.online(this@SosService)) 0 else offline + 1
                     if (Sos.mode.value == "standby" && offline >= 5 && Sos.standby.value) upgrade("🆘 אין אינטרנט כבר 5 דקות: מצב חירום הופעל")
+                    online = if (offline == 0) online + 1 else 0
+                    // Full power with internet back for 10 minutes and nobody asked for help in the last hour: it is
+                    // over, back to quiet (no phone should keep GPS and every radio on for nothing).
+                    if (Sos.mode.value == "full" && online >= 10 && Sos.msgs.value.none { (it.kind == "help" || it.kind == "start") && System.currentTimeMillis() - it.at < 3_600_000L }) {
+                        Sos.end(this@SosService); if (!Sos.standby.value && !Sos.outing()) break else continue
+                    }
                     // Listening only because the internet went away: stop 10 minutes after it is back (in the
                     // meantime this phone also carries nearby phones' messages to the cloud).
-                    if (Sos.autoRun) { online = if (offline == 0) online + 1 else 0; if (online < 10) continue; Sos.autoRun = false }
+                    if (Sos.autoRun) { if (online < 10) continue; Sos.autoRun = false }
                     if (Sos.mode.value == "standby" && !Sos.standby.value && !Sos.outing()) { Sos.autoRun = false; Sos.stop(this@SosService); break }
                 }
             }
@@ -150,13 +156,13 @@ class SosService : Service() {
             .setPriority(if (full) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MIN)
             .setSilent(!full)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle(if (full) "🆘 מצב חירום פעיל" else if (Sos.autoRun) "📡 קשר בלי קליטה" else "🛡 כוננות חירום")
+            .setContentTitle(if (full) "📡 קשר בלי קליטה פעיל" else if (Sos.autoRun) "📡 קשר בלי קליטה" else "🛡 מקשיב ברקע")
             .setContentText(
                 when {
                     !full && Sos.autoRun -> "אין אינטרנט: ההודעות עוברות דרך טלפונים קרובים"
                     !full -> "פעילה ברקע"
                     peers > 0 -> "מחובר ל-$peers טלפונים קרובים"
-                    full -> "מחפש טלפונים קרובים…"
+                    full -> "מקשיב לטלפונים קרובים. נכבה לבד כשהאינטרנט חוזר"
                     else -> "מקשיב לטלפונים של המשפחה בחיסכון בסוללה"
                 }
             )

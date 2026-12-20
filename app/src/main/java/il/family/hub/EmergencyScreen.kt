@@ -147,13 +147,14 @@ fun EmergencyScreen(onClose: () -> Unit) {
     if (rangeTest) RangeTestScreen { rangeTest = false }
     val me = Sos.me(ctx)
 
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permTick++; Sos.start(ctx) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permTick++; Sos.autoCheck(ctx, bg = false) }
     LaunchedEffect(Unit) {
         Sos.load(ctx)
         Sos.prepare(ctx)
-        if (Sos.mode.value != "full") {
-            if (Sos.meshAllowed(ctx)) Sos.start(ctx) else ask.launch(Sos.meshPermissions())
-        }
+        // Opening the screen does not switch anything on: with internet everything goes through the cloud. Without
+        // it, the phone listens quietly to nearby phones (as it does by itself when the internet goes away).
+        if (!Sos.meshAllowed(ctx)) ask.launch(Sos.meshPermissions())
+        else if (Sos.mode.value == "off" && !Sos.online(ctx)) { Sos.autoRun = true; Sos.start(ctx, full = false) }
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -197,17 +198,14 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 }
                 val radios = remember(now, permTick) { Radios.read(ctx) }
                 val allowedNow = remember(now, permTick) { Sos.meshAllowed(ctx) }
-                ReadyBanner(
-                    ready = active && radios.ok && allowedNow, online = online, peers = peers.size, searching = searching, acc = myLoc?.accuracy?.toInt(),
-                    mode = mode, problem = problem,
-                    shout = when {
-                        !active -> ""
-                        !shoutAble -> "📣 הטלפון הזה לא יכול לצעוק (בלוטות' ישן): מדבר רק בחיבור לטלפון קרוב"
-                        else -> "📣 צעקות: " + shoutHeard.filterValues { now - it < 10 * 60_000L }.keys.let { if (it.isEmpty()) "עוד לא שמעתי אף אחד" else "שומע את " + it.joinToString(", ") } +
-                            (if (shoutSending > 0) " · משדר $shoutSending הודעות" else "") + (if (shoutOthers > 0) " · מעביר גם ל-$shoutOthers משפחות אחרות" else "")
-                    },
-                    onStart = { if (Sos.meshAllowed(ctx)) Sos.start(ctx) else ask.launch(Sos.meshPermissions()) }
-                )
+                // One plain line: is there internet, and if not, who carries the messages. The details are under "עוד".
+                val near = remember(shoutHeard, peers, now) { nearNow(now) }
+                Card(colors = CardDefaults.cardColors(containerColor = if (online || near.isNotEmpty()) Color(0xFF1E4D2B) else Color(0xFF1F3A5A)), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(linkLine(online, near), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("לדבר: בצ'אט הרגיל, גם בלי אינטרנט. כאן: עדכון מהיר, ואיפה כל אחד.", fontSize = 13.sp, color = Color.White)
+                    }
+                }
                 // The meeting point (works without any network: GPS and the compass).
                 il.family.hub.sched.latestMeet(msgs, now)?.let { mp ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(16.dp)) {
@@ -238,7 +236,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 )
                 // What the nearby connection needs, checked live, with a one-tap fix for each. Since late 2026 Nearby
                 // Connections no longer turns Bluetooth or Wi-Fi on by itself (code 8007 when they are off).
-                if (!active || !radios.ok || !allowedNow) Card(
+                if (!radios.bt || !allowedNow) Card(
                     colors = CardDefaults.cardColors(containerColor = if (radios.ok && active) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.errorContainer),
                     shape = RoundedCornerShape(16.dp)
                 ) {
@@ -275,23 +273,31 @@ fun EmergencyScreen(onClose: () -> Unit) {
                     Button(enabled = text.isNotBlank(), onClick = { say("msg", text); text = "" }) { Text("שליחה") }
                 }
                 val last = msgs.lastOrNull { it.who.equals(me, true) && it.kind in setOf("ok", "help", "ask", "start", "msg", "voice") && now - it.at < 6 * 3_600_000L }
-                if (last != null) TrackCard(last, acks[last.id].orEmpty(), people, online, peers.size, now, onSms = { name -> if (!Sos.smsTo(ctx, last, name)) sent = "אין מספר שמור ל$name" }, onSmsParents = { if (!Sos.sms(ctx, last)) sent = "לא נמצאה אפליקציית הודעות" }, onShare = { if (!Sos.shareOut(ctx, last)) sent = "אין אפליקציה לשיתוף" })
+                if (last != null) Text(
+                    "ההודעה האחרונה שלך (${agoHe(last.at, now)}): " + deliveryLine(acks[last.id].orEmpty()),
+                    fontSize = 14.sp, color = if (acks[last.id].isNullOrEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                )
                 Text("המשפחה", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                val reach = il.family.hub.sched.reachOf(people, peers.values.map { it.substringAfter('|') }, msgs, now)
                 for (p in people) {
                     Person(p, statuses[p] ?: statuses.entries.firstOrNull { it.key.equals(p, true) }?.value, myLoc, heading, now)
-                    if (canEdit) TextButton(onClick = { scope.launch { sent = if (Sos.sendStop(ctx, p)) "✓ נשלחה בקשה ל$p לחזור מחירום לכוננות" else "לא נשלח (אין אינטרנט?)" } }) { Text("⏹ הוצא את $p ממצב חירום", fontSize = 13.sp) }
-                    reach.firstOrNull { it.name == p }?.let { r ->
-                        Text(
-                            if (r.connected) "   🛡 $p: מחובר עכשיו ✓" else if (r.heardAt > 0) "   ⚠ $p: נשמע לאחרונה ${agoHe(r.heardAt, now)}" else "   ⚠ $p: עוד לא נשמע (הטלפון צריך להיות עם האפליקציה פתוחה פעם)",
-                            fontSize = 12.sp, color = if (r.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    if (!online && near.any { it.equals(p, true) }) Text("   📡 $p קרוב/ה עכשיו: ההודעות מגיעות ישירות", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                 }
                 if (heading == null) Text("לטלפון אין מצפן: הכיוון מחושב לפי הצפון.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                TextButton(onClick = { more = !more }, modifier = Modifier.fillMaxWidth()) { Text(if (more) "פחות ▴" else "עוד אפשרויות: קשר קולי, יציאה משפחתית, נקודת מפגש, תגים ▾") }
+                TextButton(onClick = { more = !more }, modifier = Modifier.fillMaxWidth()) { Text(if (more) "פחות ▴" else "עוד ▾") }
                 if (more) {
+                Text("פרטים טכניים", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                ReadyBanner(
+                    ready = active && radios.ok && allowedNow, online = online, peers = peers.size, searching = searching, acc = myLoc?.accuracy?.toInt(),
+                    mode = mode, problem = problem,
+                    shout = when {
+                        !active -> ""
+                        !shoutAble -> "📣 הטלפון הזה לא יכול לצעוק (בלוטות' ישן): מדבר רק בחיבור לטלפון קרוב"
+                        else -> "📣 צעקות: " + shoutHeard.filterValues { now - it < 10 * 60_000L }.keys.let { if (it.isEmpty()) "עוד לא שמעתי אף אחד" else "שומע את " + it.joinToString(", ") } +
+                            (if (shoutSending > 0) " · משדר $shoutSending הודעות" else "") + (if (shoutOthers > 0) " · מעביר גם ל-$shoutOthers משפחות אחרות" else "")
+                    },
+                    onStart = { if (Sos.meshAllowed(ctx)) Sos.start(ctx) else ask.launch(Sos.meshPermissions()) }
+                )
                 // Walkie-talkie: works phone to phone with no internet or cell service.
                 WalkieTalkieButton { sent = it }
                 OutlinedButton(onClick = { rangeTest = true }, modifier = Modifier.fillMaxWidth()) { Text("📡 בדיקת טווח בין טלפונים") }
@@ -320,7 +326,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 if (canEdit) Button(
                     onClick = { askAll = true }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = HelpBg, contentColor = Color.White)
-                ) { Text("🆘 הפעלת מצב חירום אצל כל המשפחה") }
+                ) { Text("📣 התראה דחופה לכל המשפחה") }
 
                 if (canEdit) TagsSection()
 
@@ -344,7 +350,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (mode == "full") OutlinedButton(onClick = { askEnd = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (standbyOn) "⏹ סיום מצב חירום (חזרה לכוננות)" else "⏹ סיום מצב חירום בטלפון הזה")
+                    Text("⏹ להפסיק להקשיב לטלפונים קרובים")
                 }
                 }
                 Spacer(Modifier.height(40.dp))
@@ -353,14 +359,14 @@ fun EmergencyScreen(onClose: () -> Unit) {
     }
     if (askAll) AlertDialog(
         onDismissRequest = { askAll = false },
-        title = { Text("להפעיל מצב חירום אצל כולם?") },
-        text = { Text("כל טלפון של המשפחה שמקבל את ההודעה (באינטרנט או דרך טלפונים קרובים) יעבור לבד למצב חירום, יצפצף ויתחיל לחפש.") },
-        confirmButton = { Button(onClick = { askAll = false; say("start") }) { Text("הפעלה לכולם") } },
+        title = { Text("לשלוח התראה דחופה לכל המשפחה?") },
+        text = { Text("כל טלפון במשפחה שמקבל אותה (באינטרנט או דרך טלפונים קרובים) יצפצף ויתחיל להקשיב לטלפונים קרובים.") },
+        confirmButton = { Button(onClick = { askAll = false; say("start") }) { Text("שליחה") } },
         dismissButton = { TextButton(onClick = { askAll = false }) { Text("ביטול") } }
     )
     if (askEnd) AlertDialog(
         onDismissRequest = { askEnd = false },
-        title = { Text("לסיים את מצב החירום?") },
+        title = { Text("להפסיק להקשיב?") },
         text = { Text("הטלפון יפסיק להעביר הודעות לטלפונים קרובים ולשתף מיקום.") },
         confirmButton = { Button(onClick = { askEnd = false; Sos.end(ctx) }) { Text("סיום") } },
         dismissButton = { TextButton(onClick = { askEnd = false }) { Text("ביטול") } }

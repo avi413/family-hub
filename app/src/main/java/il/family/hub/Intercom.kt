@@ -134,6 +134,18 @@ object Intercom {
     /** Sends a call to [to]. Returns a line for the sender, starting with ✓ when the call went out. */
     suspend fun call(ctx: Context, to: List<String>, text: String, audio: File?): String {
         val fam = Sync.familyRef(ctx) ?: return "הקריאה לא נשלחה. אין חיבור"
+        // No internet: the call goes through nearby phones (with its recording when it is short enough), instead of
+        // waiting forever for the cloud. It lands in the chat as soon as any phone has internet.
+        if (!Sos.online(ctx) && Sos.key(ctx) != null) {
+            val who = to.joinToString(", ")
+            if (Sos.mode.value == "off") { Sos.autoRun = true; Sos.start(ctx, full = false) }
+            val label = "📞 קריאה ל" + who.ifBlank { "כולם" } + text.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
+            val sec = audio?.let { f -> try { android.media.MediaMetadataRetriever().run { setDataSource(f.path); val d = extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L; release(); (d / 1000).toInt() } } catch (_: Exception) { 0 } } ?: 0
+            val viaVoice = audio != null && Sos.sendVoice(ctx, audio, sec, label) != null
+            if (!viaVoice) Sos.send(ctx, "msg", label)
+            val near = nearNow()
+            return if (near.isEmpty()) "📡 אין אינטרנט ואין טלפון קרוב: הקריאה תצא כשיהיה" else "✓ נקרא ל$who בלי אינטרנט, דרך " + near.joinToString(", ")
+        }
         var voiceId = ""
         var voiceError = ""
         if (audio != null && audio.length() in 1..600_000) {
