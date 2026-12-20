@@ -1,0 +1,64 @@
+package il.family.hub.sched
+
+import il.family.hub.data.Activity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CalSyncTest {
+    private fun act(who: String, kind: Int = FLEX, key: String = "k1", name: String = "רופא שיניים") =
+        Activity(key = key, name = name, who = who, kind = kind)
+    private fun occ(a: Activity, drop: String = "", pick: String = "", cancelled: Boolean = false) =
+        Occ("${a.key}_100", a, null, 100, 600, 660, drop, pick, cancelled, "")
+
+    private val kids = listOf("דנה", "רון", "נועה")
+
+    @Test fun parentGetsOwnAndChildren() {
+        assertTrue(calRelevant(occ(act("דנה")), "יוסי", true, kids))
+        assertTrue(calRelevant(occ(act("יוסי")), "יוסי", true, kids))
+        assertTrue(calRelevant(occ(act(EVERYONE)), "יוסי", true, kids))
+    }
+    @Test fun parentDoesNotGetTheOtherParentsOwn() = assertFalse(calRelevant(occ(act("מיכל")), "יוסי", true, kids))
+    @Test fun parentGetsWhatTheyDrive() = assertTrue(calRelevant(occ(act("מיכל"), drop = "יוסי"), "יוסי", true, kids))
+    @Test fun childGetsOnlyOwn() {
+        assertTrue(calRelevant(occ(act("דנה, רון")), "רון", false, kids))
+        assertFalse(calRelevant(occ(act("דנה")), "רון", false, kids))
+    }
+    @Test fun noisyKindsNeverGo() {
+        assertFalse(calRelevant(occ(act("דנה", kind = SCHOOL)), "יוסי", true, kids))
+        assertFalse(calRelevant(occ(act("נועה", kind = FIXED, key = "frame-gan-1")), "יוסי", true, kids))
+        assertFalse(calRelevant(occ(act("דנה"), cancelled = true), "יוסי", true, kids))
+    }
+
+    @Test fun namesInTitle() {
+        val names = kids + listOf("יוסי", "מיכל")
+        assertEquals("דנה", whoFromTitle("דנה רופא שיניים", names, "מיכל"))
+        assertEquals("דנה", whoFromTitle("לקחת את דנה לחוג", names, "מיכל"))
+        assertEquals("נועה", whoFromTitle("יום הולדת לנועה", names, "מיכל"))
+        assertEquals("מיכל", whoFromTitle("פגישה בעבודה", names, "מיכל"))
+        assertEquals("דנה, רון", whoFromTitle("דנה ורון - שחייה", names, "מיכל"))
+    }
+
+    @Test fun keysAreStableAndTagged() {
+        val k = calKey("family@group.calendar.google.com", "abc123")
+        assertEquals(k, calKey("family@group.calendar.google.com", "abc123"))
+        assertEquals(calTag("family@group.calendar.google.com"), calTagOf(k))
+        assertNull(calTagOf("some-activity"))
+    }
+
+    @Test fun exportIdIsValidForGoogle() {
+        val id = exportId("k1_100")
+        assertEquals(id, exportId("k1_100"))
+        assertTrue(id.length in 5..1024)
+        assertTrue(id.all { it in '0'..'9' || it in 'a'..'v' })
+    }
+
+    @Test fun eventTextShowsWhoAndRide() {
+        val o = calOut(occ(act("דנה"), drop = "יוסי"))
+        assertEquals("רופא שיניים · דנה", o.title)
+        assertTrue(o.text.contains("מביא/ה: יוסי"))
+        assertTrue(o.text.contains("אוסף/ת: עוד לא נקבע"))
+    }
+}

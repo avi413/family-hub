@@ -97,6 +97,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val ctx = applicationContext
         Live.acquire(ctx)
+        // Calendar changes come in when the app opens (at most every 10 minutes).
+        lifecycleScope.launch { try { GCal.sync(ctx) } catch (_: Exception) { } }
     }
 
     override fun onStop() {

@@ -30,7 +30,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`.
 - Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`.
 - Signing: fixed `app/debug.keystore` (public; see Security below). `applicationId` is `Il.family.hub` (capital I,
   must match Firebase). Kotlin package is `il.family.hub`. minSdk 26, target/compile 35.
@@ -122,7 +122,8 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - `SosMsg` kinds ok/help/ask/msg/loc/start with GPS position (no network needed). Sent on every channel at once:
   chat doc with id = message id and a `sos` map (Firestore keeps it offline and uploads later; relays write the same
   id, so a second write is refused by the rules = dedupe), nearby phones, and SMS by a tap (`sosSms`, `#fh` marker;
-  `Ingest.handle` reads such SMS back → `Result.SOS`).
+  `Ingest.handle` reads such SMS back → `Result.SOS`, only from a number in `config/emergency.phones` or a text shared
+  by hand (`sosSenderOk`): anyone can send the format).
 - Nearby: Google Nearby Connections, `Strategy.P2P_CLUSTER`, service id `il.family.hub.sos`. Endpoint name
   `FH<tag>|<name>`. Reach first (owner's call): every phone with the app connects to every other (any family, or
   none = relay only). `SosEnvelope` = open {tag, id, ttl} + AES-256-GCM body with the key in
@@ -169,6 +170,25 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
   Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 
+## Google Calendar, two-way (`GCal.kt`, `GCalUi.kt`, `sched/CalSync.kt`)
+- Owner's call (Dec 2026, replaces "no Google Calendar"): each person may connect their own calendar (Settings →
+  "יומן גוגל", `CalendarCard`). Google Identity AuthorizationClient (play-services-auth), scopes `calendar.events` +
+  `calendar.calendarlist.readonly`, for the Google account already signed in; tokens stay in Play services.
+  Cloud setup (owner): Google Calendar API enabled on the Firebase project; OAuth consent screen "In production"
+  (in Testing, grants expire after 7 days; unverified = a warning screen, fine for a family).
+- In (parents only: activities are parent-written by the rules): chosen calendars, timed events of the next
+  `CAL_DAYS` (30) days → FLEX activity + one session, key `calKey(cal, event)` = `g_<calTag>_<hash>` (two parents on
+  one shared calendar = same docs). Who = family names in the title (`whoFromTitle`, Hebrew prefix letters too),
+  else the calendar's person (the phone's "מי אני"). Parent-only → rides NONE. Calendar edits update name/place/time
+  (who and rides stay as set in the app); an app edit newer than the event is PATCHed back; deleted in the calendar →
+  deleted in the app; deleted in the app (Firestore deleted=true, not just missing locally) → deleted in the
+  calendar. All-day events are skipped.
+- Out: one calendar per phone. `calRelevant`: a parent gets their own + every child's + EVERYONE + what they drive;
+  a child only their own. Never: school lessons, frames, holidays, cancelled, or events from this phone's own import
+  calendars. Event id = `exportId(occ key)` (base32hex), private props {fh=1, h=hash, by}; same hash = no write; only
+  the writer (`by`) deletes. Import skips events marked fh (no loops).
+- Runs from `ActivityReminderWorker` (15 min) and `MainActivity.onStart`, at most every 10 minutes (`GCal.sync`).
+
 ## AI agents (MCP connector, `mcp/`)
 - Owner's goal: Claude, Claude Duet (and other agents that speak MCP, e.g. Meta Muse, ChatGPT dots) can read the family
   and add things. One remote MCP server on Cloudflare Workers (free), `mcp/src/index.ts` + `firebase.ts` + `mcp.ts`.
@@ -197,7 +217,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - `coupons`, `deliveries`: from `SmsParser`/AI; coupon `log` = tab-separated `time\twho\twhat` lines (history).
   Children can see vouchers/deliveries and mark use/pickup only.
 - `activities` (kinds FIXED=0, FLEX=1, SCHOOL=2, VACATION=3), `sessions` (one-day overrides: driver, no rides),
-  `members`, `chores`, `choreItems`, `birthdays`.
+  `members`, `chores`, `choreItems`, `birthdays`. Activity keys starting `g_` come from Google Calendar.
   - VACATION: `startMin/endMin` hold epoch days; `who` "" = everyone or comma-separated names; `note` flags
     "frames" (kindergarten closed too) / "activities" (classes off too).
   - Kindergarten/after-school "frames" are FIXED activities with key `frame-<group>-<weekday>`.
@@ -261,7 +281,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Simplification plan (owner approved, Dec 2026; a Claude doc "תוכנית פישוט"): phase 1 = hide by role, nothing
   deleted; phase 2 = chat voice as hold-to-talk + shorter input row, a parent's voice message auto-plays on a child's
   phone with the chat open; phase 3 = simple emergency screen, standby + outing merged into one switch with a
-  duration. No Google Calendar (owner: no double management; everything stays in the app). Defaults: official
+  duration. Google Calendar: two-way sync since Dec 2026 (see its section). Defaults: official
   school holidays built in once a year; quick replies "אני בדרך", "הגעתי", "מי אוסף?".
 - Settings (phase 1): `SettingsScreen` = this phone and its user only: update, my account, notifications (a child
   doesn't see pickup / last lesson / leave time / weather switches), reminders by place, wake alarms, emergency (this

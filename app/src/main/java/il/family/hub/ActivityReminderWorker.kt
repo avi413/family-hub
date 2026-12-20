@@ -31,6 +31,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
         val tv = Access.display(c)
         try { WeatherRepo.refresh(c) } catch (_: Exception) { }
         try { Places.pullIfOld(c) } catch (_: Exception) { }
+        if (!tv) try { GCal.sync(c) } catch (_: Exception) { }
         if (tv) {
             if (!TvOverlay.allowed(c)) return Result.success()
             try { Alerts.pullShared(c) } catch (_: Exception) { }

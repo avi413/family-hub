@@ -95,6 +95,7 @@ fun SettingsScreen() {
         UpdateCard(full = true)
         AccessCard()
         AlertsCard()
+        CalendarCard(role.canEdit())
         if (role.canSeeMoney()) NearbyCard()
         WakeCard()
         EmergencyCard(role.canEdit()) { Nav.tab = 99 }
