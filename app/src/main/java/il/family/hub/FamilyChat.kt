@@ -210,6 +210,8 @@ object FamilyChat {
     /** True when this device's user wrote [m] (by sign-in id; older messages by the device name). */
     fun isMine(ctx: Context, m: ChatMsg): Boolean {
         val uid = FirebaseAuth.getInstance().currentUser?.uid
+        // A message that came without a network was put in the chat by whichever phone got internet first.
+        if (m.via == "mesh") return m.from.trim().equals(Sync.deviceName(ctx).trim(), true)
         return if (m.fromUid.isNotBlank() && uid != null) m.fromUid == uid else m.from.trim().equals(Sync.deviceName(ctx).trim(), true)
     }
 

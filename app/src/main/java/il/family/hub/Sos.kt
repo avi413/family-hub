@@ -448,24 +448,30 @@ object Sos {
             "start" -> "🆘 ${m.who} הפעיל/ה מצב חירום"
             "voice" -> "🎙 ${m.who}: הודעה קולית"
             "meet" -> "📍 נקודת מפגש: ${m.text}"
-            else -> "🆘 ${m.who}"
+            "ok" -> "✅ ${m.who}: אני בסדר"
+            else -> "📡 ${m.who}"
         }
-        loud(ctx, 97_000 + (m.who.hashCode() and 0xFFF), title, listOf(sosStateHe(m.kind), m.text).filter { it.isNotBlank() && m.kind != "ask" }.joinToString(" · ").ifBlank { "לחצו לפתיחת מצב החירום" })
+        // Only a call for help (or a family-wide start) is an alarm; a plain message is a normal notification.
+        val calm = m.kind !in setOf("help", "start")
+        loud(ctx, 97_000 + (m.who.hashCode() and 0xFFF), title, listOf(if (m.kind == "ok") "" else sosStateHe(m.kind), m.text).filter { it.isNotBlank() && m.kind != "ask" }.joinToString(" · ").ifBlank { "לחצו לפתיחת קשר בלי קליטה" }, calm)
     }
 
     /** A loud, high-priority notification that opens the emergency screen. */
-    fun loud(ctx: Context, id: Int, title: String, text: String) {
+    fun loud(ctx: Context, id: Int, title: String, text: String, calm: Boolean = false) {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        val ch = if (calm) "offline_msg_v1" else "sos_alert_v1"
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
-            android.app.NotificationChannel("sos_alert_v1", "התראות חירום", android.app.NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) }
+            if (calm) android.app.NotificationChannel(ch, "הודעות בלי קליטה", android.app.NotificationManager.IMPORTANCE_DEFAULT)
+            else android.app.NotificationChannel(ch, "התראות חירום", android.app.NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) }
         )
         val pi = android.app.PendingIntent.getActivity(
             ctx, 99, Intent(ctx, MainActivity::class.java).putExtra("tab", 99), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
         )
-        nm.notify(id, androidx.core.app.NotificationCompat.Builder(ctx, "sos_alert_v1").setSmallIcon(android.R.drawable.ic_dialog_alert)
+        nm.notify(id, androidx.core.app.NotificationCompat.Builder(ctx, ch).setSmallIcon(if (calm) android.R.drawable.stat_notify_chat else android.R.drawable.ic_dialog_alert)
             .setContentTitle(title).setContentText(text).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
-            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MAX).setCategory(androidx.core.app.NotificationCompat.CATEGORY_ALARM)
+            .setPriority(if (calm) androidx.core.app.NotificationCompat.PRIORITY_DEFAULT else androidx.core.app.NotificationCompat.PRIORITY_MAX)
+            .setCategory(if (calm) androidx.core.app.NotificationCompat.CATEGORY_MESSAGE else androidx.core.app.NotificationCompat.CATEGORY_ALARM)
             .setContentIntent(pi).setAutoCancel(true).build())
     }
 
@@ -476,14 +482,19 @@ object Sos {
         if (m.id in done) return
         pr.edit().putStringSet("up", (done + m.id).toList().takeLast(300).toSet()).apply()
         val fam = Sync.familyRef(ctx) ?: return
-        val text = "🆘 ${m.who}: " + when (m.kind) {
-            "ask" -> "איפה כולם? (במסך החירום)"
-            "start" -> START_TEXT
-            "loc" -> m.text.ifBlank { "המיקום שלי עודכן" }
-            "meet" -> "נקודת מפגש: ${m.text}"
-            "voice" -> m.text
-            else -> listOf(sosStateHe(m.kind), m.text).filter { it.isNotBlank() }.joinToString(" · ")
-        } + (if (m.lat != null) " 📍" else "") + (if (relayed) " (הגיע בלי אינטרנט)" else "")
+        // Written in the chat like any message of its writer: a plain text stays plain, only "help" says so.
+        // Whether it came without a network shows quietly under the bubble (via "mesh"), not in the text.
+        fun with(head: String) = listOf(head, m.text).filter { it.isNotBlank() }.joinToString(" · ")
+        val text = when (m.kind) {
+            "help" -> with("🆘 צריך/ה עזרה")
+            "ok" -> with("✅ אני בסדר")
+            "ask" -> "📍 איפה כולם?"
+            "start" -> "🆘 ${m.who}: $START_TEXT"
+            "loc" -> m.text.ifBlank { "📍 המיקום שלי עודכן" }
+            "meet" -> "📍 נקודת מפגש: ${m.text}"
+            else -> m.text
+        }
+        val noNet = relayed || !online(ctx)
         try {
             // A walkie-talkie recording becomes a normal voice message in the chat (voice/{same id}; a second
             // phone's copy is refused by the rules, which is fine).
@@ -494,10 +505,10 @@ object Sos {
             val ref = fam.collection("chat").document(m.id)
             val w = ref.set(
                 mapOf(
-                    "text" to text, "from" to Sync.deviceName(ctx), "at" to m.at, "kind" to "msg", "to" to emptyList<String>(),
+                    "text" to text, "from" to m.who, "at" to m.at, "kind" to "msg", "to" to emptyList<String>(),
                     "acks" to emptyMap<String, String>(), "claimedBy" to "", "doneBy" to "", "dueAt" to 0L,
                     "fromUid" to (FirebaseAuth.getInstance().currentUser?.uid ?: ""), "sos" to m.toMap()
-                ) + (if (m.kind == "voice" && audio.isNotEmpty()) mapOf("voiceId" to m.id, "voiceSec" to voiceSecOf(m.text)) else emptyMap())
+                ) + (if (noNet) mapOf("via" to "mesh") else emptyMap()) + (if (m.kind == "voice" && audio.isNotEmpty()) mapOf("voiceId" to m.id, "voiceSec" to voiceSecOf(m.text)) else emptyMap())
             )
             if (!relayed) w.addOnSuccessListener { ack(m.id, "אינטרנט") }
             if (online(ctx) && m.kind != "loc") bgScope.launch {

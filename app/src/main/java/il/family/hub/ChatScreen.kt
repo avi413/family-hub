@@ -264,7 +264,7 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                         if (m.kind == "remind" && m.forMe(me)) TextButton(onClick = { bgScope.launch { FamilyChat.ack(ctx, m.id, "done") } }) { Text("✓ בוצע", color = fg) }
                     }
                 }
-                Text((if (m.via == "agent") "🤖 דרך סוכן AI · " else "") + timeOf(m.at) + if (m.editedAt > 0) " · נערך" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text((if (m.via == "agent") "🤖 דרך סוכן AI · " else if (m.via == "mesh") "📡 נשלח בלי קליטה · " else "") + timeOf(m.at) + if (m.editedAt > 0) " · נערך" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
