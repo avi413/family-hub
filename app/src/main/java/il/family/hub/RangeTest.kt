@@ -12,6 +12,14 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.net.wifi.aware.AttachCallback
+import android.net.wifi.aware.DiscoverySessionCallback
+import android.net.wifi.aware.PeerHandle
+import android.net.wifi.aware.PublishConfig
+import android.net.wifi.aware.SubscribeConfig
+import android.net.wifi.aware.SubscribeDiscoverySession
+import android.net.wifi.aware.WifiAwareManager
+import android.net.wifi.aware.WifiAwareSession
 import android.content.pm.PackageManager
 import android.location.Location
 import android.os.BatteryManager
@@ -76,6 +84,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 object RangeProbe {
     const val COMPANY = 0xFFFF
+    const val AWARE_SERVICE = "il.family.hub.range"
     private val MAGIC = byteArrayOf('F'.code.toByte(), 'H'.code.toByte())
 
     data class Caps(val coded: Boolean, val extended: Boolean, val aware: Boolean, val direct: Boolean)
@@ -197,19 +206,21 @@ fun RangeTestScreen(onClose: () -> Unit) {
         // Listen to everything: ordinary and long-range broadcasts.
         val scanner = adapter.bluetoothLeScanner
         val addrs = HashSet<String>()
+        fun record(h: RangeProbe.Heard, way: Int, rssi: Int) {
+            if (h.tag == tag) { heardOurs++; return }
+            heardOther++
+            val p = peers.getOrPut(h.tag) { Peer() }
+            if (h.lat != null && h.lon != null) { p.lat = h.lat; p.lon = h.lon; p.posAt = System.currentTimeMillis() }
+            val me = myLoc
+            val dist = if (me != null && p.lat != null) FloatArray(1).also { Location.distanceBetween(me.latitude, me.longitude, p.lat!!, p.lon!!, it) }[0] else null
+            p.ways.getOrPut(way) { Track() }.add(h.seq, rssi, dist)
+        }
         val scanCb = object : ScanCallback() {
             override fun onScanResult(type: Int, r: ScanResult) {
                 if (addrs.add(r.device.address)) heardAny = addrs.size
                 val h = RangeProbe.decode(key, r.scanRecord?.getManufacturerSpecificData(RangeProbe.COMPANY)) ?: return
-                if (h.tag == tag) { heardOurs++; return }
-                heardOther++
-                val p = peers.getOrPut(h.tag) { Peer() }
-                if (h.lat != null && h.lon != null) { p.lat = h.lat; p.lon = h.lon; p.posAt = System.currentTimeMillis() }
-                val me = myLoc
-                val dist = if (me != null && p.lat != null) FloatArray(1).also { Location.distanceBetween(me.latitude, me.longitude, p.lat!!, p.lon!!, it) }[0] else null
                 // The way it really came in (the phone's radio says which), not only what the sender meant.
-                val way = if (r.primaryPhy == BluetoothDevice.PHY_LE_CODED) 2 else 1
-                p.ways.getOrPut(way) { Track() }.add(h.seq, r.rssi, dist)
+                record(h, if (r.primaryPhy == BluetoothDevice.PHY_LE_CODED) 2 else 1, r.rssi)
             }
             override fun onScanFailed(errorCode: Int) { problem = "ההאזנה נכשלה (קוד $errorCode)" }
         }
@@ -246,10 +257,45 @@ fun RangeTestScreen(onClose: () -> Unit) {
             try { advertiser?.startAdvertisingSet(params, data(way), null, null, null, cb) } catch (e: Exception) { problem = "השידור נכשל: ${e.message}" }
         }
         val handler = android.os.Handler(Looper.getMainLooper())
+
+        // Wi-Fi between phones (Wi-Fi Aware): no router, no internet. Every phone publishes and subscribes to one
+        // service; each phone it finds gets a small message every second. A message that arrives = heard over Wi-Fi.
+        val aware = if (caps.aware) ctx.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager else null
+        var awareSession: WifiAwareSession? = null
+        var subSession: SubscribeDiscoverySession? = null
+        val awarePeers = LinkedHashSet<PeerHandle>()
+        var msgId = 0
+        if (aware != null) {
+            if (!aware.isAvailable) sending[3] = "✗ צריך להדליק Wi-Fi"
+            else try {
+                sending[3] = "⏳"
+                aware.attach(object : AttachCallback() {
+                    override fun onAttached(session: WifiAwareSession) {
+                        awareSession = session
+                        val heardCb = { msg: ByteArray? -> RangeProbe.decode(key, msg)?.let { record(it, 3, 0) }; Unit }
+                        session.publish(PublishConfig.Builder().setServiceName(RangeProbe.AWARE_SERVICE).build(), object : DiscoverySessionCallback() {
+                            override fun onMessageReceived(peer: PeerHandle, message: ByteArray) { heardCb(message) }
+                        }, handler)
+                        session.subscribe(SubscribeConfig.Builder().setServiceName(RangeProbe.AWARE_SERVICE).build(), object : DiscoverySessionCallback() {
+                            override fun onSubscribeStarted(s: SubscribeDiscoverySession) { subSession = s; sending[3] = "✓" }
+                            override fun onServiceDiscovered(peer: PeerHandle, info: ByteArray?, filter: MutableList<ByteArray>?) { awarePeers += peer }
+                            override fun onMessageReceived(peer: PeerHandle, message: ByteArray) { heardCb(message) }
+                            override fun onSessionConfigFailed() { sending[3] = "✗ לא התחיל" }
+                        }, handler)
+                    }
+                    override fun onAttachFailed() { sending[3] = "✗ לא התחיל" }
+                }, handler)
+            } catch (e: Exception) { sending[3] = "✗ ${e.message ?: "שגיאה"}" }
+        }
+
         val bump = object : Runnable {
             override fun run() {
                 seq = (seq + 1) and 0xFFFF
                 for ((w, s) in sets) try { s.setAdvertisingData(data(w)) } catch (_: Exception) { }
+                subSession?.let { ss ->
+                    val msg = RangeProbe.encode(key, 3, tag, seq, myLoc)
+                    for (peer in awarePeers) try { ss.sendMessage(peer, msgId++, msg) } catch (_: Exception) { }
+                }
                 handler.postDelayed(this, 1_000)
             }
         }
@@ -260,6 +306,7 @@ fun RangeTestScreen(onClose: () -> Unit) {
             handler.removeCallbacks(bump)
             try { scanner?.stopScan(scanCb) } catch (_: Exception) { }
             for (cb in callbacks) try { advertiser?.stopAdvertisingSet(cb) } catch (_: Exception) { }
+            try { awareSession?.close() } catch (_: Exception) { }
             try { fused.removeLocationUpdates(locCb) } catch (_: Exception) { }
         }
     }
@@ -293,6 +340,7 @@ fun RangeTestScreen(onClose: () -> Unit) {
                 }
                 Text(
                     "משדר: רגיל ${sending[1] ?: "—"}" + (if (caps.coded && caps.extended) " · ארוך ${sending[2] ?: "—"}" else "") +
+                        (if (caps.aware) " · Wi-Fi ${sending[3] ?: "—"}" else " · Wi-Fi: אין בטלפון הזה") +
                         "\nשומע: $heardAny מכשירי בלוטות' סביב · התקבלו $heardOther הודעות מהמשפחה",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -306,14 +354,14 @@ fun RangeTestScreen(onClose: () -> Unit) {
                     Card(shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("טלפון ${RangeProbe.tagText(t)}" + (dist?.let { " · ${it.toInt()} מ' ממני" } ?: ""), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                            for ((way, label) in listOf(1 to "בלוטות' רגיל", 2 to "בלוטות' לטווח ארוך")) {
+                            for ((way, label) in listOf(1 to "בלוטות' רגיל", 2 to "בלוטות' לטווח ארוך", 3 to "Wi-Fi בין טלפונים")) {
                                 val tr = p.ways[way]
                                 if (tr == null) { Text("$label: עוד לא נשמע", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); continue }
                                 val ago = ((tick - tr.lastAt) / 1000).coerceAtLeast(0)
                                 val live = ago <= 5
                                 Text(
                                     (if (live) "✓ " else "✗ ") + "$label: " + (if (live) "נשמע עכשיו" else "לא נשמע $ago שנ'") +
-                                        " · אות ${tr.rssi} · הגיעו ${tr.rate()}%" + (if (tr.farthest > 0) " · הכי רחוק ${tr.farthest.toInt()} מ'" else ""),
+                                        (if (way == 3) "" else " · אות ${tr.rssi}") + " · הגיעו ${tr.rate()}%" + (if (tr.farthest > 0) " · הכי רחוק ${tr.farthest.toInt()} מ'" else ""),
                                     fontSize = 14.sp, color = if (live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                                 )
                             }
