@@ -118,14 +118,18 @@ object RangeProbe {
     }
 
     fun encode(key: ByteArray?, way: Int, tag: Int, seq: Int, loc: Location?): ByteArray {
-        val pos = ByteBuffer.allocate(8)
-        if (loc != null && key != null) pos.putInt((loc.latitude * 1e7).toInt()).putInt((loc.longitude * 1e7).toInt())
-        else pos.putInt(Int.MIN_VALUE).putInt(Int.MIN_VALUE)
+        // Position + its accuracy in meters (capped at 255), so the other phone knows when a distance is real.
+        val pos = ByteBuffer.allocate(9)
+        if (loc != null && key != null) pos.putInt((loc.latitude * 1e7).toInt()).putInt((loc.longitude * 1e7).toInt()).put(loc.accuracy.toInt().coerceIn(0, 255).toByte())
+        else pos.putInt(Int.MIN_VALUE).putInt(Int.MIN_VALUE).put(-1)
         val p = if (key != null) cipher(key, Cipher.ENCRYPT_MODE, way, tag, seq).doFinal(pos.array()) else pos.array()
-        return ByteBuffer.allocate(15).put(MAGIC).put(way.toByte()).putShort(tag.toShort()).putShort(seq.toShort()).put(p).array()
+        return ByteBuffer.allocate(16).put(MAGIC).put(way.toByte()).putShort(tag.toShort()).putShort(seq.toShort()).put(p).array()
     }
 
-    data class Heard(val way: Int, val tag: Int, val seq: Int, val lat: Double?, val lon: Double?)
+    data class Heard(val way: Int, val tag: Int, val seq: Int, val lat: Double?, val lon: Double?, val acc: Int = 255)
+
+    /** GPS good enough (meters) for a distance between two phones to mean anything. Indoors it is often far worse. */
+    const val GOOD_GPS = 20
 
     fun decode(key: ByteArray?, b: ByteArray?): Heard? {
         if (b == null || b.size < 15 || b[0] != MAGIC[0] || b[1] != MAGIC[1]) return null
@@ -134,12 +138,13 @@ object RangeProbe {
         val way = bb.get().toInt()
         val tag = bb.short.toInt() and 0xFFFF
         val seq = bb.short.toInt() and 0xFFFF
-        val enc = ByteArray(8).also { bb.get(it) }
+        val enc = ByteArray(if (b.size >= 16) 9 else 8).also { bb.get(it) }
         val plain = if (key != null) try { cipher(key, Cipher.DECRYPT_MODE, way, tag, seq).doFinal(enc) } catch (_: Exception) { return Heard(way, tag, seq, null, null) } else enc
         val pb = ByteBuffer.wrap(plain)
         val la = pb.int; val lo = pb.int
         val ok = la != Int.MIN_VALUE && la in -900_000_000..900_000_000 && lo in -1_800_000_000..1_800_000_000
-        return Heard(way, tag, seq, if (ok) la / 1e7 else null, if (ok) lo / 1e7 else null)
+        val acc = if (plain.size >= 9) plain[8].toInt() and 0xFF else 255
+        return Heard(way, tag, seq, if (ok) la / 1e7 else null, if (ok) lo / 1e7 else null, acc)
     }
 }
 
@@ -148,10 +153,12 @@ private class Track {
     var first = -1; var last = -1; var unique = 0; var lastAt = 0L; var rssi = 0; var farthest = 0f
     val seen = HashSet<Int>()
     fun add(seq: Int, rssi: Int, dist: Float?) {
+        // The other phone reopened its screen: its counter starts again, so start this count again too.
+        if (first >= 0 && ((last - seq) and 0xFFFF) in 50..32767) { first = -1; last = -1; unique = 0; seen.clear() }
         if (seen.add(seq)) {
             unique++
             if (first < 0) first = seq
-            last = seq
+            if (last < 0 || ((seq - last) and 0xFFFF) < 32768) last = seq
         }
         this.rssi = rssi; lastAt = System.currentTimeMillis()
         if (dist != null && dist > farthest) farthest = dist
@@ -163,7 +170,7 @@ private class Track {
     }
 }
 
-private class Peer { val ways = HashMap<Int, Track>(); var lat: Double? = null; var lon: Double? = null; var posAt = 0L }
+private class Peer { val ways = HashMap<Int, Track>(); var lat: Double? = null; var lon: Double? = null; var acc = 255; var posAt = 0L }
 
 @SuppressLint("MissingPermission")
 @Composable
@@ -213,9 +220,9 @@ fun RangeTestScreen(onClose: () -> Unit) {
             if (h.tag == tag) { heardOurs++; return }
             heardOther++
             val p = peers.getOrPut(h.tag) { Peer() }
-            if (h.lat != null && h.lon != null) { p.lat = h.lat; p.lon = h.lon; p.posAt = System.currentTimeMillis() }
+            if (h.lat != null && h.lon != null) { p.lat = h.lat; p.lon = h.lon; p.acc = h.acc; p.posAt = System.currentTimeMillis() }
             val me = myLoc
-            val dist = if (me != null && p.lat != null) FloatArray(1).also { Location.distanceBetween(me.latitude, me.longitude, p.lat!!, p.lon!!, it) }[0] else null
+            val dist = if (me != null && p.lat != null && me.accuracy <= RangeProbe.GOOD_GPS && p.acc <= RangeProbe.GOOD_GPS) FloatArray(1).also { Location.distanceBetween(me.latitude, me.longitude, p.lat!!, p.lon!!, it) }[0] else null
             p.ways.getOrPut(way) { Track() }.add(h.seq, rssi, dist)
         }
         val scanCb = object : ScanCallback() {
@@ -395,10 +402,10 @@ fun RangeTestScreen(onClose: () -> Unit) {
                 if (peers.isEmpty()) Text("⏳ מחפש טלפונים אחרים עם המסך הזה פתוח…", fontSize = 15.sp)
                 for ((t, p) in peers.toList().sortedBy { it.first }) {
                     val me = myLoc
-                    val dist = if (me != null && p.lat != null) FloatArray(1).also { Location.distanceBetween(me.latitude, me.longitude, p.lat!!, p.lon!!, it) }[0] else null
+                    val dist = if (me != null && p.lat != null && me.accuracy <= RangeProbe.GOOD_GPS && p.acc <= RangeProbe.GOOD_GPS) FloatArray(1).also { Location.distanceBetween(me.latitude, me.longitude, p.lat!!, p.lon!!, it) }[0] else null
                     Card(shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("טלפון ${RangeProbe.tagText(t)}" + (dist?.let { " · ${it.toInt()} מ' ממני" } ?: ""), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Text("טלפון ${RangeProbe.tagText(t)}" + (dist?.let { " · ${it.toInt()} מ' ממני" } ?: " · מרחק לא ידוע (GPS לא מדויק)"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                             for ((way, label) in listOf(1 to "בלוטות' רגיל", 2 to "בלוטות' לטווח ארוך", 3 to "Wi-Fi Aware", 4 to "Wi-Fi ישיר")
                                 .filter { (w, _) -> (w != 3 || caps.aware) && (w != 4 || caps.direct) }) {
                                 val tr = p.ways[way]
