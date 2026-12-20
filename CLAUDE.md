@@ -187,6 +187,12 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   relayed unread. Own messages shouted 30 min, relays 10 min, receipts 3 min, one per second round-robin; silent when
   the queue is empty. A family member newly heard → the last hour re-shouted (store and forward). Two scans: filtered
   (survives screen off) and open (some phones' filters drop these). Phones without extended advertising use Mesh only.
+- Quiet ear (owner: one phone without internet must reach the family through any nearby phone): every phone keeps a
+  Bluetooth PendingIntent scan (`Shout.watch`, filter = "FS" + family tag, SCAN_MODE_LOW_POWER, set from App, `autoCheck`,
+  worker) that runs without the app. `ShoutWakeReceiver` → `Shout.wake`: uploads the message (bridge) and starts
+  `SosService` in standby to relay and send receipts (may be refused from the background without battery
+  exemption; the upload still happens). Only phones without internet shout "here" (presence, every 20 s); the
+  service keeps running while a family phone was heard in the last 3 minutes.
 - Automatic and calm (owner, Dec 2026: "why all the drama"): per phone `Sos.autoOn` (prefs `auto_off`, on by default,
   switch in `EmergencyCard`). `Sos.autoCheck` (App's default-network callback, `MainActivity.onStart`, the 15-min
   worker, boot) starts `SosService` in standby with `Sos.autoRun` when there is no validated internet; the service

@@ -238,6 +238,7 @@ object Sos {
      * normal notification and only a call for help is an alarm. The service stops it after the internet is back.
      */
     fun autoCheck(ctx: Context, bg: Boolean = true) {
+        Shout.watch(ctx)
         if (!autoOn(ctx) || Access.display(ctx) || mode.value != "off" || online(ctx)) return
         if (key(ctx) == null || !meshAllowed(ctx)) return
         autoRun = true

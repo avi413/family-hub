@@ -144,6 +144,62 @@ object Shout {
     private val filtered = object : ScanCallback() { override fun onScanResult(type: Int, r: ScanResult) = got(r) }
     private val open = object : ScanCallback() { override fun onScanResult(type: Int, r: ScanResult) = got(r) }
 
+    // ---- the quiet ear: every phone, also with internet, so a phone without it can reach the family ----
+
+    private fun wakeIntent(ctx: Context) = android.app.PendingIntent.getBroadcast(
+        ctx, 7, android.content.Intent(ctx, ShoutWakeReceiver::class.java),
+        android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (android.os.Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+    )
+
+    /**
+     * Asks Bluetooth itself to watch for this family's shouts (a filter in the chip, the cheapest scan Android has;
+     * the app does not even run). A phone with internet that hears one wakes up, carries the message to the cloud and
+     * starts helping (relay + "I got it" back to the sender).
+     */
+    @SuppressLint("MissingPermission")
+    fun watch(ctx: Context) {
+        val c = ctx.applicationContext
+        try {
+            val adapter = (c.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter ?: return
+            if (!adapter.isEnabled || !adapter.isLeExtendedAdvertisingSupported) return
+            val scanner = adapter.bluetoothLeScanner ?: return
+            val pi = wakeIntent(c)
+            try { scanner.stopScan(pi) } catch (_: Exception) { }
+            if (!Sos.autoOn(c) || Access.display(c) || !Sos.meshAllowed(c)) return
+            val k = Sos.key(c) ?: return
+            val tag = SosCrypto.tag(k).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val data = byteArrayOf('F'.code.toByte(), 'S'.code.toByte(), 0, 0) + tag
+            val mask = byteArrayOf(-1, -1, 0, 0, -1, -1, -1, -1)
+            val f = ScanFilter.Builder().setManufacturerData(COMPANY, data, mask).build()
+            val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+                .setLegacy(false).setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED).build()
+            scanner.startScan(listOf(f), settings, pi)
+        } catch (_: Exception) { }
+    }
+
+    private val wakeSeen = SosRouter(500)
+
+    /** The quiet ear heard something (see [watch]). */
+    fun wake(ctx: Context, results: List<ScanResult>) {
+        if (running) return
+        app = ctx.applicationContext
+        val k = Sos.key(app) ?: return
+        var family = false
+        for (r in results) {
+            val p = ShoutCodec.read(r.scanRecord?.getManufacturerSpecificData(COMPANY)) ?: continue
+            if (p.tagHex != SosCrypto.tag(k) || !wakeSeen.first(p.id)) continue
+            val m = p.open(k) ?: continue
+            family = true
+            if (m.who.isNotBlank() && !m.who.trim().equals(Sos.me(app), true)) heard.value = heard.value + (m.who.trim() to System.currentTimeMillis())
+            if (m.kind != "here") { Sos.load(app); Sos.fromMesh(app, m, "shout") }
+        }
+        // Someone nearby has no internet: this phone starts helping (it stops by itself once nobody needs it).
+        if (family && Sos.mode.value == "off") { Sos.autoRun = true; if (!Sos.start(app, full = false, bg = true)) Sos.autoRun = false }
+    }
+
+    /** A family phone was heard in the last 3 minutes. */
+    fun nearRecently(now: Long = System.currentTimeMillis()) = heard.value.values.any { now - it < 3 * 60_000L }
+
     private fun got(r: ScanResult) {
         val p = ShoutCodec.read(r.scanRecord?.getManufacturerSpecificData(COMPANY)) ?: return
         val k = key
@@ -192,6 +248,8 @@ object Shout {
     }
 
     private fun presence(now: Long): ByteArray? {
+        // Only a phone without internet says "I'm here" (phones with internet just listen and help).
+        if (Sos.online(app)) return null
         if (here == null || now - hereAt > 20_000L) {
             val k = key ?: return null
             val id = java.util.UUID.randomUUID().toString().replace("-", "").take(14)

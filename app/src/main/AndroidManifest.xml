@@ -80,6 +80,7 @@
             android:name=".SosService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|location" />
+        <receiver android:name=".ShoutWakeReceiver" android:exported="false" />
         <receiver android:name=".SosBootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
