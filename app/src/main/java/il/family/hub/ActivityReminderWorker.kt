@@ -90,7 +90,7 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
         }
 
         val todayLessons = acts.filter { it.kind == SCHOOL && it.weekday == weekdayOf(today) && il.family.hub.sched.offOn(today, it.who, "school", acts) == null }
-        if (todayLessons.isNotEmpty() && (Alerts.schoolFirstOn(c) || Alerts.schoolLastOn(c))) {
+        if (todayLessons.isNotEmpty() && (Alerts.schoolFirstOn(c) || Alerts.schoolLastOn(c) || (!tv && Alerts.schoolEachOn(c)))) {
             val dayStart = LocalDate.ofEpochDay(today).atStartOfDay(zone).toInstant().toEpochMilli()
             val isParent = me == null || me.role == "parent"
             for ((who, ls) in todayLessons.groupBy { it.who.trim() }) {
@@ -114,6 +114,19 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                             if (gear.isNotBlank()) add("🎒 $gear")
                         }
                         say(80_000 + (("f$who").hashCode() and 0xFFFF), "🏫 $who: בית הספר ${inText(mins)}", parts.joinToString(" · "))
+                    }
+                }
+                // Every lesson in between, only on a phone that asked for it (the first and last have their own alerts).
+                if (!tv && Alerts.schoolEachOn(c)) {
+                    val before = Alerts.schoolEachMin(c)
+                    for (l in sorted.drop(1).dropLast(1)) {
+                        val startMs = dayStart + l.startMin * 60_000L
+                        val k = "se_${who}_${today}_${l.startMin}"
+                        if (now < startMs - before * 60_000L || now > startMs + 3 * 60_000L || prefs.getBoolean(k, false)) continue
+                        prefs.edit().putBoolean(k, true).apply()
+                        val mins = ((startMs - now) / 60_000L).toInt()
+                        say(70_000 + (("e$who").hashCode() and 0xFFFF), "📚 $who: ${l.name} ${inText(mins)}",
+                            "${hm(l.startMin)}-${hm(l.endMin)}" + (if (l.place.isNotBlank()) " · ${l.place}" else "") + if (l.note.isNotBlank()) " · 🎒 ${l.note}" else "")
                     }
                 }
                 if (Alerts.schoolLastOn(c) && sorted.size > 1 && (isParent || Alerts.schoolLastKids(c))) {

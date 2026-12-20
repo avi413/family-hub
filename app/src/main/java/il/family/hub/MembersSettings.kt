@@ -127,6 +127,8 @@ fun AlertsCard() {
     var wxOn by remember { mutableStateOf(Alerts.wxOn(ctx)) }
     var leaveOn by remember { mutableStateOf(Alerts.leaveOn(ctx)) }
     var equipMin by remember { mutableIntStateOf(Alerts.equipMin(ctx)) }
+    var seOn by remember { mutableStateOf(Alerts.schoolEachOn(ctx)) }
+    var seMin by remember { mutableIntStateOf(Alerts.schoolEachMin(ctx)) }
     var sfOn by remember { mutableStateOf(Alerts.schoolFirstOn(ctx)) }
     var sfOffsets by remember { mutableStateOf(Alerts.schoolFirstOffsets(ctx).toSet()) }
     var slOn by remember { mutableStateOf(Alerts.schoolLastOn(ctx)) }
@@ -169,6 +171,14 @@ fun AlertsCard() {
             Text("ההתראה כוללת את שעת סוף היום, כדי לדעת מתי לאסוף.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OffsetChips(SCHOOL_OFFSETS, slOffsets) { slOffsets = it; Alerts.setSchoolLastOffsets(ctx, it) }
             SwitchRow("גם לילד", slKids) { slKids = it; Alerts.setSchoolLastKids(ctx, it) }
+        }
+        SwitchRow("לפני כל שיעור (לפי בחירה)", seOn) { seOn = it; Alerts.setSchoolEachOn(ctx, it) }
+        if (seOn) {
+            Text("התראה קצרה לפני כל שיעור באמצע היום, עם שם השיעור והחדר. רק בטלפון הזה." +
+                if (parent) " הורה מקבל את של כל הילדים." else "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Chips(listOf("דקה לפני" to "1", "5 דקות לפני" to "5", "10 דקות לפני" to "10"), seMin.toString()) {
+                seMin = it.toInt(); Alerts.setSchoolEachMin(ctx, seMin)
+            }
         }
         SwitchRow("ציוד לבית הספר, בערב שלפני", equipOn) { equipOn = it; Alerts.setEquipOn(ctx, it) }
         if (equipOn) {

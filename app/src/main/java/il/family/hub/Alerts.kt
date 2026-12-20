@@ -116,6 +116,13 @@ object Alerts {
     fun schoolLastKids(ctx: Context) = p(ctx).getBoolean("sl_kids", false)
     fun setSchoolLastKids(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("sl_kids", v).apply().also { share(ctx) }
 
+    /** Before every lesson (not the first or last, which have their own): off by default, each phone opts in.
+     *  Kept on this phone only (not shared to the TV), so a TV never pops up every lesson of every child. */
+    fun schoolEachOn(ctx: Context) = p(ctx).getBoolean("se_on", false)
+    fun setSchoolEachOn(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("se_on", v).apply()
+    fun schoolEachMin(ctx: Context) = p(ctx).getInt("se_min", 5)
+    fun setSchoolEachMin(ctx: Context, v: Int) = p(ctx).edit().putInt("se_min", v).apply()
+
     fun meKey(ctx: Context): String? = p(ctx).getString("me", null)
     fun setMe(ctx: Context, key: String?, name: String? = null) {
         val e = p(ctx).edit()
