@@ -378,14 +378,15 @@ object GCal {
         // The app's tasks that this phone put into Google Tasks: chat id → "list|task".
         val out = try { JSONObject(pr.getString("tasks_out", "{}")!!) } catch (_: Exception) { JSONObject() }
         val googleDone = mutableMapOf<String, Boolean>() // chat id → completed in Google
-        val since = java.time.Instant.now().minusSeconds(7 * 86_400L).toString()
+        // Not "completedMin": Google then leaves out every task that is not done. Old done ones are skipped here.
+        val since = System.currentTimeMillis() - 7 * 86_400_000L
         var linked = 0
         for (l in lists) {
             val list = l.getString("id")
             val items = mutableListOf<JSONObject>()
             var page = ""
             do {
-                val h = call(token, "GET", TASKS + "lists/${enc(list)}/tasks?maxResults=100&showCompleted=true&showHidden=true&completedMin=${enc(since)}" +
+                val h = call(token, "GET", TASKS + "lists/${enc(list)}/tasks?maxResults=100&showCompleted=true&showHidden=true" +
                     if (page.isNotEmpty()) "&pageToken=${enc(page)}" else "")
                 if (h.code != 200) throw Exception("משימות: ${errorOf(h)}")
                 val o = JSONObject(h.body)
@@ -396,6 +397,8 @@ object GCal {
             for (t in items) {
                 if (t.optBoolean("deleted")) continue
                 val done = t.optString("status") == "completed"
+                val doneAt = try { OffsetDateTime.parse(t.optString("completed")).toInstant().toEpochMilli() } catch (_: Exception) { 0L }
+                if (done && doneAt in 1 until since) continue
                 val notes = t.optString("notes")
                 // One of the app's own tasks: only its done mark is read.
                 if (notes.startsWith("fh:")) { googleDone[notes.removePrefix("fh:").trim().substringBefore('\n')] = done; continue }
