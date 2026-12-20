@@ -51,7 +51,11 @@ class SosService : Service() {
         val wanted = intent?.getStringExtra("mode") ?: if (Sos.mode.value == "off") "standby" else Sos.mode.value
         bg = intent?.getBooleanExtra("bg", false) ?: true
         val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("sos_v1", "מצב חירום", NotificationManager.IMPORTANCE_LOW))
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel("sos_v1", "מצב חירום", NotificationManager.IMPORTANCE_LOW))
+            // Standby sits there all day: a silent, collapsed notification (Android requires one for a background service).
+            nm.createNotificationChannel(NotificationChannel("sos_standby_v1", "כוננות חירום (שקט)", NotificationManager.IMPORTANCE_MIN))
+        }
         // Never go back from full to standby by a later standby request (only "end" does that).
         val target = if (Sos.mode.value == "full" && wanted == "standby" && intent?.getBooleanExtra("force", false) != true) "full" else wanted
         if (!foreground(target)) return START_NOT_STICKY
@@ -59,7 +63,7 @@ class SosService : Service() {
         if (target == "full") full() else standbyMode()
         if (!watchers) {
             watchers = true
-            scope.launch { Mesh.peers.collect { nm.notify(98_001, note(it.size)) } }
+            scope.launch { Mesh.peers.collect { if (Sos.mode.value == "full") nm.notify(98_001, note(it.size)) } }
             // A family message (ask, ok, help, start…) wakes a phone on standby.
             scope.launch { Sos.wantFull.drop(1).collect { if (Sos.mode.value == "standby") upgrade("🆘 הגיעה הודעת חירום מהמשפחה") } }
             // On standby: 5 minutes without internet → emergency mode by itself.
@@ -129,11 +133,14 @@ class SosService : Service() {
 
     private fun note(peers: Int): android.app.Notification {
         val full = Sos.mode.value == "full"
-        return NotificationCompat.Builder(this, "sos_v1")
+        return NotificationCompat.Builder(this, if (full) "sos_v1" else "sos_standby_v1")
+            .setPriority(if (full) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MIN)
+            .setSilent(!full)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle(if (full) "🆘 מצב חירום פעיל" else "🛡 כוננות חירום")
             .setContentText(
                 when {
+                    !full -> "פעילה ברקע"
                     peers > 0 -> "מחובר ל-$peers טלפונים קרובים"
                     full -> "מחפש טלפונים קרובים…"
                     else -> "מקשיב לטלפונים של המשפחה בחיסכון בסוללה"
