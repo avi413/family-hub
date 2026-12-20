@@ -24,6 +24,17 @@ class App : Application() {
         } catch (e: Exception) {
             // scanning will report the problem
         }
+        // While the app is alive: the moment the internet goes away, start talking through nearby phones.
+        try {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            cm?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: android.net.Network) { android.os.Handler(mainLooper).postDelayed({ try { Sos.autoCheck(this@App) } catch (_: Exception) { } }, 5_000) }
+                override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                    if (!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                        android.os.Handler(mainLooper).postDelayed({ try { Sos.autoCheck(this@App) } catch (_: Exception) { } }, 5_000)
+                }
+            })
+        } catch (_: Exception) { }
         val wm = WorkManager.getInstance(this)
         wm.enqueueUniquePeriodicWork(
             "reminders",

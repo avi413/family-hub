@@ -97,6 +97,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val ctx = applicationContext
         Live.acquire(ctx)
+        // No internet right now: start talking through nearby phones (allowed while the app is open).
+        try { Sos.autoCheck(ctx, bg = false) } catch (_: Exception) { }
         // Calendar changes come in when the app opens (at most every 10 minutes).
         lifecycleScope.launch { try { GCal.sync(ctx) } catch (_: Exception) { } }
     }
