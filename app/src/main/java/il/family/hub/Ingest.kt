@@ -86,6 +86,8 @@ object Ingest {
             if (il.family.hub.sched.sosSenderOk(sender, Sos.phones.value.values)) { Sos.fromSms(ctx, it); return Result.SOS }
             return Result.IGNORED
         }
+        // An advertisement is never a voucher, also not through the AI (it is full of prices).
+        if (force == null && SmsParser.isAd(body)) return Result.IGNORED
         val type = force ?: SmsParser.classify(body)
         if (type == null) {
             if (!allowAi || !MessageAi.enabled(ctx)) return Result.IGNORED

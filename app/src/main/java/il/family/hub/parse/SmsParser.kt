@@ -19,6 +19,17 @@ object SmsParser {
     private val notActionable = listOf(
         "יתקבל קוד", "מספר קבלה", "will notify you", "יעדכן אותך", "order confirmation"
     )
+    // Marketing messages (sales, "שוברים שיאים במבצעים") mention vouchers without being one: by law they carry an
+    // unsubscribe line, and sales say "while stocks last". A real voucher has a code, so a code keeps it.
+    private val adMarks = listOf("להסרה", "'הסר'", "\"הסר\"", "הסר ל", "השב הסר", "עד גמר המלאי", "גמר מלאי", "להפסקת קבלת")
+    private val codeMarks = listOf("קוד שובר", "קוד קופון", "קוד הטבה", "מספר שובר", "קוד:", "קוד מימוש", "code")
+
+    /** An advertisement (has the marks of one and no voucher code). */
+    fun isAd(text: String): Boolean {
+        val t = text.lowercase()
+        return adMarks.any { t.contains(it) } && codeMarks.none { t.contains(it) }
+    }
+
     private val weakDelivery = listOf("משלוח", "delivery", "שליח")
     private val strongCoupon = listOf(
         "קופון", "שובר", "גיפט", "כרטיס מתנה", "תו קנייה", "תו הקנייה", "תו קניה",
@@ -70,6 +81,7 @@ object SmsParser {
     fun classify(raw: String): String? {
         val t = norm(raw).lowercase()
         if (notActionable.any { t.contains(it) }) return null
+        if (isAd(t)) return null
         val d = strongDelivery.count { t.contains(it) } + 0.5 * weakDelivery.count { t.contains(it) }
         val c = strongCoupon.count { t.contains(it) }.toDouble()
         if (d < 1.0 && c < 1.0) return null

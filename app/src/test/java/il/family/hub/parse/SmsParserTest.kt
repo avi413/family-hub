@@ -220,4 +220,17 @@ class SmsParserTest {
         val p = SmsParser.parseCoupon("ידני", "הקוד למימוש ההטבה תו קנייה בשווי 20 ₪ ברשת החנויות Toys R Us הינו: 123456789", now)
         assertEquals("Toys R Us", p.store)
     }
+
+    @Test
+    fun advertisement_is_not_a_voucher() {
+        val ad = "🛒 שוברים שיאים במבצעים\n🔴 2.90 ₪- מגוון פסטות 500 ג'\nבתוקף עד 1.1.27 או עד גמר המלאי. " +
+            "להסרה שלחו 'הסר' ל- 050-0000000"
+        assertNull(SmsParser.classify(ad))
+    }
+
+    @Test
+    fun voucher_with_unsubscribe_line_is_still_a_voucher() {
+        val text = "שופרסל: קיבלת שובר בסך 100 ₪. קוד שובר: AB12-CD34. בתוקף עד 31/03/2027. להסרה השב הסר"
+        assertEquals("coupon", SmsParser.classify(text))
+    }
 }
