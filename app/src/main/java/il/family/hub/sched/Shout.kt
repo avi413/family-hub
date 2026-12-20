@@ -20,7 +20,8 @@ object ShoutCodec {
     private const val MAC = 16
     /** Kept small enough for one extended Bluetooth advertisement on most phones. */
     const val MAX_BYTES = 200
-    private val KINDS = listOf("ok", "help", "ask", "msg", "loc", "start", "seen", "meet", "voice")
+    /** "here" = a phone listening nearby (no content, never relayed or shown): lets every phone know who is in range. */
+    private val KINDS = listOf("ok", "help", "ask", "msg", "loc", "start", "seen", "meet", "voice", "here")
     private val HEX14 = Regex("^[0-9a-f]{14}$")
 
     class Packet(val ttl: Int, val tag: ByteArray, val id: String, val sealed: ByteArray) {

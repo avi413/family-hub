@@ -58,6 +58,9 @@ object Shout {
     private val foreignSeen = SosRouter(2000)
     private val otherTags = HashSet<String>()
     private var running = false
+    private val pending = ArrayList<SosMsg>()
+    private var here: ByteArray? = null
+    private var hereAt = 0L
     private var lowPower = false
     private var key: ByteArray? = null
     private var set: AdvertisingSet? = null
@@ -78,6 +81,8 @@ object Shout {
             maxBytes = if (ext) minOf(ShoutCodec.MAX_BYTES, adapter.leMaximumAdvertisingDataLength - 4) else 0
             key = Sos.key(app)
             running = true
+            val waiting = pending.toList(); pending.clear()
+            for (m in waiting) broadcast(m)
             listen(adapter, ext)
             main.postDelayed(tick, TURN_MS)
         }
@@ -97,9 +102,11 @@ object Shout {
     /** Shouts one of our family's messages (mine or passed on). Repeats of the same message only keep it going. */
     fun broadcast(m: SosMsg) {
         if (m.ttl < 1 || !ShoutCodec.fits(m)) return
-        val k = key ?: return
         main.post {
-            if (!running || maxBytes <= 0) return@post
+            // Not listening yet (it is just starting): kept and shouted as soon as it runs, never dropped.
+            if (!running) { if (pending.size < 30) pending += m; return@post }
+            val k = key ?: return@post
+            if (maxBytes <= 0) return@post
             val until = System.currentTimeMillis() + when {
                 m.kind == "seen" -> SEEN_MS
                 m.who.trim().equals(Sos.me(app), true) -> OWN_MS
@@ -148,6 +155,7 @@ object Shout {
                 if (m.who.trim() !in fresh) backlog()
                 heard.value = fresh + (m.who.trim() to now)
             }
+            if (m.kind == "here") return
             Sos.fromMesh(app, m, "shout")
             return
         }
@@ -172,15 +180,25 @@ object Shout {
             queue.entries.removeAll { it.value.until < now }
             sending.value = queue.size
             val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-            if (queue.isEmpty()) quiet(adapter) else {
-                val items = queue.values.toList()
-                val data = items[turn++ % items.size].bytes
+            run {
+                // Nothing to say: a tiny "I'm here" (name only, sealed), so nearby family phones know who is in range.
+                val data = if (queue.isEmpty()) presence(now) ?: return@run else { val items = queue.values.toList(); items[turn++ % items.size].bytes }
                 val s = set
                 if (s != null) try { s.setAdvertisingData(adv(data)) } catch (_: Exception) { }
                 else if (!setStarting) begin(adapter, data)
             }
             main.postDelayed(this, TURN_MS)
         }
+    }
+
+    private fun presence(now: Long): ByteArray? {
+        if (here == null || now - hereAt > 20_000L) {
+            val k = key ?: return null
+            val id = java.util.UUID.randomUUID().toString().replace("-", "").take(14)
+            here = ShoutCodec.seal(k, SosMsg(id, Sos.me(app), "here", at = now, ttl = 1), maxBytes.coerceAtLeast(60))?.bytes()
+            hereAt = now
+        }
+        return here
     }
 
     private fun adv(b: ByteArray) = AdvertiseData.Builder().addManufacturerData(COMPANY, b).build()

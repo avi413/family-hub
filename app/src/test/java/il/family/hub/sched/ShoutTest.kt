@@ -40,6 +40,13 @@ class ShoutTest {
         assertTrue(ShoutCodec.read(b)!!.open(key)!!.text.startsWith("אאא"))
     }
 
+    @Test fun presenceIsSmallAndOpens() {
+        val here = m.copy(kind = "here", text = "", ttl = 1, lat = null, lon = null, acc = 0)
+        val b = ShoutCodec.seal(key, here, 60)!!.bytes()
+        assertTrue(b.size <= 60)
+        assertEquals("here", ShoutCodec.read(b)!!.open(key)!!.kind)
+    }
+
     @Test fun noPositionAndOtherShapes() {
         val ask = m.copy(kind = "ask", text = "", lat = null, lon = null)
         val back = ShoutCodec.read(ShoutCodec.seal(key, ask)!!.bytes())!!.open(key)!!

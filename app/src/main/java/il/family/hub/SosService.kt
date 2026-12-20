@@ -82,7 +82,9 @@ class SosService : Service() {
                     }
                     // Listening only because the internet went away: stop 10 minutes after it is back (in the
                     // meantime this phone also carries nearby phones' messages to the cloud).
-                    if (Sos.autoRun) { if (online < 10) continue; Sos.autoRun = false }
+                    // Without internet a phone keeps listening (also after Android restarted the service).
+                    if (online < 10 && (Sos.autoRun || offline > 0)) continue
+                    Sos.autoRun = false
                     if (Sos.mode.value == "standby" && !Sos.standby.value && !Sos.outing()) { Sos.autoRun = false; Sos.stop(this@SosService); break }
                 }
             }
@@ -116,7 +118,8 @@ class SosService : Service() {
         fullJobs?.cancel(); fullJobs = null
         stopGps()
         Mesh.start(this, lowPower = true)?.let { Sos.problem.value = it }
-        Shout.start(this, lowPower = true)
+        // Without internet the shout is the main way to talk: listen at full speed (it stops once the internet is back).
+        Shout.start(this, lowPower = Sos.online(this))
         Tags.background(this)
     }
 
