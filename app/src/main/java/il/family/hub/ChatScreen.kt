@@ -71,8 +71,10 @@ fun ChatScreen(members: List<Member>) {
         FamilyChat.chatOpen = true
         onDispose { FamilyChat.chatOpen = false }
     }
+    // The list is drawn from the bottom (newest first, reversed), so it always opens on the last message.
+    val shown = remember(msgs) { msgs.filter { !it.hidden }.asReversed() }
     LaunchedEffect(msgs.size) {
-        if (msgs.isNotEmpty()) list.scrollToItem(msgs.size - 1)
+        if (shown.isNotEmpty()) list.scrollToItem(0)
         FamilyChat.markRead(ctx)
     }
 
@@ -94,12 +96,12 @@ fun ChatScreen(members: List<Member>) {
             return@Column
         }
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(), state = list,
+            Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (msgs.isEmpty()) item { EmptyState("👋", "עוד אין הודעות", "כתבו משהו, או צרו משימה בכפתור 📌") }
-            items(msgs.filter { !it.hidden }, key = { it.id }) { m -> Bubble(m, me) { menuFor = m } }
+            items(shown, key = { it.id }) { m -> Bubble(m, me) { menuFor = m } }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -108,7 +110,7 @@ fun ChatScreen(members: List<Member>) {
             for (q in QUICK) AssistChip(onClick = { send(q) }, label = { Text(q) })
         }
         if (recording) VoiceRecordBar { recording = false } else Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedTextField(
