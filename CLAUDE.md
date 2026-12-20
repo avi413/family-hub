@@ -30,7 +30,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`.
 - **Every release goes through a pull request (owner's rule, Dec 2026). Never push to `main` directly.**
   1. Work and commit on the `claude/...` branch.
   2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
@@ -176,6 +176,17 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   list. Plays by itself on family phones with the 🆘 screen open (`Sos.screenOpen`), else a loud notification.
   Online, `upload` writes `voice/{msg id}` + a chat voice message (`voiceId`, `voiceSec` from the text "(m:ss)").
   Live two-way calls over Nearby were not built: they need a steady direct link and do not survive relaying.
+- Renamed for the family to "📡 קשר בלי קליטה" (owner, Dec 2026: not "emergency"; SMS buttons removed). Range test
+  (`RangeTest.kt`, from the screen and its settings card) measured on the family's phones: Bluetooth ~50 m outdoors,
+  ~30 m indoors per hop; LE Coded gave no real gain; Wi-Fi Aware is missing on most of their phones; Wi-Fi Direct
+  service discovery (no connection) works but was flaky indoors, outdoor test pending.
+- Shouting (`Shout.kt`, codec `sched/Shout.kt` `ShoutCodec`): each message as one extended BLE advertisement
+  (company 0xFFFF, "FS", ttl, family tag, 7-byte id, AES-GCM body with nonce = id+tag+version, ≤200 bytes), heard
+  with no connection. Runs inside `SosService` next to `Mesh` (`Mesh.broadcast` also shouts); heard family messages
+  go to `Sos.fromMesh` (dedupe, relay on both transports, upload when online = bridge). Other families' shouts are
+  relayed unread. Own messages shouted 30 min, relays 10 min, receipts 3 min, one per second round-robin; silent when
+  the queue is empty. A family member newly heard → the last hour re-shouted (store and forward). Two scans: filtered
+  (survives screen off) and open (some phones' filters drop these). Phones without extended advertising use Mesh only.
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
   Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 
