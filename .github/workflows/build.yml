@@ -8,8 +8,14 @@ on:
 permissions:
   contents: write
 
+# A private repo has 2,000 free build minutes a month (a build takes ~7). While the repo is public every push to main
+# builds; once it is private, only a push whose commit message contains [build], or "Run workflow" in Actions.
 jobs:
   build:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || !github.event.repository.private
+      || contains(github.event.head_commit.message, '[build]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,15 +38,6 @@ jobs:
           grep -E "^e: |What went wrong" -A1 build.log | head -40 | sed 's/%/%25/g' | while IFS= read -r l; do echo "::error::$l"; done
           exit $code
 
-      - name: Upload APKs as workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: family-hub-apks
-          path: |
-            app/build/outputs/apk/full/debug/app-full-debug.apk
-            app/build/outputs/apk/lite/debug/app-lite-debug.apk
-            app/build/outputs/apk/lite/tv/app-lite-tv.apk
-
       - name: Publish APKs to the "latest" release (easy download from the phone)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,6 +55,26 @@ jobs:
             gh release edit latest --notes "$NOTES"
           else
             gh release create latest family-hub.apk family-hub-lite.apk family-hub-tv.apk version.txt --title "Latest build" --notes "$NOTES"
+          fi
+
+      # The phones and the TV update from a public repo that holds only the APKs, so this repo can be private.
+      # Needs the secret RELEASES_TOKEN: a fine-grained token with "Contents: read and write" on that repo only.
+      - name: Publish APKs to the public releases repo
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          REPO: ${{ github.repository_owner }}/family-hub-releases
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::RELEASES_TOKEN is not set: the APKs were not published to $REPO"
+            exit 0
+          fi
+          NOTES="family-hub.apk = reads SMS automatically. family-hub-lite.apk = no SMS permissions (share messages to the app). family-hub-tv.apk = small build for TV boxes. Build ${{ github.run_number }}"
+          if gh release view latest -R "$REPO" >/dev/null 2>&1; then
+            gh release upload latest family-hub.apk family-hub-lite.apk family-hub-tv.apk -R "$REPO" --clobber
+            gh release upload latest version.txt -R "$REPO" --clobber
+            gh release edit latest -R "$REPO" --notes "$NOTES"
+          else
+            gh release create latest family-hub.apk family-hub-lite.apk family-hub-tv.apk version.txt -R "$REPO" --title "Latest build" --notes "$NOTES"
           fi
 
       - name: Unit tests
