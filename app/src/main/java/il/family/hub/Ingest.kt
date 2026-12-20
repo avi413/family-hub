@@ -80,7 +80,12 @@ object Ingest {
         force: String? = null,
         allowAi: Boolean = false
     ): Result {
-        il.family.hub.sched.sosFromSms(body, at)?.let { Sos.fromSms(ctx, it); return Result.SOS }
+        // An emergency SMS is believed only from a family phone (or a text shared by hand): anyone can fake the format.
+        il.family.hub.sched.sosFromSms(body, at)?.let {
+            Sos.load(ctx)
+            if (il.family.hub.sched.sosSenderOk(sender, Sos.phones.value.values)) { Sos.fromSms(ctx, it); return Result.SOS }
+            return Result.IGNORED
+        }
         val type = force ?: SmsParser.classify(body)
         if (type == null) {
             if (!allowAi || !MessageAi.enabled(ctx)) return Result.IGNORED

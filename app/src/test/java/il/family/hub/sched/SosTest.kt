@@ -133,3 +133,21 @@ class SosCalmTest {
     @org.junit.Test fun helpKeepsItOpenForHours() = org.junit.Assert.assertFalse(isCalm(listOf(m("help", now - 2 * 3_600_000L)), now))
     @org.junit.Test fun oldHelpIsForgotten() = org.junit.Assert.assertTrue(isCalm(listOf(m("help", now - 4 * 3_600_000L)), now))
 }
+
+class SosSenderTest {
+    private val family = listOf("050-123 4567", "+972 52-765-4321")
+    @org.junit.Test fun familyNumberIsTrustedInAnyFormat() {
+        org.junit.Assert.assertTrue(sosSenderOk("+972501234567", family))
+        org.junit.Assert.assertTrue(sosSenderOk("0527654321", family))
+    }
+    @org.junit.Test fun strangerIsNot() = org.junit.Assert.assertFalse(sosSenderOk("0541112222", family))
+    @org.junit.Test fun emptyOrShortSenderIsNot() {
+        org.junit.Assert.assertFalse(sosSenderOk("", family))
+        org.junit.Assert.assertFalse(sosSenderOk("123", listOf("123")))
+    }
+    @org.junit.Test fun nameOfAnAppIsNot() = org.junit.Assert.assertFalse(sosSenderOk("WhatsApp", family))
+    @org.junit.Test fun handSharedTextIsTrusted() {
+        org.junit.Assert.assertTrue(sosSenderOk("שיתוף", emptyList()))
+        org.junit.Assert.assertTrue(sosSenderOk("ידני", emptyList()))
+    }
+}

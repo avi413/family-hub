@@ -222,6 +222,22 @@ fun sosSms(m: SosMsg): String {
 
 private val SMS_RE = Regex("""🆘 ([^:]{1,40}):\s*(.*?)(?: מיקום: https://maps\.google\.com/\?q=(-?\d+\.\d+),(-?\d+\.\d+)(?: \(±(\d+) מ׳\))?)? #fh""", RegexOption.DOT_MATCHES_ALL)
 
+/** Senders that mean a person at this phone shared or pasted the text by hand (not something that arrived by itself). */
+private val HAND_SENDERS = setOf("שיתוף", "ידני")
+
+private fun digits(n: String) = n.filter { it.isDigit() }.takeLast(9)
+
+/**
+ * Whether an emergency SMS may be believed: it came from a family member's own phone number (kept in the family's
+ * emergency settings), or a person at this phone shared it by hand. Anyone can send an SMS in the app's format, so an
+ * unknown number must never raise an alarm for the whole family.
+ */
+fun sosSenderOk(sender: String, familyPhones: Collection<String>): Boolean {
+    if (sender.trim() in HAND_SENDERS) return true
+    val d = digits(sender)
+    return d.length >= 7 && familyPhones.any { digits(it) == d }
+}
+
 /** Reads an emergency SMS of the app (shared into it or received) back into a message. */
 fun sosFromSms(body: String, at: Long): SosMsg? {
     val m = SMS_RE.find(body) ?: return null
