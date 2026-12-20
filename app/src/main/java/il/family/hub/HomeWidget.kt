@@ -35,7 +35,9 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import il.family.hub.data.AppDb
+import il.family.hub.sched.DAY_NAMES
 import il.family.hub.sched.buildDay
+import il.family.hub.sched.weekdayOf
 import il.family.hub.sched.deg
 import il.family.hub.sched.departures
 import il.family.hub.sched.hm
@@ -47,11 +49,14 @@ import java.time.LocalTime
 private val HBg = Color(0xFF10151D)
 private val HInk = ColorProvider(Color(0xFFF1F3F6))
 private val HInk2 = ColorProvider(Color(0xFFAEB7C4))
-private val HWarn = ColorProvider(Color(0xFFF2C46D))
+private val HDark = ColorProvider(Color(0xFF1B1B1B))
+private val HAmber = Color(0xFFFFC83D)
+private val HSky = Color(0xFF7CCBFF)
+private val HCard = Color(0xFF1E2735)
 
-/** One line under the clock: [warn] lines come first and are drawn in amber. */
-private data class HLine(val text: String, val warn: Boolean = false)
-private data class HData(val temp: String, val icon: String, val range: String, val place: String, val lines: List<HLine>)
+/** A row under the clock: a colored pill for the next plans, an amber one for something that needs attention. */
+private data class HLine(val text: String, val warn: Boolean = false, val time: String = "", val who: String = "", val color: Color = HCard)
+private data class HData(val date: String, val temp: String, val icon: String, val range: String, val place: String, val lines: List<HLine>, val note: String)
 
 /**
  * A home-screen widget that replaces the phone's clock and weather widgets: time, date, weather, and under them what
@@ -59,7 +64,7 @@ private data class HData(val temp: String, val icon: String, val range: String, 
  */
 class HomeWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(
-        setOf(DpSize(250.dp, 110.dp), DpSize(250.dp, 200.dp), DpSize(320.dp, 300.dp))
+        setOf(DpSize(250.dp, 180.dp), DpSize(250.dp, 260.dp), DpSize(320.dp, 340.dp))
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -79,19 +84,21 @@ class HomeWidget : GlanceAppWidget() {
         val lines = mutableListOf<HLine>()
         val open = board.rides.count { it.driver.isBlank() && it.time >= nowMin }
         if (open > 0) lines += HLine("⚠ $open הסעות בלי נהג", true)
-        val latest = prefs.getInt("latest_build", 0)
-        if (latest > Updater.current) lines += HLine("🎁 יש גרסה חדשה של האפליקציה", true)
+        if (prefs.getInt("latest_build", 0) > Updater.current) lines += HLine("🎁 יש גרסה חדשה של האפליקציה", true)
         val tasks = try { org.json.JSONArray(prefs.getString("open_tasks", "[]")).length() } catch (_: Exception) { 0 }
-        if (tasks > 0) lines += HLine("📌 $tasks משימות פתוחות")
+        val colorOf = board.people.withIndex().associate { (i, p) -> p to Tv.people[i % Tv.people.size] }
+        for (r in departures(board).filter { it.doneAt > nowMin }.take(6)) lines += HLine(r.what, time = hm(r.time), who = r.who, color = colorOf[r.who] ?: HSky)
+        if (tasks > 0) lines += HLine("📌 $tasks משימות פתוחות", color = HCard)
         val tip = w?.let { tips(board, it, nowMin) }?.firstOrNull { it.key !in WeatherRepo.hidden.value }
-        if (tip != null) lines += HLine("${tip.icon} ${tip.text}")
-        if (prefs.getLong("brief_text_day", -1) == today) prefs.getString("brief_text", "")?.takeIf { it.isNotBlank() }?.let { lines += HLine(it) }
-        for (r in departures(board).filter { it.doneAt > nowMin }.take(3)) lines += HLine("${hm(r.time)} ${r.who}: ${r.what}")
-        if (lines.isEmpty()) lines += HLine("הכול מסודר")
+        val brief = if (prefs.getLong("brief_text_day", -1) == today) prefs.getString("brief_text", "").orEmpty() else ""
+        val note = brief.ifBlank { tip?.let { "${it.icon} ${it.text}" }.orEmpty() }
+        if (lines.isEmpty()) lines += HLine("הכול מסודר ✓")
 
+        val d = LocalDate.now()
         val data = HData(
+            date = "יום ${DAY_NAMES[weekdayOf(today)]}, ${d.dayOfMonth} ב" + java.time.format.TextStyle.FULL.let { d.month.getDisplayName(it, java.util.Locale("he")) },
             temp = w?.let { deg(it.nowTemp) }.orEmpty(), icon = w?.let { wxIcon(it.nowCode) }.orEmpty(),
-            range = wd?.let { "${deg(it.min)} / ${deg(it.max)}" }.orEmpty(), place = w?.place.orEmpty(), lines = lines
+            range = wd?.let { "${deg(it.min)} / ${deg(it.max)}" }.orEmpty(), place = w?.place.orEmpty(), lines = lines, note = note
         )
         provideContent { HomeContent(data) }
     }
@@ -101,31 +108,54 @@ class HomeWidget : GlanceAppWidget() {
 private fun HomeContent(d: HData) {
     val ctx = LocalContext.current
     val size = LocalSize.current
-    val fit = maxOf(1, ((size.height.value - 100f) / 22f).toInt())
+    val noteRoom = if (d.note.isNotBlank() && size.height >= 200.dp) 1 else 0
+    val fit = maxOf(1, ((size.height.value - 150f - noteRoom * 56f) / 34f).toInt())
     Column(
-        GlanceModifier.fillMaxSize().background(HBg).cornerRadius(24.dp).padding(horizontal = 14.dp, vertical = 10.dp)
+        GlanceModifier.fillMaxSize().background(HBg).cornerRadius(28.dp).padding(10.dp)
             .clickable(actionStartActivity(Intent(ctx, MainActivity::class.java).putExtra("tab", 0)))
     ) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            AndroidRemoteViews(RemoteViews(ctx.packageName, R.layout.widget_clock))
-            Spacer(GlanceModifier.defaultWeight())
-            if (d.temp.isNotBlank()) Column(horizontalAlignment = Alignment.End) {
-                Text(d.icon + " " + d.temp, style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = HInk))
-                if (d.range.isNotBlank()) Text(d.range, style = TextStyle(fontSize = 13.sp, color = HInk2))
-                if (d.place.isNotBlank()) Text(d.place, maxLines = 1, style = TextStyle(fontSize = 12.sp, color = HInk2))
+            // Amber card: the time and the date.
+            Column(
+                GlanceModifier.defaultWeight().background(HAmber).cornerRadius(22.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AndroidRemoteViews(RemoteViews(ctx.packageName, R.layout.widget_clock))
+                Text(d.date, maxLines = 1, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = HDark))
+            }
+            Spacer(GlanceModifier.width(8.dp))
+            // Sky card: the weather.
+            Column(
+                GlanceModifier.defaultWeight().background(HSky).cornerRadius(22.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (d.temp.isNotBlank()) {
+                    Text(d.icon + " " + d.temp, style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Bold, color = HDark))
+                    Text(listOf(d.range, d.place).filter { it.isNotBlank() }.joinToString(" · "), maxLines = 1, style = TextStyle(fontSize = 12.sp, color = HDark))
+                } else Text("אין מזג אוויר", style = TextStyle(fontSize = 14.sp, color = HDark))
             }
         }
-        Spacer(GlanceModifier.height(6.dp))
+        Spacer(GlanceModifier.height(8.dp))
         for (l in d.lines.take(fit)) {
-            Text(
-                l.text, maxLines = 2,
-                style = TextStyle(fontSize = 13.sp, color = if (l.warn) HWarn else HInk, fontWeight = if (l.warn) FontWeight.Bold else FontWeight.Normal),
-                modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp)
-            )
+            val bg = if (l.warn) Color(0xFFFFB74D) else l.color
+            Row(
+                GlanceModifier.fillMaxWidth().height(30.dp).background(bg).cornerRadius(15.dp).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (l.time.isNotBlank()) {
+                    Text(l.time, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = HDark), modifier = GlanceModifier.width(46.dp))
+                    Text(l.who, maxLines = 1, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = HDark), modifier = GlanceModifier.width(54.dp))
+                    Text(l.text, maxLines = 1, style = TextStyle(fontSize = 13.sp, color = HDark), modifier = GlanceModifier.defaultWeight())
+                } else {
+                    Text(l.text, maxLines = 1, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (l.warn || l.color != HCard) HDark else HInk), modifier = GlanceModifier.defaultWeight())
+                }
+            }
+            Spacer(GlanceModifier.height(4.dp))
         }
         if (d.lines.size > fit) Text("+${d.lines.size - fit} עוד", style = TextStyle(fontSize = 12.sp, color = HInk2))
         Spacer(GlanceModifier.defaultWeight())
-        if (d.temp.isNotBlank()) Text(WeatherRepo.CREDIT, style = TextStyle(fontSize = 9.sp, color = HInk2))
+        if (noteRoom > 0) Text(d.note, maxLines = 3, style = TextStyle(fontSize = 12.sp, color = HInk), modifier = GlanceModifier.fillMaxWidth().background(HCard).cornerRadius(16.dp).padding(10.dp))
+        if (d.temp.isNotBlank()) Text(WeatherRepo.CREDIT, style = TextStyle(fontSize = 9.sp, color = HInk2), modifier = GlanceModifier.padding(top = 3.dp))
     }
 }
 
