@@ -293,7 +293,7 @@ fun RangeTestScreen(onClose: () -> Unit) {
                 }
                 Text(
                     "משדר: רגיל ${sending[1] ?: "—"}" + (if (caps.coded && caps.extended) " · ארוך ${sending[2] ?: "—"}" else "") +
-                        "\nשומע: $heardAny מכשירי בלוטות' סביב · טלפונים במשפחה $heardOther",
+                        "\nשומע: $heardAny מכשירי בלוטות' סביב · התקבלו $heardOther הודעות מהמשפחה",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (!allowed) Button(onClick = { ask.launch(Sos.meshPermissions()) }) { Text("אישור בלוטות' ומיקום") }
