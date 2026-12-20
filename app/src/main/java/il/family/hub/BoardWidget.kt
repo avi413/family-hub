@@ -50,6 +50,7 @@ import java.time.LocalTime
 suspend fun updateWidgets(ctx: Context) {
     try { FamilyWidget().updateAll(ctx) } catch (_: Exception) { }
     try { BoardWidget().updateAll(ctx) } catch (_: Exception) { }
+    try { HomeWidget().updateAll(ctx) } catch (_: Exception) { }
 }
 
 private data class BLine(val time: String, val who: String, val color: Color, val what: String, val ride: String, val warn: Boolean)

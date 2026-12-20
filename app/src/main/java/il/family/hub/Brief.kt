@@ -49,6 +49,7 @@ Plain and warm. No greeting, no emojis, no lists, no quotes."""
             val day = d.getLong("day") ?: return
             val text = d.getString("text").orEmpty()
             today.value = if (day == LocalDate.now().toEpochDay() && text.isNotBlank()) Today(day, text) else null
+            p(ctx).edit().putLong("brief_text_day", day).putString("brief_text", text).apply()
         } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
 
@@ -97,6 +98,7 @@ Plain and warm. No greeting, no emojis, no lists, no quotes."""
                     .set(mapOf("day" to todayDay, "text" to text, "at" to System.currentTimeMillis())).await()
                 p(ctx).edit().putLong("brief_day", todayDay).apply()
                 today.value = Today(todayDay, text)
+                p(ctx).edit().putLong("brief_text_day", todayDay).putString("brief_text", text).apply()
                 lastError.value = ""
                 return null
             } catch (e: CancellationException) {
