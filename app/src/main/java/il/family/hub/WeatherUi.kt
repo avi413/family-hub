@@ -178,11 +178,15 @@ fun WeatherCard(canEdit: Boolean) {
             fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            place?.let { p -> "עיר: ${p.name}" + (wx?.let { " · עכשיו ${deg(it.nowTemp)} ${rainText(it.dayOf(java.time.LocalDate.now().toEpochDay())?.rain ?: 0)}" } ?: "") }
-                ?: "עוד לא נבחרה עיר",
+            "מזג האוויר לפי המיקום של הטלפון (אם אישרתם מיקום), אחרת לפי כתובת הבית, ואם אין אז לפי העיר שנבחרה.",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            wx?.let { "עכשיו ב${it.place}: ${deg(it.nowTemp)} ${rainText(it.dayOf(java.time.LocalDate.now().toEpochDay())?.rain ?: 0)}" }
+                ?: place?.let { p -> "עיר (גיבוי): ${p.name}" } ?: "אין עדיין מיקום. הוסיפו כתובת בית, או בחרו עיר",
             fontSize = 14.sp
         )
-        if (canEdit) Button(onClick = { pick = true }) { Text(if (place == null) "בחירת עיר" else "שינוי עיר") }
+        if (canEdit) OutlinedButton(onClick = { pick = true }) { Text(if (place == null) "בחירת עיר (גיבוי)" else "שינוי עיר (גיבוי)") }
         Text(WeatherRepo.CREDIT, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (pick) PlaceDialog { pick = false }

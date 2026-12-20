@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import il.family.hub.sched.Wx
 import il.family.hub.sched.WxDay
 import il.family.hub.sched.WxHour
@@ -43,7 +44,7 @@ object WeatherRepo {
             place.value = Place(n, pr.getFloat("lat", 0f).toDouble(), pr.getFloat("lon", 0f).toDouble())
         }
         if (wx.value == null) pr.getString("json", null)?.let { j ->
-            try { wx.value = parse(j, pr.getString("name", "").orEmpty(), pr.getLong("at", 0)) } catch (_: Exception) { }
+            try { wx.value = parse(j, pr.getString("used_name", null) ?: pr.getString("name", "").orEmpty(), pr.getLong("at", 0)) } catch (_: Exception) { }
         }
         if (hidden.value.isEmpty()) hidden.value = pr.getStringSet("hidden", emptySet()).orEmpty()
     }
@@ -107,9 +108,13 @@ object WeatherRepo {
         load(ctx)
         val pr = p(ctx)
         if (force || place.value == null || System.currentTimeMillis() - pr.getLong("pulled", 0) > 6 * 3_600_000L) pullPlace(ctx)
-        val pl = place.value ?: return
         val at = pr.getLong("at", 0)
-        if (!force && wx.value != null && System.currentTimeMillis() - at < 3_600_000L) return
+        val fresh = wx.value != null && System.currentTimeMillis() - at < 3_600_000L
+        // Where the weather is for: this phone's position, else the family's home, else the town a parent chose.
+        val pl = where(ctx, askLocation = !fresh || force) ?: return
+        val moved = pr.contains("used_lat") && pr.contains("used_lon") &&
+            dist(pl.lat, pl.lon, pr.getFloat("used_lat", 0f).toDouble(), pr.getFloat("used_lon", 0f).toDouble()) > 8_000
+        if (!force && !moved && fresh) return
         try {
             val url = "https://api.open-meteo.com/v1/forecast?latitude=${pl.lat}&longitude=${pl.lon}&timezone=auto&forecast_days=8" +
                 "&current=temperature_2m,weather_code" +
@@ -118,9 +123,55 @@ object WeatherRepo {
             val json = withContext(Dispatchers.IO) { get(url) }
             val now = System.currentTimeMillis()
             wx.value = parse(json, pl.name, now)
-            pr.edit().putString("json", json).putLong("at", now).apply()
+            pr.edit().putString("json", json).putLong("at", now)
+                .putString("used_name", pl.name).putFloat("used_lat", pl.lat.toFloat()).putFloat("used_lon", pl.lon.toFloat()).apply()
         } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
+
+    /** Metres between two points (good enough for "did the phone go somewhere else"). */
+    private fun dist(a: Double, b: Double, c: Double, d: Double): Double {
+        val r = FloatArray(1)
+        android.location.Location.distanceBetween(a, b, c, d, r)
+        return r[0].toDouble()
+    }
+
+    /** Short name for a home address: its town (the last part, without the country) or the street. */
+    private fun townOf(address: String): String {
+        val parts = address.split(',').map { it.trim() }.filter { it.isNotBlank() && it != "ישראל" && it != "Israel" }
+        return parts.getOrNull(parts.size - 1)?.takeIf { it.any { ch -> ch.isLetter() } } ?: address
+    }
+
+    /**
+     * The place to show weather for. The phone's own position when it is allowed and known (so the weather follows
+     * the person on a trip), else the home address the family already gave for drive times, else the chosen town.
+     * The position is only used for this request; it is never stored beyond the last point used to decide whether
+     * the phone has moved, and it is never shared.
+     */
+    @android.annotation.SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private suspend fun where(ctx: Context, askLocation: Boolean): Place? {
+        val granted = ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted && askLocation) try {
+            val loc = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(ctx).lastLocation.await()
+            if (loc != null && System.currentTimeMillis() - loc.time < 6 * 3_600_000L) {
+                val name = withContext(Dispatchers.IO) {
+                    try {
+                        android.location.Geocoder(ctx, java.util.Locale("he", "IL")).getFromLocation(loc.latitude, loc.longitude, 1)
+                            ?.firstOrNull()?.let { it.locality ?: it.subAdminArea }
+                    } catch (_: Exception) { null }
+                }
+                return Place(name ?: "המיקום שלי", loc.latitude, loc.longitude).also { here.value = it }
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        here.value?.takeIf { granted && !askLocation }?.let { return it }
+        Routes.load(ctx)
+        Routes.home.value?.let { return Place(townOf(it.address), it.lat, it.lon) }
+        return place.value
+    }
+
+    /** Where this phone was last found (this run only). */
+    private val here = MutableStateFlow<Place?>(null)
 
     private fun get(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection

@@ -52,6 +52,7 @@ private val HDark = ColorProvider(Color(0xFF1B1B1B))
 private val HAmber = Color(0xFFFFC83D)
 private val HSky = Color(0xFF7CCBFF)
 private val HCard = Color(0xFF1E2735)
+private val HButton = Color(0xFF3A4A63)
 
 /** A row under the clock: a colored pill for the next plans, an amber one for something that needs attention. */
 private data class HLine(val text: String, val warn: Boolean = false, val time: String = "", val who: String = "", val color: Color = HCard)
@@ -142,7 +143,7 @@ private fun HomeContent(d: HData) {
     val ctx = LocalContext.current
     val size = LocalSize.current
     val noteRoom = if (d.note.isNotBlank() && size.height >= 200.dp) 1 else 0
-    val chipRoom = if (d.chips.isNotEmpty()) 34f else 0f
+    val chipRoom = if (d.chips.isNotEmpty()) 36f else 0f
     val fit = maxOf(1, ((size.height.value - 150f - chipRoom - noteRoom * 56f) / 34f).toInt())
     Column(
         GlanceModifier.fillMaxSize().background(HBg).cornerRadius(28.dp).padding(10.dp)
@@ -174,13 +175,19 @@ private fun HomeContent(d: HData) {
             Row(GlanceModifier.fillMaxWidth()) {
                 d.chips.forEachIndexed { i, c ->
                     if (i > 0) Spacer(GlanceModifier.width(4.dp))
-                    Text(
-                        c.text, maxLines = 1,
-                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (c.warn) HDark else HInk),
-                        modifier = GlanceModifier.defaultWeight().height(28.dp).background(if (c.warn) Color(0xFFFFB74D) else HCard)
-                            .cornerRadius(14.dp).padding(horizontal = 8.dp, vertical = 6.dp)
-                            .clickable(actionStartActivity(Intent(ctx, MainActivity::class.java).putExtra("tab", c.tab)))
-                    )
+                    // Looks like a button (lighter than the background, with an arrow), since a tap opens its tab.
+                    Row(
+                        GlanceModifier.defaultWeight().height(30.dp).background(if (c.warn) Color(0xFFFFB74D) else HButton)
+                            .cornerRadius(15.dp).padding(horizontal = 8.dp)
+                            .clickable(actionStartActivity(Intent(ctx, MainActivity::class.java).putExtra("tab", c.tab))),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            c.text, maxLines = 1, modifier = GlanceModifier.defaultWeight(),
+                            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (c.warn) HDark else HInk)
+                        )
+                        Text("‹", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (c.warn) HDark else HInk))
+                    }
                 }
             }
             Spacer(GlanceModifier.height(6.dp))
