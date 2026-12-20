@@ -20,9 +20,15 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   - `family-hub-tv.apk`: build type `tv` of lite: R8-shrunk, not debuggable (27 MB instead of 50 MB). Needed for
     weak TV boxes (the family TV is a Xiaomi Mi Box 3, Android 9; the 50 MB debug APK failed to install there).
   - `version.txt` = GitHub run number = `versionCode`.
-- In-app updater (`Updater.kt`) downloads from `latest`; the TV build downloads `family-hub-tv.apk`.
+  - The same files are also published to the public repo `family-hub-releases` (APKs only, secret `RELEASES_TOKEN`:
+    fine-grained token, Contents read/write on that repo only), so this code repo can be private.
+  - Build minutes: while this repo is public every push to main builds. Once private (2,000 free minutes a month,
+    ~7 per build), only a commit message containing `[build]` or "Run workflow" builds: add `[build]` to the last
+    commit of a round of fixes, not to every commit. No workflow artifacts (they count against private storage).
+- In-app updater (`Updater.kt`) downloads from `latest` of `family-hub-releases`, falling back to this repo's own
+  `latest`; the TV build downloads `family-hub-tv.apk`.
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
-- Check CI: `curl -s "https://api.github.com/repos/avi413/family-hub/actions/runs?per_page=1"`.
+- Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
 - Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`.
 - Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`.

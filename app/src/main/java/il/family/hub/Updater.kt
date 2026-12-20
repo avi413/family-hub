@@ -40,9 +40,16 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Self-update from the "latest" GitHub release: the build number is the GitHub run number (= versionCode). */
+/**
+ * Self-update from the "latest" GitHub release: the build number is the GitHub run number (= versionCode).
+ * Builds are published to a public repo that holds only the APKs (family-hub-releases), so the code repo can be
+ * private. The code repo's own release is the fallback while it is public (older versions download from there).
+ */
 object Updater {
-    private const val BASE = "https://github.com/avi413/family-hub/releases/download/latest/"
+    const val RELEASES = "https://github.com/avi413/family-hub-releases/releases/download/latest/"
+    private const val LEGACY = "https://github.com/avi413/family-hub/releases/download/latest/"
+    /** Where the last version number came from: the files are downloaded from the same place. */
+    @Volatile private var base = RELEASES
     val current: Int get() = BuildConfig.VERSION_CODE
 
     private fun open(url: String): HttpURLConnection =
@@ -54,12 +61,18 @@ object Updater {
 
     /** The newest published build number, or null when it can't be reached. */
     suspend fun latestBuild(): Int? = withContext(Dispatchers.IO) {
-        try {
-            val c = open(BASE + "version.txt")
-            try { c.inputStream.bufferedReader().use { it.readText().trim().toIntOrNull() } } finally { c.disconnect() }
-        } catch (e: Exception) {
-            null
+        for (b in listOf(RELEASES, LEGACY)) {
+            val v = try {
+                val c = open(b + "version.txt")
+                try {
+                    if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText().trim().toIntOrNull() } else null
+                } finally { c.disconnect() }
+            } catch (e: Exception) {
+                null
+            }
+            if (v != null) { base = b; return@withContext v }
         }
+        null
     }
 
     /**
@@ -68,7 +81,8 @@ object Updater {
      */
     private suspend fun downloadAndInstall(ctx: Context, onProgress: (Int) -> Unit) = withContext(Dispatchers.IO) {
         File(ctx.cacheDir, "updates").deleteRecursively() // copies left by older versions of the updater
-        val c = open(BASE + if (BuildConfig.BUILD_TYPE == "tv") "family-hub-tv.apk" else "family-hub-lite.apk")
+        latestBuild() // picks the place that has the newest build
+        val c = open(base + if (BuildConfig.BUILD_TYPE == "tv") "family-hub-tv.apk" else "family-hub-lite.apk")
         val pi = ctx.packageManager.packageInstaller
         var id = -1
         try {

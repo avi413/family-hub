@@ -38,7 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val APK_LINK = "https://github.com/avi413/family-hub/releases/download/latest/family-hub-lite.apk"
+private const val APK_LINK = Updater.RELEASES + "family-hub-lite.apk"
 
 private fun startSync(ctx: Context, pushLocal: Boolean) {
     kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
