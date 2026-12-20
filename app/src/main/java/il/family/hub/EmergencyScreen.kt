@@ -147,13 +147,14 @@ fun EmergencyScreen(onClose: () -> Unit) {
     if (rangeTest) RangeTestScreen { rangeTest = false }
     val me = Sos.me(ctx)
 
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permTick++; Sos.start(ctx) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permTick++; Sos.autoCheck(ctx, bg = false) }
     LaunchedEffect(Unit) {
         Sos.load(ctx)
         Sos.prepare(ctx)
-        if (Sos.mode.value != "full") {
-            if (Sos.meshAllowed(ctx)) Sos.start(ctx) else ask.launch(Sos.meshPermissions())
-        }
+        // Opening the screen does not switch anything on: with internet everything goes through the cloud. Without
+        // it, the phone listens quietly to nearby phones (as it does by itself when the internet goes away).
+        if (!Sos.meshAllowed(ctx)) ask.launch(Sos.meshPermissions())
+        else if (Sos.mode.value == "off" && !Sos.online(ctx)) { Sos.autoRun = true; Sos.start(ctx, full = false) }
     }
     LaunchedEffect(Unit) {
         while (true) {
