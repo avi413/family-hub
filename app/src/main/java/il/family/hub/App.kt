@@ -24,6 +24,8 @@ class App : Application() {
         } catch (e: Exception) {
             // scanning will report the problem
         }
+        // Every phone listens quietly for a nearby family phone without internet (Bluetooth does it, not the app).
+        try { Shout.watch(this) } catch (_: Exception) { }
         // While the app is alive: the moment the internet goes away, start talking through nearby phones.
         try {
             val cm = getSystemService(android.net.ConnectivityManager::class.java)
