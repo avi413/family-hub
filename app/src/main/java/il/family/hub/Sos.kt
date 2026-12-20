@@ -223,6 +223,27 @@ object Sos {
      * Keeps this phone listening when the family is on standby. From the background Android allows it only after a
      * reboot, after an urgent push, or when battery optimization is off; otherwise a notification asks for one tap.
      */
+    /** Per phone, on unless turned off: no internet → the phone starts listening to nearby family phones by itself. */
+    fun autoOn(ctx: Context) = !p(ctx).getBoolean("auto_off", false)
+    fun setAutoOn(ctx: Context, on: Boolean) {
+        p(ctx).edit().putBoolean("auto_off", !on).apply()
+        if (!on && autoRun && mode.value == "standby" && !standby.value && !outing()) stop(ctx) else autoCheck(ctx, bg = false)
+    }
+    /** True while this phone listens only because its internet went away (it stops by itself once it is back). */
+    @Volatile var autoRun = false
+
+    /**
+     * Called whenever the network may have changed (the app opening, a network callback, the 15-minute worker):
+     * no internet → listen quietly (Bluetooth only, a silent notification). Nothing loud: a plain message is a
+     * normal notification and only a call for help is an alarm. The service stops it after the internet is back.
+     */
+    fun autoCheck(ctx: Context, bg: Boolean = true) {
+        if (!autoOn(ctx) || Access.display(ctx) || mode.value != "off" || online(ctx)) return
+        if (key(ctx) == null || !meshAllowed(ctx)) return
+        autoRun = true
+        if (!start(ctx, full = false, bg = bg)) autoRun = false
+    }
+
     fun ensureStandby(ctx: Context, bg: Boolean = true) {
         load(ctx)
         if (!(standby.value || outing()) || localOff(ctx) || mode.value != "off" || Access.display(ctx)) return
@@ -324,7 +345,7 @@ object Sos {
         return m
     }
 
-    private val RETRY_KINDS = setOf("ok", "help", "ask", "start", "meet")
+    private val RETRY_KINDS = setOf("ok", "help", "ask", "start", "meet", "msg")
 
     /**
      * An emergency often comes without a plan: until someone confirms (or 3 minutes pass) the message goes out again
@@ -388,7 +409,8 @@ object Sos {
             return
         }
         record(ctx, m)
-        if (m.kind != "loc" && m.kind != "meet" && !m.who.equals(me(ctx), true)) wantFull.value = wantFull.value + 1
+        // Only a call for help or a family-wide start wakes the phone to full power; a plain message does not.
+        if ((m.kind == "help" || m.kind == "start") && !m.who.equals(me(ctx), true)) wantFull.value = wantFull.value + 1
         // Tell the sender that the message got here.
         if (!m.who.equals(me(ctx), true) && m.kind != "loc") {
             val r = SosMsg(UUID.randomUUID().toString().replace("-", "").take(14), me(ctx), "seen", m.id, at = System.currentTimeMillis())
@@ -453,6 +475,8 @@ object Sos {
         }
         // Only a call for help (or a family-wide start) is an alarm; a plain message is a normal notification.
         val calm = m.kind !in setOf("help", "start")
+        // The same message also lands in the chat (written there for the cloud): notify it once, not twice.
+        if (!FamilyChat.markNotified(ctx, m.id)) return
         loud(ctx, 97_000 + (m.who.hashCode() and 0xFFF), title, listOf(if (m.kind == "ok") "" else sosStateHe(m.kind), m.text).filter { it.isNotBlank() && m.kind != "ask" }.joinToString(" · ").ifBlank { "לחצו לפתיחת קשר בלי קליטה" }, calm)
     }
 

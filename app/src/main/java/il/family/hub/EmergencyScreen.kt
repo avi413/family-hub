@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.Switch
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -490,6 +491,14 @@ fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
             color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
         Text("פתיחה: לחיצה ארוכה על סמל האפליקציה ← 🆘, או הכפתור 🆘 במסך ״היום״.", fontSize = 13.sp)
         Text("טלפון בלי סים: עובד דרך טלפונים קרובים, Wi-Fi, או נקודה חמה של הורה (כדאי לשמור אותה בטלפון של הילד מראש).", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        var auto by remember { mutableStateOf(Sos.autoOn(ctx)) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("לעבור לבד כשאין אינטרנט", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("הצ'אט ממשיך לעבוד דרך טלפונים קרובים, בשקט. התראה חזקה רק כשמישהו מבקש עזרה.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = auto, onCheckedChange = { auto = it; Sos.setAutoOn(ctx, it) })
+        }
         Text(if (standbyOn) "🛡 הכוננות המשפחתית פעילה" else "הכוננות המשפחתית כבויה (המנהל מפעיל אותה)", fontSize = 13.sp)
         Text(
             "הטלפון הזה: " + when (mode) { "full" -> "🆘 במצב חירום"; "standby" -> "🛡 בכוננות"; else -> if (standbyOn && !localOff) "❗ לא בכוננות" else "כבוי" },

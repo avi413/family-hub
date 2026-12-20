@@ -64,16 +64,20 @@ class SosService : Service() {
         if (!watchers) {
             watchers = true
             scope.launch { Mesh.peers.collect { if (Sos.mode.value == "full") nm.notify(98_001, note(it.size)) } }
-            // A family message (ask, ok, help, start…) wakes a phone on standby.
-            scope.launch { Sos.wantFull.drop(1).collect { if (Sos.mode.value == "standby") upgrade("🆘 הגיעה הודעת חירום מהמשפחה") } }
+            // A call for help (or a family-wide start) wakes a phone on standby.
+            scope.launch { Sos.wantFull.drop(1).collect { if (Sos.mode.value == "standby") upgrade("🆘 מישהו במשפחה צריך עזרה") } }
             // On standby: 5 minutes without internet → emergency mode by itself.
             scope.launch {
                 var offline = 0
+                var online = 0
                 while (true) {
                     delay(60_000)
                     offline = if (Sos.online(this@SosService)) 0 else offline + 1
                     if (Sos.mode.value == "standby" && offline >= 5 && Sos.standby.value) upgrade("🆘 אין אינטרנט כבר 5 דקות: מצב חירום הופעל")
-                    if (Sos.mode.value == "standby" && !Sos.standby.value && !Sos.outing()) { Sos.stop(this@SosService); break }
+                    // Listening only because the internet went away: stop 10 minutes after it is back (in the
+                    // meantime this phone also carries nearby phones' messages to the cloud).
+                    if (Sos.autoRun) { online = if (offline == 0) online + 1 else 0; if (online < 10) continue; Sos.autoRun = false }
+                    if (Sos.mode.value == "standby" && !Sos.standby.value && !Sos.outing()) { Sos.autoRun = false; Sos.stop(this@SosService); break }
                 }
             }
         }
@@ -146,9 +150,10 @@ class SosService : Service() {
             .setPriority(if (full) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MIN)
             .setSilent(!full)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle(if (full) "🆘 מצב חירום פעיל" else "🛡 כוננות חירום")
+            .setContentTitle(if (full) "🆘 מצב חירום פעיל" else if (Sos.autoRun) "📡 קשר בלי קליטה" else "🛡 כוננות חירום")
             .setContentText(
                 when {
+                    !full && Sos.autoRun -> "אין אינטרנט: ההודעות עוברות דרך טלפונים קרובים"
                     !full -> "פעילה ברקע"
                     peers > 0 -> "מחובר ל-$peers טלפונים קרובים"
                     full -> "מחפש טלפונים קרובים…"
@@ -177,6 +182,6 @@ class SosService : Service() {
 class SosBootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        try { Sos.ensureStandby(ctx.applicationContext, bg = true) } catch (_: Exception) { }
+        try { Sos.ensureStandby(ctx.applicationContext, bg = true); Sos.autoCheck(ctx.applicationContext, bg = true) } catch (_: Exception) { }
     }
 }

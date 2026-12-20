@@ -187,6 +187,14 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   relayed unread. Own messages shouted 30 min, relays 10 min, receipts 3 min, one per second round-robin; silent when
   the queue is empty. A family member newly heard → the last hour re-shouted (store and forward). Two scans: filtered
   (survives screen off) and open (some phones' filters drop these). Phones without extended advertising use Mesh only.
+- Automatic and calm (owner, Dec 2026: "why all the drama"): per phone `Sos.autoOn` (prefs `auto_off`, on by default,
+  switch in `EmergencyCard`). `Sos.autoCheck` (App's default-network callback, `MainActivity.onStart`, the 15-min
+  worker, boot) starts `SosService` in standby with `Sos.autoRun` when there is no validated internet; the service
+  stops it 10 minutes after the internet is back (bridging meanwhile). No escalation for auto mode; only help/start
+  wake full mode and alarm (`sos_alert_v1`), other kinds use the calm channel `offline_msg_v1`. `FamilyChat.send` of a
+  plain message offline goes through `Sos.send("msg")` (shout + mesh + local chat doc). Offline messages are written
+  to the chat with `from` = the writer, plain text (🆘 only for help, ✅ for ok) and `via: "mesh"` ("📡 נשלח בלי
+  קליטה" under the bubble; `isMine` by name for them); `FamilyChat.markNotified` stops a second notification.
 - Entry: Home 🆘, launcher shortcut (`res/xml/shortcuts.xml`, action `il.family.hub.SOS`), notifications (tab 99),
   Settings → "מצב חירום" (`EmergencyCard`: readiness, parent's own SMS number, open/practice).
 

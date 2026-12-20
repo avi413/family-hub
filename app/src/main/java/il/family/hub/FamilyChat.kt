@@ -143,6 +143,13 @@ object FamilyChat {
 
     /** Sends a message or a task. Returns false when offline or not in a family. */
     suspend fun send(ctx: Context, text: String, kind: String = "msg", to: List<String> = emptyList(), dueAt: Long = 0L, extra: Map<String, Any> = emptyMap()): Boolean {
+        // No internet: a plain message goes through nearby phones (Bluetooth), and into the chat as soon as any of
+        // them has internet. It shows in this chat at once (written to the phone's own copy).
+        if (kind == "msg" && to.isEmpty() && extra.isEmpty() && text.isNotBlank() && !Sos.online(ctx) && Sos.key(ctx) != null) {
+            if (Sos.mode.value == "off") { Sos.autoRun = true; Sos.start(ctx, full = false) }
+            Sos.send(ctx, "msg", text)
+            return true
+        }
         val fam = Sync.familyRef(ctx) ?: return false
         val now = System.currentTimeMillis()
         return try {
@@ -249,6 +256,9 @@ object FamilyChat {
         p.edit().putString("notified_ids", (seen + id).takeLast(100).joinToString(",")).apply()
         return true
     }
+
+    /** For messages notified elsewhere (offline messages): true the first time, and the chat won't notify it again. */
+    fun markNotified(ctx: Context, id: String) = firstTime(ctx, id)
 
     /** Shows the notification for one message (from a push, or from the background check). */
     fun notify(ctx: Context, m: ChatMsg) {
