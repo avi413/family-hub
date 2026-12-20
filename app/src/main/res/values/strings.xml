@@ -6,6 +6,6 @@
     <string name="home_widget_desc">שעה, תאריך ומזג אוויר, ומתחתם העדכונים של המשפחה: הסעות, משימות, סיכום בוקר והלוז הקרוב</string>
     <string name="board_widget_name">משפחה · לוח המראות</string>
     <string name="board_widget_desc">היום של כל המשפחה לפי הסדר: מי, מה, ומי מסיע</string>
-    <string name="sos_short">🆘 חירום</string>
-    <string name="sos_long">🆘 מצב חירום</string>
+    <string name="sos_short">📡 בלי קליטה</string>
+    <string name="sos_long">📡 קשר בלי קליטה</string>
 </resources>

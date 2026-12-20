@@ -138,6 +138,8 @@ fun EmergencyScreen(onClose: () -> Unit) {
     var sent by remember { mutableStateOf("") }
     var permTick by remember { mutableIntStateOf(0) }
     var more by remember { mutableStateOf(false) }
+    var rangeTest by remember { mutableStateOf(false) }
+    if (rangeTest) RangeTestScreen { rangeTest = false }
     val me = Sos.me(ctx)
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permTick++; Sos.start(ctx) }
@@ -185,7 +187,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("🆘 מצב חירום", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("📡 קשר בלי קליטה", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     TextButton(onClick = onClose) { Text("סגירה") }
                 }
                 val radios = remember(now, permTick) { Radios.read(ctx) }
@@ -281,14 +283,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 if (more) {
                 // Walkie-talkie: works phone to phone with no internet or cell service.
                 WalkieTalkieButton { sent = it }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            val m = Sos.mine(ctx, if (text.isNotBlank()) "msg" else "ok", text)
-                            if (!Sos.sms(ctx, m)) sent = "לא נמצאה אפליקציית הודעות"
-                        }
-                    }, modifier = Modifier.weight(1f)) { Text("📩 SMS להורים") }
-                }
+                OutlinedButton(onClick = { rangeTest = true }, modifier = Modifier.fillMaxWidth()) { Text("📡 בדיקת טווח בין טלפונים") }
                 if (canEdit) {
                     // A family outing to a crowded place, and the meeting point.
                     Text("🎡 יציאה משפחתית למקום עמוס", fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -315,9 +310,6 @@ fun EmergencyScreen(onClose: () -> Unit) {
                     onClick = { askAll = true }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = HelpBg, contentColor = Color.White)
                 ) { Text("🆘 הפעלת מצב חירום אצל כל המשפחה") }
-                if (phones.filterKeys { !it.equals(me, true) }.isEmpty()) Text(
-                    "כדי לשלוח SMS, ההורים צריכים לשמור את המספר שלהם: הגדרות ← מצב חירום.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
 
                 if (canEdit) TagsSection()
 
@@ -477,14 +469,16 @@ fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
     val allowed = remember(tick, mode) { Sos.meshAllowed(ctx) }
     val unrestricted = remember(tick, mode) { Sos.unrestricted(ctx) }
     var localOff by remember { mutableStateOf(Sos.localOff(ctx)) }
-    SectionCard("מצב חירום", "🆘") {
+    var rangeTest by remember { mutableStateOf(false) }
+    if (rangeTest) RangeTestScreen { rangeTest = false }
+    SectionCard("קשר בלי קליטה", "📡") {
         Text(
-            "כשאין אינטרנט או קליטה: ״אני בסדר״ או ״צריך עזרה״ עם מיקום, ומרחק וכיוון לכל אחד. קופץ מטלפון לטלפון בבלוטות' וב-Wi-Fi דרך כל טלפון עם האפליקציה (גם של שכנים וקרובים), וגם ב-SMS כשיש קליטה בלי אינטרנט.",
+            "כשאין אינטרנט או סלולר: הודעות, ״אני בסדר״ ומיקום עוברים מטלפון לטלפון בבלוטות' וב-Wi-Fi, דרך כל טלפון עם האפליקציה.",
             fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(if (ready) "✓ הטלפון מוכן (המפתח המשפחתי שמור בו)" else "❗ פתחו את האפליקציה עם אינטרנט כדי להכין את הטלפון", fontSize = 14.sp,
             color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-        Text("בחירום: לחיצה ארוכה על סמל האפליקציה ← 🆘, או הכפתור 🆘 במסך ״היום״.", fontSize = 13.sp)
+        Text("פתיחה: לחיצה ארוכה על סמל האפליקציה ← 🆘, או הכפתור 🆘 במסך ״היום״.", fontSize = 13.sp)
         Text("טלפון בלי סים: עובד דרך טלפונים קרובים, Wi-Fi, או נקודה חמה של הורה (כדאי לשמור אותה בטלפון של הילד מראש).", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(if (standbyOn) "🛡 הכוננות המשפחתית פעילה" else "הכוננות המשפחתית כבויה (המנהל מפעיל אותה)", fontSize = 13.sp)
         Text(
@@ -504,13 +498,8 @@ fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
             androidx.compose.material3.Switch(!localOff, { on -> localOff = !on; Sos.setLocalOff(ctx, !on) })
         }
         if (standbyOn && !localOff && mode == "off" && allowed) Button(onClick = { Sos.ensureStandby(ctx, bg = false) }) { Text("🛡 הפעלת כוננות עכשיו") }
-        if (canEdit) {
-            OutlinedTextField(number, { number = it }, label = { Text("המספר שלי, ל-SMS בחירום") }, singleLine = true,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone))
-            OutlinedButton(onClick = { scope.launch { msg = Sos.setPhone(ctx, number) ?: "✓ נשמר" } }) { Text("שמירת המספר") }
-            if (msg.isNotEmpty()) Text(msg, fontSize = 13.sp)
-        }
-        Button(onClick = onOpen) { Text("פתיחת מסך החירום (גם לתרגול)") }
+        Button(onClick = onOpen) { Text("פתיחת המסך (גם לתרגול)") }
+        OutlinedButton(onClick = { rangeTest = true }) { Text("📡 בדיקת טווח בין טלפונים") }
     }
 }
 
@@ -570,9 +559,7 @@ private fun TrackCard(
             )
             if (d.missing.isNotEmpty() && (waiting > 20_000 || d.nobody)) {
                 Text("עוד לא אישרו: " + d.missing.joinToString(", "), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
-                for (n in d.missing) if (Sos.phoneOf(n) != null) OutlinedButton(onClick = { onSms(n) }, modifier = Modifier.fillMaxWidth()) { Text("📩 שלח SMS ל$n") }
                 if (waiting > 60_000 && !d.internet) {
-                    OutlinedButton(onClick = onSmsParents, modifier = Modifier.fillMaxWidth()) { Text("📩 SMS להורים") }
                     OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text("↗ שליחה באפליקציה אחרת") }
                 }
             }

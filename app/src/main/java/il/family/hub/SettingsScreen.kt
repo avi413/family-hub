@@ -144,7 +144,7 @@ private fun ManageScreen(onBack: () -> Unit) {
         WeatherCard(true)
         RouteCard()
         PlacesCard()
-        SectionLabel("חירום ותגים")
+        SectionLabel("קשר בלי קליטה ותגים")
         EmergencyFamilyCard()
         TagsCard(true)
         SectionLabel("טלוויזיה והתראות מיידיות")

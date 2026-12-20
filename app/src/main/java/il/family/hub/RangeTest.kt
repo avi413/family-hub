@@ -1,0 +1,317 @@
+package il.family.hub
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertisingSet
+import android.bluetooth.le.AdvertisingSetCallback
+import android.bluetooth.le.AdvertisingSetParameters
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.os.BatteryManager
+import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import kotlinx.coroutines.delay
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Range test for talking without a network: two phones open this screen, one stays, the other walks away, and each
+ * shows how far every radio way still gets through. It measures the idea of "shouting" (connectionless Bluetooth
+ * broadcasts that anyone in range hears, no pairing or handshake) on the family's own phones, in two ways:
+ * ordinary Bluetooth (1M) and long-range Bluetooth (LE Coded), plus the battery used. Nothing is saved or uploaded.
+ *
+ * Each phone broadcasts 15 bytes once a second under the test company id 0xFFFF: "FH", the way (1 or 2), its tag,
+ * a counter, and its position encrypted with the family key (AES-CTR), so only the family can read where it is.
+ */
+object RangeProbe {
+    const val COMPANY = 0xFFFF
+    private val MAGIC = byteArrayOf('F'.code.toByte(), 'H'.code.toByte())
+
+    data class Caps(val coded: Boolean, val extended: Boolean, val aware: Boolean, val direct: Boolean)
+
+    fun caps(ctx: Context): Caps {
+        val a = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        val pm = ctx.packageManager
+        return Caps(
+            coded = a?.isLeCodedPhySupported == true, extended = a?.isLeExtendedAdvertisingSupported == true,
+            aware = pm.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE), direct = pm.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)
+        )
+    }
+
+    /** A short id for this phone, the same every time (shown big, so people know which phone is which). */
+    fun tag(ctx: Context): Int {
+        val p = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
+        var t = p.getInt("range_tag", 0)
+        if (t == 0) { t = (java.security.SecureRandom().nextInt(0xFFFE) + 1); p.edit().putInt("range_tag", t).apply() }
+        return t
+    }
+
+    fun tagText(t: Int) = "%04X".format(t)
+
+    private fun cipher(key: ByteArray, mode: Int, way: Int, tag: Int, seq: Int): Cipher {
+        val k = MessageDigest.getInstance("SHA-256").digest(key + "range".toByteArray()).copyOf(16)
+        val iv = ByteBuffer.allocate(16).put(way.toByte()).putShort(tag.toShort()).putShort(seq.toShort()).array()
+        return Cipher.getInstance("AES/CTR/NoPadding").apply { init(mode, SecretKeySpec(k, "AES"), IvParameterSpec(iv)) }
+    }
+
+    fun encode(key: ByteArray?, way: Int, tag: Int, seq: Int, loc: Location?): ByteArray {
+        val pos = ByteBuffer.allocate(8)
+        if (loc != null && key != null) pos.putInt((loc.latitude * 1e7).toInt()).putInt((loc.longitude * 1e7).toInt())
+        else pos.putInt(Int.MIN_VALUE).putInt(Int.MIN_VALUE)
+        val p = if (key != null) cipher(key, Cipher.ENCRYPT_MODE, way, tag, seq).doFinal(pos.array()) else pos.array()
+        return ByteBuffer.allocate(15).put(MAGIC).put(way.toByte()).putShort(tag.toShort()).putShort(seq.toShort()).put(p).array()
+    }
+
+    data class Heard(val way: Int, val tag: Int, val seq: Int, val lat: Double?, val lon: Double?)
+
+    fun decode(key: ByteArray?, b: ByteArray?): Heard? {
+        if (b == null || b.size < 15 || b[0] != MAGIC[0] || b[1] != MAGIC[1]) return null
+        val bb = ByteBuffer.wrap(b)
+        bb.position(2)
+        val way = bb.get().toInt()
+        val tag = bb.short.toInt() and 0xFFFF
+        val seq = bb.short.toInt() and 0xFFFF
+        val enc = ByteArray(8).also { bb.get(it) }
+        val plain = if (key != null) try { cipher(key, Cipher.DECRYPT_MODE, way, tag, seq).doFinal(enc) } catch (_: Exception) { return Heard(way, tag, seq, null, null) } else enc
+        val pb = ByteBuffer.wrap(plain)
+        val la = pb.int; val lo = pb.int
+        val ok = la != Int.MIN_VALUE && la in -900_000_000..900_000_000 && lo in -1_800_000_000..1_800_000_000
+        return Heard(way, tag, seq, if (ok) la / 1e7 else null, if (ok) lo / 1e7 else null)
+    }
+}
+
+/** What was heard from one phone over one way. */
+private class Track {
+    var first = -1; var last = -1; var unique = 0; var lastAt = 0L; var rssi = 0; var farthest = 0f
+    val seen = HashSet<Int>()
+    fun add(seq: Int, rssi: Int, dist: Float?) {
+        if (seen.add(seq)) {
+            unique++
+            if (first < 0) first = seq
+            last = seq
+        }
+        this.rssi = rssi; lastAt = System.currentTimeMillis()
+        if (dist != null && dist > farthest) farthest = dist
+    }
+    fun rate(): Int {
+        if (first < 0) return 0
+        val span = ((last - first) and 0xFFFF) + 1
+        return (unique * 100 / span).coerceAtMost(100)
+    }
+}
+
+private class Peer { val ways = HashMap<Int, Track>(); var lat: Double? = null; var lon: Double? = null; var posAt = 0L }
+
+@SuppressLint("MissingPermission")
+@Composable
+fun RangeTestScreen(onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    var permTick by remember { mutableIntStateOf(0) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permTick++ }
+    val allowed = remember(permTick) { Sos.meshAllowed(ctx) }
+    val caps = remember { RangeProbe.caps(ctx) }
+    val tag = remember { RangeProbe.tag(ctx) }
+    val key = remember { Sos.key(ctx) }
+    val peers = remember { HashMap<Int, Peer>() }
+    var myLoc by remember { mutableStateOf<Location?>(null) }
+    var tick by remember { mutableLongStateOf(0L) }
+    var running by remember { mutableStateOf(true) }
+    var problem by remember { mutableStateOf("") }
+    val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+    var batStart by remember { mutableIntStateOf(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)) }
+    var startAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) { if (!allowed) ask.launch(Sos.meshPermissions()) }
+    LaunchedEffect(Unit) { while (true) { delay(1_000); tick = System.currentTimeMillis() } }
+
+    DisposableEffect(allowed, running) {
+        view.keepScreenOn = true
+        if (!allowed || !running) return@DisposableEffect onDispose { view.keepScreenOn = false }
+        val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        if (adapter == null || !adapter.isEnabled) { problem = "הבלוטות' כבוי. מדליקים ופותחים שוב."; return@DisposableEffect onDispose { view.keepScreenOn = false } }
+        problem = ""
+        // Position every 2 seconds (GPS), to know the distance between the phones.
+        val fused = LocationServices.getFusedLocationProviderClient(ctx)
+        val locCb = object : LocationCallback() { override fun onLocationResult(r: LocationResult) { r.lastLocation?.let { myLoc = it } } }
+        try {
+            fused.requestLocationUpdates(LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2_000).build(), locCb, Looper.getMainLooper())
+        } catch (_: Exception) { }
+
+        // Listen to everything: ordinary and long-range broadcasts.
+        val scanner = adapter.bluetoothLeScanner
+        val scanCb = object : ScanCallback() {
+            override fun onScanResult(type: Int, r: ScanResult) {
+                val h = RangeProbe.decode(key, r.scanRecord?.getManufacturerSpecificData(RangeProbe.COMPANY)) ?: return
+                if (h.tag == tag) return
+                val p = peers.getOrPut(h.tag) { Peer() }
+                if (h.lat != null && h.lon != null) { p.lat = h.lat; p.lon = h.lon; p.posAt = System.currentTimeMillis() }
+                val me = myLoc
+                val dist = if (me != null && p.lat != null) FloatArray(1).also { Location.distanceBetween(me.latitude, me.longitude, p.lat!!, p.lon!!, it) }[0] else null
+                // The way it really came in (the phone's radio says which), not only what the sender meant.
+                val way = if (r.primaryPhy == BluetoothDevice.PHY_LE_CODED) 2 else 1
+                p.ways.getOrPut(way) { Track() }.add(h.seq, r.rssi, dist)
+            }
+            override fun onScanFailed(errorCode: Int) { problem = "ההאזנה נכשלה (קוד $errorCode)" }
+        }
+        val filter = ScanFilter.Builder().setManufacturerData(RangeProbe.COMPANY, byteArrayOf('F'.code.toByte(), 'H'.code.toByte()), byteArrayOf(-1, -1)).build()
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setLegacy(false)
+            .setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED).build()
+        try { scanner?.startScan(listOf(filter), settings, scanCb) } catch (e: Exception) { problem = "ההאזנה נכשלה: ${e.message}" }
+
+        // Shout on each way this phone has, once a second with a new counter and position.
+        val advertiser = adapter.bluetoothLeAdvertiser
+        val sets = HashMap<Int, AdvertisingSet>()
+        val callbacks = mutableListOf<AdvertisingSetCallback>()
+        var seq = 0
+        fun data(way: Int) = AdvertiseData.Builder().addManufacturerData(RangeProbe.COMPANY, RangeProbe.encode(key, way, tag, seq, myLoc)).build()
+        val ways = buildList { add(1); if (caps.coded && caps.extended) add(2) }
+        for (way in ways) {
+            val params = AdvertisingSetParameters.Builder().setConnectable(false).setScannable(false)
+                .setInterval(AdvertisingSetParameters.INTERVAL_LOW).setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH).apply {
+                    if (way == 1) setLegacyMode(true)
+                    else { setLegacyMode(false); setPrimaryPhy(BluetoothDevice.PHY_LE_CODED); setSecondaryPhy(BluetoothDevice.PHY_LE_CODED) }
+                }.build()
+            val cb = object : AdvertisingSetCallback() {
+                override fun onAdvertisingSetStarted(set: AdvertisingSet?, txPower: Int, status: Int) {
+                    if (set != null && status == ADVERTISE_SUCCESS) sets[way] = set
+                    else problem = "השידור ${if (way == 2) "לטווח ארוך" else "הרגיל"} לא התחיל (קוד $status)"
+                }
+            }
+            callbacks += cb
+            try { advertiser?.startAdvertisingSet(params, data(way), null, null, null, cb) } catch (e: Exception) { problem = "השידור נכשל: ${e.message}" }
+        }
+        val handler = android.os.Handler(Looper.getMainLooper())
+        val bump = object : Runnable {
+            override fun run() {
+                seq = (seq + 1) and 0xFFFF
+                for ((w, s) in sets) try { s.setAdvertisingData(data(w)) } catch (_: Exception) { }
+                handler.postDelayed(this, 1_000)
+            }
+        }
+        handler.postDelayed(bump, 1_000)
+
+        onDispose {
+            view.keepScreenOn = false
+            handler.removeCallbacks(bump)
+            try { scanner?.stopScan(scanCb) } catch (_: Exception) { }
+            for (cb in callbacks) try { advertiser?.stopAdvertisingSet(cb) } catch (_: Exception) { }
+            try { fused.removeLocationUpdates(locCb) } catch (_: Exception) { }
+        }
+    }
+
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("📡 בדיקת טווח", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onClose) { Text("סגירה") }
+                }
+                Text(
+                    "1. פותחים את המסך הזה בשני טלפונים או יותר.\n2. אחד נשאר במקום, השני מתרחק לאט, עם המסך דולק.\n" +
+                        "3. רואים עד איזה מרחק כל דרך עובדת. כדאי לבדוק גם בחוץ וגם בתוך הבית.",
+                    fontSize = 14.sp
+                )
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("הטלפון הזה: ${RangeProbe.tagText(tag)}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("בלוטות' לטווח ארוך: " + if (caps.coded && caps.extended) "✓ יש" else "✗ אין בטלפון הזה", fontSize = 14.sp)
+                        Text("Wi-Fi ישיר: " + (if (caps.direct) "✓ יש" else "✗ אין") + " · Wi-Fi Aware: " + (if (caps.aware) "✓ יש" else "✗ אין"), fontSize = 14.sp)
+                        Text("מיקום: " + (myLoc?.let { "✓ דיוק ${it.accuracy.toInt()} מ'" } ?: "⏳ מחכה ל-GPS"), fontSize = 14.sp)
+                        if (key == null) Text("❗ אין מפתח משפחתי בטלפון: המרחק לא יוצג. פותחים את האפליקציה פעם אחת עם אינטרנט.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                        val mins = (tick - startAt).coerceAtLeast(0) / 60_000.0
+                        val used = batStart - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                        Text(
+                            "סוללה: ירדה $used% ב-${mins.toInt()} דק'" + if (mins >= 10) " (כ-${(used * 60 / mins).toInt()}% לשעה, עם מסך דולק)" else " (המדידה אמינה אחרי 10 דקות)",
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+                if (!allowed) Button(onClick = { ask.launch(Sos.meshPermissions()) }) { Text("אישור בלוטות' ומיקום") }
+                if (problem.isNotEmpty()) Text("❗ $problem", color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+
+                if (peers.isEmpty()) Text("⏳ מחפש טלפונים אחרים עם המסך הזה פתוח…", fontSize = 15.sp)
+                for ((t, p) in peers.toList().sortedBy { it.first }) {
+                    val me = myLoc
+                    val dist = if (me != null && p.lat != null) FloatArray(1).also { Location.distanceBetween(me.latitude, me.longitude, p.lat!!, p.lon!!, it) }[0] else null
+                    Card(shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("טלפון ${RangeProbe.tagText(t)}" + (dist?.let { " · ${it.toInt()} מ' ממני" } ?: ""), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            for ((way, label) in listOf(1 to "בלוטות' רגיל", 2 to "בלוטות' לטווח ארוך")) {
+                                val tr = p.ways[way]
+                                if (tr == null) { Text("$label: עוד לא נשמע", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); continue }
+                                val ago = ((tick - tr.lastAt) / 1000).coerceAtLeast(0)
+                                val live = ago <= 5
+                                Text(
+                                    (if (live) "✓ " else "✗ ") + "$label: " + (if (live) "נשמע עכשיו" else "לא נשמע $ago שנ'") +
+                                        " · אות ${tr.rssi} · הגיעו ${tr.rate()}%" + (if (tr.farthest > 0) " · הכי רחוק ${tr.farthest.toInt()} מ'" else ""),
+                                    fontSize = 14.sp, color = if (live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { peers.clear(); batStart = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY); startAt = System.currentTimeMillis() }) { Text("איפוס") }
+                    OutlinedButton(onClick = { running = !running }) { Text(if (running) "⏸ עצירה" else "▶ המשך") }
+                }
+                Text(
+                    "המסך משדר כל שנייה הודעה קטנה בלי חיבור (״צעקה״), והמיקום בה מוצפן במפתח המשפחתי. שום דבר לא נשמר ולא עולה לאינטרנט. " +
+                        "אות: מספר קרוב ל-0 = חזק, ‎-100 = חלש. ״הגיעו״: כמה מההודעות נקלטו.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
