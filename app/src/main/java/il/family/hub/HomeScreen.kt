@@ -220,6 +220,15 @@ fun HomeScreen(
                 )
             }
         }
+        val notes = if (kidView) board.events.filter { n -> n.who.trim() == il.family.hub.sched.EVERYONE || whoList(n.who).any { isMe(it) } } else board.events
+        if (notes.isNotEmpty()) item {
+            Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                Text(
+                    notes.joinToString("\n") { "📅 " + it.label() },
+                    modifier = Modifier.padding(14.dp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
         // Who is where
         item { SectionLabel(if (kidView) (if (offset == 0) "היום שלי" else "התוכנית שלי") else if (offset == 0) "מי איפה עכשיו" else "מי עסוק ב${if (offset == 1) "מחר" else "יום " + DAY_NAMES[weekdayOf(day)]}") }
         if (people.isEmpty()) {

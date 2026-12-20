@@ -74,4 +74,13 @@ class TaskTimeTest {
     @Test fun numberIsNotATime() = assertNull(taskTime("לקנות 3 מתנות"))
     @Test fun noTime() = assertNull(taskTime("לקנות מתנה"))
     @Test fun docIdStable() = assertEquals(taskDocId("l1", "t1"), taskDocId("l1", "t1"))
+
+    @Test fun dayItems() {
+        val a = il.family.hub.data.Activity(key = "g_x_1", name = "רון מבחן מדעים", who = "רון", kind = DAY, startMin = 100, endMin = 100)
+        val b = il.family.hub.data.Activity(key = "g_x_2", name = "בת מצווה", who = "נועה", kind = DAY, startMin = 101, endMin = 101)
+        assertEquals(listOf("רון מבחן מדעים"), dayEventsOn(100, listOf(a, b)).map { it.label() })
+        assertEquals(listOf("נועה: בת מצווה"), dayEventsOn(101, listOf(a, b)).map { it.label() })
+        // A day item is never an occurrence: no rides, reminders or clashes.
+        assertTrue(occurrences(listOf(a, b), emptyList(), 90, 110).isEmpty())
+    }
 }

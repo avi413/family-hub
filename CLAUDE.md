@@ -189,9 +189,15 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   the writer (`by`) deletes. Import skips events marked fh (no loops).
 - Google Tasks (scope `tasks`, Tasks API enabled by the owner; on by default, `tasksOn`): Google gives other apps the
   date only, never the time, so `taskTime(title)` reads a time from the title ("ב-17", "17:30"; hours 1-7 = afternoon;
-  a date "20.12" is not a time). Time + date + parent → schedule event via `applyIns` (source `tasks:<list>`; deleted
-  in the app → completed in Google). Otherwise → chat task doc `taskDocId(list, task)` ("gt_…", field `gtask`), to the
+  a date "20.12" is not a time). Owner's call: **a dated task is an event, not a chore** (tests, parties, report cards).
+  Parent + date + time → schedule event via `applyIns` (source `tasks:<list>`). Parent + date, no time → a day item
+  (kind `DAY` = 4, startMin = endMin = epoch day, rides NONE; `applyDays`, source `taskday:<list>`), never an
+  occurrence (no rides, reminders, clashes, export); shown via `DayBoard.events` / `DayNote.label()` on Home ("📅"),
+  the week view (tap → delete), the TV special line, the brief, `config/week.events` and the computer app. Deleted in
+  the app → completed in Google; completed in Google → removed (past days kept). Past-dated open tasks are ignored.
+  Only undated tasks (or a child's phone) → chat task doc `taskDocId(list, task)` ("gt_…", field `gtask`), to the
   names in the title else this person, due 23:59 of its date; pushed like an app task except on the first run.
+  Chat copies an older version made of dated tasks are deleted once (prefs `gt_cleaned`).
   Done syncs both ways. The app's open tasks for this person (to/claimedBy, last 7 days) go to their default list with
   notes `fh:<chat id>` (map in prefs `tasks_out`); import skips notes starting "fh:".
 - Runs from `ActivityReminderWorker` (15 min) and `MainActivity.onStart`, at most every 10 minutes (`GCal.sync`).

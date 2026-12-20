@@ -23,6 +23,7 @@ object AgentWeek {
     private fun dayMap(b: DayBoard): Map<String, Any> = mapOf(
         "date" to LocalDate.ofEpochDay(b.day).toString(), "day" to b.day, "weekday" to weekdayOf(b.day),
         "holidays" to b.holidays,
+        "events" to b.events.map { mapOf("who" to it.who, "title" to it.title) },
         "people" to b.people.map { p ->
             mapOf("name" to p, "slots" to b.slots[p].orEmpty().map { s ->
                 mapOf("title" to s.title, "place" to s.place, "start" to s.start, "end" to s.end, "school" to s.school)

@@ -16,6 +16,7 @@ fun briefFacts(
     val out = mutableListOf<String>()
     out += "היום: ${dayLabel(board.day)}"
     if (board.holidays.isNotEmpty()) out += "חג/חופש: " + board.holidays.joinToString(", ")
+    if (board.events.isNotEmpty()) out += "היום (בלי שעה): " + board.events.joinToString(", ") { it.label() }
     weather?.let { out += "מזג אוויר: " + plain(it) }
     for (p in board.people) {
         val slots = board.slots[p].orEmpty()

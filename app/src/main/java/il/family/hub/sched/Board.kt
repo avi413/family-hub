@@ -40,7 +40,9 @@ data class DayBoard(
     /** Warnings such as a driver needed in two places at once (Hebrew, ready to show). */
     val clashes: List<String>,
     /** Holidays on this day. */
-    val holidays: List<String> = emptyList()
+    val holidays: List<String> = emptyList(),
+    /** Day items without hours (tests, parties) on this day. */
+    val events: List<DayNote> = emptyList()
 )
 
 const val EVERYONE = "כל המשפחה"
@@ -139,7 +141,7 @@ fun buildDay(
             clashes += "$driver ב${it.title} בזמן ש${if (r.pickup) "צריך לאסוף" else "צריך להביא"} את ${r.who} (${hm(r.time)})"
         }
     }
-    return DayBoard(day, people, slots, rides, clashes.distinct(), holidaysOn(day, activities))
+    return DayBoard(day, people, slots, rides, clashes.distinct(), holidaysOn(day, activities), dayEventsOn(day, activities))
 }
 
 /** What a person is doing now and what comes next on that day. */

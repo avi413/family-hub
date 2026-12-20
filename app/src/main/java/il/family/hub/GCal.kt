@@ -12,6 +12,7 @@ import il.family.hub.data.AppDb
 import il.family.hub.data.Session
 import il.family.hub.sched.CAL_DAYS
 import il.family.hub.sched.CalIn
+import il.family.hub.sched.DAY
 import il.family.hub.sched.EVERYONE
 import il.family.hub.sched.FLEX
 import il.family.hub.sched.NONE
@@ -357,6 +358,41 @@ object GCal {
         return alive.size
     }
 
+    /**
+     * Dated tasks without a time → day items ([DAY]) on their date. The title follows Google; deleted in the app →
+     * completed in Google; completed or deleted in Google → deleted in the app (days already past are left alone).
+     */
+    private suspend fun applyDays(ctx: Context, src: String, ins: List<CalIn>, me: String, today: Long, removeThere: suspend (CalIn) -> Boolean): Int {
+        val db = AppDb.get(ctx)
+        val names = db.members().everything().map { it.name }
+        val seenKey = "seen_" + calTag(src)
+        val seen = p(ctx).getStringSet(seenKey, emptySet()).orEmpty()
+        val alive = mutableSetOf<String>()
+        val now = System.currentTimeMillis()
+        for (e in ins) {
+            val key = calKey(src, e.eventId)
+            val local = db.activities().byKey(key)
+            if (local == null && key in seen && deletedInApp(ctx, key) && removeThere(e)) continue
+            alive += key
+            val d = e.day.toInt()
+            if (local == null) {
+                val a = Activity(key = key, name = e.title, who = whoFromTitle(e.title, names, me.ifBlank { EVERYONE }), kind = DAY,
+                    startMin = d, endMin = d, defDrop = NONE, defPickup = NONE, updatedAt = now)
+                db.activities().insert(a); Sync.pushActivity(ctx, a)
+            } else if (local.name != e.title || local.startMin != d) {
+                val a = local.copy(name = e.title, startMin = d, endMin = d, updatedAt = now)
+                db.activities().update(a); Sync.pushActivity(ctx, a)
+            }
+        }
+        val tag = calTag(src)
+        for (a in db.activities().everything()) {
+            if (calTagOf(a.key) != tag || a.key in alive || a.endMin < today) continue
+            db.activities().delete(a); Sync.pushActivity(ctx, a.copy(updatedAt = now), deleted = true)
+        }
+        p(ctx).edit().putStringSet(seenKey, alive).apply()
+        return alive.size
+    }
+
     private fun dayOfDue(due: String): Long? = try { LocalDate.parse(due.take(10)).toEpochDay() } catch (_: Exception) { null }
 
     /**
@@ -378,6 +414,7 @@ object GCal {
         // The app's tasks that this phone put into Google Tasks: chat id → "list|task".
         val out = try { JSONObject(pr.getString("tasks_out", "{}")!!) } catch (_: Exception) { JSONObject() }
         val googleDone = mutableMapOf<String, Boolean>() // chat id → completed in Google
+        val cleaned = pr.getStringSet("gt_cleaned", emptySet()).orEmpty().toMutableSet()
         // Not "completedMin": Google then leaves out every task that is not done. Old done ones are skipped here.
         val since = System.currentTimeMillis() - 7 * 86_400_000L
         var linked = 0
@@ -394,6 +431,7 @@ object GCal {
                 page = o.optString("nextPageToken")
             } while (page.isNotEmpty() && items.size < 500)
             val timed = mutableListOf<CalIn>()
+            val dated = mutableListOf<CalIn>()
             for (t in items) {
                 if (t.optBoolean("deleted")) continue
                 val done = t.optString("status") == "completed"
@@ -407,10 +445,23 @@ object GCal {
                 val day = dayOfDue(t.optString("due"))
                 val updated = try { OffsetDateTime.parse(t.optString("updated")).toInstant().toEpochMilli() } catch (_: Exception) { 0L }
                 val time = taskTime(title)
-                if (parent && time != null && day != null) {
-                    if (!done && day >= from) timed += CalIn("tasks:$list", t.getString("id"), time.second.take(80), day, time.first, minOf(time.first + 60, 23 * 60 + 59), "", updated)
+                if (parent && day != null) {
+                    // A task with a date is something that happens on that day (a test, a party): an event, not a chore.
+                    // With a time in its title it gets that hour; otherwise it is a day item without hours.
+                    if (!done && day >= from) {
+                        if (time != null) timed += CalIn("tasks:$list", t.getString("id"), time.second.take(80), day, time.first, minOf(time.first + 60, 23 * 60 + 59), "", updated)
+                        else dated += CalIn("taskday:$list", t.getString("id"), title.take(80), day, 0, 0, "", updated)
+                    }
+                    // An earlier version put dated tasks in the chat: take that copy away once.
+                    val old = taskDocId(list, t.getString("id"))
+                    if (old !in cleaned) {
+                        try { fam.collection("chat").document(old).delete().await() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                        cleaned += old
+                    }
                     continue
                 }
+                // A dated task whose day has passed is old news: not brought into the chat.
+                if (!done && day != null && day < from) continue
                 val ref = fam.collection("chat").document(taskDocId(list, t.getString("id")))
                 val snap = try { ref.get().await() } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
                 if (!snap.exists()) {
@@ -438,6 +489,9 @@ object GCal {
                 removeThere = { e ->
                     call(token, "PATCH", TASKS + "lists/${enc(list)}/tasks/${enc(e.eventId)}", JSONObject().put("status", "completed")).code in 200..299
                 }, writeBack = null).also { linked += it }
+            if (parent) applyDays(ctx, "taskday:$list", dated, me, from) { e ->
+                call(token, "PATCH", TASKS + "lists/${enc(list)}/tasks/${enc(e.eventId)}", JSONObject().put("status", "completed")).code in 200..299
+            }.also { linked += it }
         }
         // The app's open tasks for this person go to their Google Tasks; done on one side = done on the other.
         val appTasks = try {
@@ -470,7 +524,7 @@ object GCal {
             val h = call(token, "POST", TASKS + "lists/%40default/tasks", body)
             if (h.code in 200..299) { out.put(d.id, "@default|" + JSONObject(h.body).getString("id")); linked++ }
         }
-        pr.edit().putString("tasks_out", out.toString()).putBoolean("tasks_once", true).apply()
+        pr.edit().putString("tasks_out", out.toString()).putBoolean("tasks_once", true).putStringSet("gt_cleaned", cleaned).apply()
         return linked
     }
 

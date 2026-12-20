@@ -211,7 +211,7 @@ private fun TvDashboard(offset: Int, ambient: Boolean) {
     val dayChores = remember(day, chores, choreItems) { choreOccurrences(chores, choreItems, day, day).filter { !it.done } }
     val todo = remember(chat, dayChores) { tvTasks(chat, dayChores) }
     val msgs = chat.filter { (it.kind == "msg" || it.kind == "call") && !it.hidden }.takeLast(2)
-    val special = board.holidays.map { "🏖 $it" } + birthdays.filter { nextBirthday(it.month, it.day, day) == day }.map { "🎂 ${it.name}" }
+    val special = board.holidays.map { "🏖 $it" } + board.events.map { "📅 ${it.label()}" } + birthdays.filter { nextBirthday(it.month, it.day, day) == day }.map { "🎂 ${it.name}" }
     val night = nowMin < 6 * 60 || nowMin >= 22 * 60
     val cardColor = if (ambient) Color.Black.copy(alpha = 0.30f) else Tv.card
     LaunchedEffect(day, board.rides, nowMin / 10) { Routes.refresh(ctx, day, board.rides, if (isToday) nowMin else -1) }

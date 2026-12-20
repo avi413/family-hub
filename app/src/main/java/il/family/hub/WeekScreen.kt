@@ -442,6 +442,8 @@ fun WeekScreen(
     var editLesson by remember { mutableStateOf<Activity?>(null) }
     var child by remember { mutableStateOf("") }
     var wakeFor by remember { mutableStateOf<String?>(null) }
+    var delNote by remember { mutableStateOf<Activity?>(null) }
+    val dayItems = remember(activities) { activities.filter { it.kind == il.family.hub.sched.DAY } }
 
     val today = LocalDate.now().toEpochDay()
     // From today on (past days of a calendar week are not what anyone looks for); the arrows move a week at a time.
@@ -513,6 +515,7 @@ fun WeekScreen(
             for (i in 0..6) {
                 val day = weekStart + i
                 val list = occs.filter { it.date == day }
+                val notes = dayItems.filter { day >= it.startMin && day <= it.endMin }
                 item(key = "h$day") {
                     Text(
                         dayLabel(day) + if (day == today) " · היום" else "",
@@ -520,7 +523,14 @@ fun WeekScreen(
                         color = if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp)
                     )
-                    if (list.isEmpty()) Text("—", color = MaterialTheme.colorScheme.outline)
+                    for (n in notes) {
+                        val label = il.family.hub.sched.DayNote(n.who, n.name, n.key).label()
+                        Card(
+                            Modifier.fillMaxWidth().padding(top = 4.dp).then(if (canEdit) Modifier.clickable { delNote = n } else Modifier),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                        ) { Text("📅 $label", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontWeight = FontWeight.Bold) }
+                    }
+                    if (list.isEmpty() && notes.isEmpty()) Text("—", color = MaterialTheme.colorScheme.outline)
                 }
                 items(list, key = { "o${it.key}" }) { o -> OccCard(o, today, canEdit) { editing = o } }
             }
@@ -549,6 +559,15 @@ fun WeekScreen(
     }
     }
 
+    delNote?.let { n ->
+        AlertDialog(
+            onDismissRequest = { delNote = null },
+            title = { Text("📅 " + n.name) },
+            text = { Text("אירוע של יום שלם (בלי שעה)" + if (n.key.startsWith("g_")) ", מ-Google Tasks. מחיקה כאן תסמן אותו כבוצע שם." else ".") },
+            confirmButton = { TextButton(onClick = { scope.launch(Dispatchers.IO) { ScheduleActions.deleteActivity(ctx, n) }; delNote = null }) { Text("מחיקה") } },
+            dismissButton = { TextButton(onClick = { delNote = null }) { Text("סגירה") } }
+        )
+    }
     wakeFor?.let { p ->
         WakeDialog(kidNames, p, activities) { wakeFor = null }
     }

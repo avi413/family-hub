@@ -12,6 +12,9 @@ const val SCHOOL = 2
 /** A holiday: startMin..endMin hold the first and last day (epoch days); who = "" for all children or names
  *  separated by commas; note holds "frames" (kindergarten closed) and/or "activities" (classes don't meet). */
 const val VACATION = 3
+/** A day item with no hours (a test, a party, report cards): startMin = endMin = the epoch day, who as usual.
+ *  Shown on that day only; never an occurrence, so no rides, reminders or clashes. Made from dated Google Tasks. */
+const val DAY = 4
 const val ALONE = "alone"
 /** No ride involved (private lesson at home, for example): the activity is only a reminder. */
 const val NONE = "none"
@@ -61,6 +64,17 @@ fun offOn(day: Long, person: String, what: String, activities: List<Activity>): 
 /** Holidays on a day (names). */
 fun holidaysOn(day: Long, activities: List<Activity>): List<String> =
     activities.filter { it.isVacation() && day >= it.startMin && day <= it.endMin }.map { it.name }
+
+/** A day item as shown: "who: title", or the title alone when it already names them. */
+data class DayNote(val who: String, val title: String, val key: String) {
+    fun label(): String =
+        if (isEveryoneName(who) || who.isBlank() || whoList(who).any { title.contains(it.trim(), ignoreCase = true) }) title else "$who: $title"
+}
+
+private fun isEveryoneName(w: String) = w.trim() == "כל המשפחה"
+
+fun dayEventsOn(day: Long, activities: List<Activity>): List<DayNote> =
+    activities.filter { it.kind == DAY && day >= it.startMin && day <= it.endMin }.map { DayNote(it.who, it.name, it.key) }
 
 fun occurrences(activities: List<Activity>, sessions: List<Session>, from: Long, to: Long): List<Occ> =
     rawOccurrences(activities, sessions, from, to).filter { o ->
