@@ -12,6 +12,9 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.net.wifi.p2p.WifiP2pManager
+import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceInfo
+import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceRequest
 import android.net.wifi.aware.AttachCallback
 import android.net.wifi.aware.DiscoverySessionCallback
 import android.net.wifi.aware.PeerHandle
@@ -288,10 +291,47 @@ fun RangeTestScreen(onClose: () -> Unit) {
             } catch (e: Exception) { sending[3] = "✗ ${e.message ?: "שגיאה"}" }
         }
 
+        // Wi-Fi Direct without connecting: each phone publishes a tiny service record (DNS-SD TXT) with its message,
+        // and phones searching nearby read it. No pairing, no "accept connection?" prompt. Updated every 5 seconds
+        // (each update is a new counter), searching restarted every 10 seconds (Android stops it after a while).
+        val p2p = if (caps.direct) ctx.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager else null
+        val p2pCh = p2p?.initialize(ctx, Looper.getMainLooper(), null)
+        var p2pSeq = 0
+        val noop = object : WifiP2pManager.ActionListener { override fun onSuccess() {}; override fun onFailure(reason: Int) {} }
+        if (p2p != null && p2pCh != null) try {
+            sending[4] = "⏳"
+            p2p.setDnsSdResponseListeners(p2pCh, { _, _, _ -> }, { _, txt, _ ->
+                txt["d"]?.let { d -> try { RangeProbe.decode(key, android.util.Base64.decode(d, android.util.Base64.NO_WRAP))?.let { record(it, 4, 0) } } catch (_: Exception) { } }
+            })
+            p2p.addServiceRequest(p2pCh, WifiP2pDnsSdServiceRequest.newInstance(), noop)
+        } catch (e: Exception) { sending[4] = "✗ ${e.message ?: "שגיאה"}" }
+        fun p2pPublish() {
+            if (p2p == null || p2pCh == null) return
+            p2pSeq = (p2pSeq + 1) and 0xFFFF
+            val d = android.util.Base64.encodeToString(RangeProbe.encode(key, 4, tag, p2pSeq, myLoc), android.util.Base64.NO_WRAP)
+            val info = WifiP2pDnsSdServiceInfo.newInstance("fh", "_fhrange._udp", mapOf("d" to d))
+            try {
+                p2p.clearLocalServices(p2pCh, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        p2p.addLocalService(p2pCh, info, object : WifiP2pManager.ActionListener {
+                            override fun onSuccess() { sending[4] = "✓" }
+                            override fun onFailure(reason: Int) { sending[4] = if (reason == WifiP2pManager.BUSY) "⏳" else "✗ קוד $reason" }
+                        })
+                    }
+                    override fun onFailure(reason: Int) {}
+                })
+            } catch (e: Exception) { sending[4] = "✗ ${e.message ?: "שגיאה"}" }
+        }
+        fun p2pSearch() { try { if (p2p != null && p2pCh != null) p2p.discoverServices(p2pCh, noop) } catch (_: Exception) { } }
+        var ticks = 0
+
         val bump = object : Runnable {
             override fun run() {
                 seq = (seq + 1) and 0xFFFF
                 for ((w, s) in sets) try { s.setAdvertisingData(data(w)) } catch (_: Exception) { }
+                if (ticks % 5 == 0) p2pPublish()
+                if (ticks % 10 == 0) p2pSearch()
+                ticks++
                 subSession?.let { ss ->
                     val msg = RangeProbe.encode(key, 3, tag, seq, myLoc)
                     for (peer in awarePeers) try { ss.sendMessage(peer, msgId++, msg) } catch (_: Exception) { }
@@ -307,6 +347,10 @@ fun RangeTestScreen(onClose: () -> Unit) {
             try { scanner?.stopScan(scanCb) } catch (_: Exception) { }
             for (cb in callbacks) try { advertiser?.stopAdvertisingSet(cb) } catch (_: Exception) { }
             try { awareSession?.close() } catch (_: Exception) { }
+            if (p2p != null && p2pCh != null) try {
+                p2p.clearLocalServices(p2pCh, noop); p2p.clearServiceRequests(p2pCh, noop); p2p.stopPeerDiscovery(p2pCh, noop)
+                if (android.os.Build.VERSION.SDK_INT >= 27) p2pCh.close()
+            } catch (_: Exception) { }
             try { fused.removeLocationUpdates(locCb) } catch (_: Exception) { }
         }
     }
@@ -340,7 +384,8 @@ fun RangeTestScreen(onClose: () -> Unit) {
                 }
                 Text(
                     "משדר: רגיל ${sending[1] ?: "—"}" + (if (caps.coded && caps.extended) " · ארוך ${sending[2] ?: "—"}" else "") +
-                        (if (caps.aware) " · Wi-Fi ${sending[3] ?: "—"}" else " · Wi-Fi: אין בטלפון הזה") +
+                        (if (caps.aware) " · Aware ${sending[3] ?: "—"}" else "") +
+                        (if (caps.direct) " · Wi-Fi ישיר ${sending[4] ?: "—"}" else "") +
                         "\nשומע: $heardAny מכשירי בלוטות' סביב · התקבלו $heardOther הודעות מהמשפחה",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -354,14 +399,15 @@ fun RangeTestScreen(onClose: () -> Unit) {
                     Card(shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("טלפון ${RangeProbe.tagText(t)}" + (dist?.let { " · ${it.toInt()} מ' ממני" } ?: ""), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                            for ((way, label) in listOf(1 to "בלוטות' רגיל", 2 to "בלוטות' לטווח ארוך", 3 to "Wi-Fi בין טלפונים")) {
+                            for ((way, label) in listOf(1 to "בלוטות' רגיל", 2 to "בלוטות' לטווח ארוך", 3 to "Wi-Fi Aware", 4 to "Wi-Fi ישיר")
+                                .filter { (w, _) -> (w != 3 || caps.aware) && (w != 4 || caps.direct) }) {
                                 val tr = p.ways[way]
                                 if (tr == null) { Text("$label: עוד לא נשמע", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); continue }
                                 val ago = ((tick - tr.lastAt) / 1000).coerceAtLeast(0)
-                                val live = ago <= 5
+                                val live = ago <= if (way == 4) 30 else 5
                                 Text(
                                     (if (live) "✓ " else "✗ ") + "$label: " + (if (live) "נשמע עכשיו" else "לא נשמע $ago שנ'") +
-                                        (if (way == 3) "" else " · אות ${tr.rssi}") + " · הגיעו ${tr.rate()}%" + (if (tr.farthest > 0) " · הכי רחוק ${tr.farthest.toInt()} מ'" else ""),
+                                        (if (way >= 3) "" else " · אות ${tr.rssi}") + " · הגיעו ${tr.rate()}%" + (if (tr.farthest > 0) " · הכי רחוק ${tr.farthest.toInt()} מ'" else ""),
                                     fontSize = 14.sp, color = if (live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                                 )
                             }
