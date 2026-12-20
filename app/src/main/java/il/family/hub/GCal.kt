@@ -254,6 +254,8 @@ object GCal {
             val from = LocalDate.now(ZONE).toEpochDay()
             val to = from + CAL_DAYS
             try {
+              // Never holds the lock for long: a stuck network call or write must not block the next sync.
+              val done = kotlinx.coroutines.withTimeoutOrNull(3 * 60_000L) {
                 val got = if (parent) imports.value.sumOf { importCal(ctx, t, it, me.name, from, to) } else 0
                 val put = if (export.value.isNotBlank()) exportTo(ctx, t, export.value, me.name, parent, from, to) else -1
                 val tasks = if (tasksOn.value) syncTasks(ctx, t, me.name, parent, from) else -1
@@ -261,8 +263,13 @@ object GCal {
                 say(ctx, "✓ סונכרן ב-$time" + (if (parent && imports.value.isNotEmpty()) " · $got אירועים מהיומן" else "") +
                     (if (put >= 0) " · $put אירועים ביומן שלך" else "") + if (tasks >= 0) " · $tasks משימות" else "")
                 updateWidgets(ctx)
+                true
+              }
+              if (done == null) say(ctx, "⚠ הסנכרון לקח יותר מדי זמן. ננסה שוב בעוד כמה דקות")
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                say(ctx, "הסנכרון נכשל: ${e.message}")
+                val offline = e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.ConnectException
+                if (offline) pr.edit().putLong("last", 0).apply()
+                say(ctx, if (offline) "⚠ אין אינטרנט כרגע. הסנכרון יחזור לבד כשיהיה חיבור" else "הסנכרון נכשל: ${e.message}")
             }
         }
     }
@@ -455,7 +462,8 @@ object GCal {
                     // An earlier version put dated tasks in the chat: take that copy away once.
                     val old = taskDocId(list, t.getString("id"))
                     if (old !in cleaned) {
-                        try { fam.collection("chat").document(old).delete().await() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                        // Not awaited: without internet a write waits for the network forever (and held the sync).
+                        try { fam.collection("chat").document(old).delete() } catch (_: Exception) { }
                         cleaned += old
                     }
                     continue
@@ -473,7 +481,7 @@ object GCal {
                         "text" to text.take(1000), "from" to Sync.deviceName(ctx), "at" to System.currentTimeMillis(), "kind" to "task",
                         "to" to who, "acks" to emptyMap<String, String>(), "claimedBy" to "", "doneBy" to "", "dueAt" to due,
                         "fromUid" to (Account.user()?.uid ?: ""), "gtask" to "$list|${t.getString("id")}"
-                    )).await()
+                    )).let { w -> kotlinx.coroutines.withTimeoutOrNull(15_000) { w.await() } } ?: continue
                     // A new task is announced like one written in the app (not the ones already there the first time).
                     if (!first) try { Push.deliver(ctx, ref.id) } catch (_: Exception) { }
                     linked++
