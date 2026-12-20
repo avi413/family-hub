@@ -31,6 +31,13 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
 - Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`.
+- **Every release goes through a pull request (owner's rule, Dec 2026). Never push to `main` directly.**
+  1. Work and commit on the `claude/...` branch.
+  2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
+     changes for the family, what to check on the phone. `pr-check.yml` compiles and runs the unit tests on it.
+  3. Merge only when the owner says to build/release ("תבנה") and the check passed; the merge to main builds and
+     publishes the version. Once the repo is private, put `[build]` in the merge commit title.
+  4. Tell the owner the version number after the build on main passes.
 - Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`.
 - Signing: fixed `app/debug.keystore` (public; see Security below). `applicationId` is `Il.family.hub` (capital I,
   must match Firebase). Kotlin package is `il.family.hub`. minSdk 26, target/compile 35.

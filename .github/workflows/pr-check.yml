@@ -1,0 +1,30 @@
+name: PR check
+
+# Every change reaches main through a pull request. Before it is merged, this checks that the app compiles and the
+# unit tests pass, so a broken build never becomes a version. Nothing is published here (that happens on main).
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Compile and unit tests
+        run: |
+          set +e
+          gradle compileLiteDebugKotlin testFullDebugUnitTest --no-daemon > build.log 2>&1
+          code=$?
+          grep -E "^e: |What went wrong|FAILED" -A1 build.log | head -40 | sed 's/%/%25/g' | while IFS= read -r l; do echo "::error::$l"; done
+          exit $code
