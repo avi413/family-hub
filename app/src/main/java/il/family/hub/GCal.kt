@@ -181,21 +181,27 @@ object GCal {
         p(ctx).edit().putString("cals", a.toString()).apply()
     }
 
+    // RFC 3339 needs the seconds (OffsetDateTime.toString drops ":00", and Google answers 400 Bad Request).
+    private val RFC = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")
+
     private fun rfc(day: Long, min: Int): String =
-        LocalDate.ofEpochDay(day).atStartOfDay(ZONE).plusMinutes(min.toLong()).toOffsetDateTime().toString()
+        LocalDate.ofEpochDay(day).atStartOfDay(ZONE).plusMinutes(min.toLong()).format(RFC)
 
     private fun localTime(day: Long, min: Int): String =
         LocalDateTime.of(LocalDate.ofEpochDay(day), java.time.LocalTime.of(min / 60, min % 60)).toString().let { if (it.length == 16) "$it:00" else it }
 
     /** Every event of a calendar in the window (recurring events expanded), page by page. */
-    private suspend fun events(token: String, cal: String, from: Long, to: Long, extra: String = ""): List<JSONObject>? {
+    private suspend fun events(token: String, cal: String, from: Long, to: Long, extra: String = ""): List<JSONObject> {
         val out = mutableListOf<JSONObject>()
         var page = ""
         do {
             val url = API + "calendars/${enc(cal)}/events?singleEvents=true&maxResults=250" +
                 "&timeMin=${enc(rfc(from, 0))}&timeMax=${enc(rfc(to + 1, 0))}$extra" + if (page.isNotEmpty()) "&pageToken=${enc(page)}" else ""
             val h = call(token, "GET", url)
-            if (h.code != 200) return null
+            if (h.code != 200) {
+                val name = calendars.value.firstOrNull { it.id == cal }?.name ?: cal
+                throw Exception("היומן \"$name\": ${errorOf(h)}")
+            }
             val o = JSONObject(h.body)
             o.optJSONArray("items")?.let { a -> for (i in 0 until a.length()) out += a.getJSONObject(i) }
             page = o.optString("nextPageToken")
@@ -250,7 +256,7 @@ object GCal {
     /** A calendar into the family schedule. Returns how many of its events are in the window. */
     private suspend fun importCal(ctx: Context, token: String, cal: String, me: String, from: Long, to: Long): Int {
         val db = AppDb.get(ctx)
-        val list = events(token, cal, from, to) ?: throw Exception("לא הצלחתי לקרוא יומן")
+        val list = events(token, cal, from, to)
         val members = db.members().everything()
         val names = members.map { it.name }
         val parents = members.filter { it.role == "parent" }.map { it.name.trim() }.toSet()
@@ -334,9 +340,9 @@ object GCal {
         val want = occurrences(db.activities().everything(), db.sessions().everything(), from, to)
             .filter { calRelevant(it, me, parent, children) && calTagOf(it.activity.key) !in mine }
             .map { calOut(it) }.associateBy { it.id }
-        val have = (events(token, cal, from, to, "&showDeleted=true&privateExtendedProperty=${enc("fh=1")}")
-            ?: throw Exception("לא הצלחתי לקרוא את היומן שבוחרים לכתוב אליו")).associateBy { it.getString("id") }
+        val have = events(token, cal, from, to, "&showDeleted=true&privateExtendedProperty=${enc("fh=1")}").associateBy { it.getString("id") }
         var errors = 0
+        var firstError = ""
         for ((id, o) in want) {
             val ex = have[id]
             if (ex != null && ex.optString("status") != "cancelled" && mark(ex, "h") == o.hash) continue
@@ -348,14 +354,14 @@ object GCal {
                 .put("extendedProperties", JSONObject().put("private", JSONObject().put("fh", "1").put("h", o.hash).put("by", by)))
             var h = if (ex == null) call(token, "POST", API + "calendars/${enc(cal)}/events", body) else null
             if (h == null || h.code == 409) h = call(token, "PUT", API + "calendars/${enc(cal)}/events/${enc(id)}", body)
-            if (h.code !in 200..299) errors++
+            if (h.code !in 200..299) { errors++; if (firstError.isEmpty()) firstError = errorOf(h) }
         }
         // An event the app wrote that no longer concerns this person (deleted, cancelled or moved): only its writer removes it.
         for ((id, ex) in have) {
             if (id in want || ex.optString("status") == "cancelled" || mark(ex, "by") != byMe) continue
             call(token, "DELETE", API + "calendars/${enc(cal)}/events/${enc(id)}")
         }
-        if (errors > 0) throw Exception("$errors אירועים לא נכתבו ליומן")
+        if (errors > 0) throw Exception("$errors אירועים לא נכתבו ליומן ($firstError)")
         return want.size
     }
 }
