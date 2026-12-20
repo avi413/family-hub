@@ -1,5 +1,8 @@
 package il.family.hub
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -68,24 +72,28 @@ fun OfflineBar(onFamily: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { online = Sos.online(ctx); now = System.currentTimeMillis(); delay(3_000) } }
     if (online) return
     val near = remember(heard, peers, now) { nearNow(now) }
+    var open by remember { mutableStateOf(false) }
+    // One slim line by default (the chat needs the room); a tap opens the quick buttons.
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1F3A5A)), shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1F3A5A)), shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clickable { open = !open }
     ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(linkLine(false, near), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text("אפשר לכתוב כרגיל. מתחת לכל הודעה כתוב לאן היא הגיעה.", color = Color.White, fontSize = 12.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                for ((kind, label) in listOf("ok" to "✅ אני בסדר", "help" to "🆘 צריך עזרה", "ask" to "📍 איפה כולם")) {
-                    TextButton(onClick = {
-                        sent = "✓ נשלח"
-                        scope.launch { if (Sos.mode.value == "off") { Sos.autoRun = true; Sos.start(ctx, full = false) }; Sos.send(ctx, kind) }
-                    }) { Text(label, color = Color.White, fontSize = 13.sp) }
-                }
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(linkLine(false, near), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 2)
+                Text(if (sent.isNotEmpty()) sent else if (open) "▴" else "▾", color = Color.White, fontSize = 13.sp)
             }
-            Row {
-                TextButton(onClick = onFamily) { Text("👨‍👩‍👧 איפה כל אחד ←", color = Color.White, fontSize = 13.sp) }
-                if (sent.isNotEmpty()) Text(sent, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+            if (open) {
+                Text("כותבים כרגיל. מתחת לכל הודעה כתוב לאן היא הגיעה.", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    for ((kind, label) in listOf("ok" to "✅ אני בסדר", "help" to "🆘 צריך עזרה", "ask" to "📍 איפה כולם")) {
+                        TextButton(onClick = {
+                            sent = "✓ נשלח"
+                            scope.launch { if (Sos.mode.value == "off") { Sos.autoRun = true; Sos.start(ctx, full = false) }; Sos.send(ctx, kind) }
+                        }) { Text(label, color = Color.White, fontSize = 13.sp) }
+                    }
+                    TextButton(onClick = onFamily) { Text("👨‍👩‍👧 איפה כל אחד", color = Color.White, fontSize = 13.sp) }
+                }
             }
         }
     }
