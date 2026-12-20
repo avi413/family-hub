@@ -1,0 +1,39 @@
+name: Desktop app
+
+# The computer app (desktop/) is a web page installed as an app from Edge or Chrome. It is published to GitHub Pages
+# of the public releases repo (branch gh-pages), with the same RELEASES_TOKEN as the APKs. Takes a few seconds.
+# One-time setup by the owner: family-hub-releases → Settings → Pages → Deploy from a branch → gh-pages / (root).
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish to GitHub Pages of family-hub-releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          REPO: ${{ github.repository_owner }}/family-hub-releases
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::RELEASES_TOKEN is not set: the desktop app was not published"; exit 0; fi
+          url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if ! git clone -q --depth 1 --branch gh-pages "$url" site 2>/dev/null; then
+            mkdir site && git -C site init -q -b gh-pages && git -C site remote add origin "$url"
+          fi
+          find site -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r desktop/. site/
+          sed -i "s/__VERSION__/${{ github.run_number }}/g" site/index.html site/sw.js
+          touch site/.nojekyll
+          cd site
+          git add -A
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "Desktop app ${{ github.run_number }}"
+          git push -q origin gh-pages || { echo "::error::Push to $REPO failed. The token needs Contents: Read and write on that repo."; exit 1; }
+          echo "Published: https://${{ github.repository_owner }}.github.io/family-hub-releases/" >> "$GITHUB_STEP_SUMMARY"

@@ -196,6 +196,22 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   notes `fh:<chat id>` (map in prefs `tasks_out`); import skips notes starting "fh:".
 - Runs from `ActivityReminderWorker` (15 min) and `MainActivity.onStart`, at most every 10 minutes (`GCal.sync`).
 
+## Computer app (`desktop/`)
+- Owner's call (Dec 2026): a child who sits at the PC all day should get the family's messages there. A web page
+  installed as an app from Edge/Chrome (PWA: `index.html`, `app.js`, `style.css`, `sw.js`, manifest), not a Windows
+  installer (no SmartScreen warnings, updates itself). Firebase JS SDK 11 from gstatic, the same public project
+  settings as `google-services.json`, anonymous sign-in.
+- Paired like the TV: it shows a 6-digit code in `_pairing/codes`, the admin types it in Settings → "מסך משפחתי
+  (טלוויזיה)" → viewer access. Then "של מי המחשב?" (members list) → localStorage `fh_me`; family in `fh_family`.
+  The rules let any member write in the chat, so the computer sends messages, takes tasks and marks them done
+  (`from` = the chosen person), and calls the push script like the phones.
+- Shows: my day from `config/week` (slots, rides, tomorrow, family now), my open tasks (to me or everyone), the chat
+  (voice clips play), a full-screen ring for a call to me ("אני בא/ה", "עוד 5 דקות"). Notifications via the service
+  worker while the window is open or minimized (no web push yet: closing the window stops them); a reminder 15 min
+  before my own activities and rides; unread count on the app badge.
+- Published by `.github/workflows/desktop.yml` to the gh-pages branch of `family-hub-releases` (RELEASES_TOKEN) →
+  `https://<owner>.github.io/family-hub-releases/`. The owner enables Pages there once (branch gh-pages, root).
+
 ## AI agents (MCP connector, `mcp/`)
 - Owner's goal: Claude, Claude Duet (and other agents that speak MCP, e.g. Meta Muse, ChatGPT dots) can read the family
   and add things. One remote MCP server on Cloudflare Workers (free), `mcp/src/index.ts` + `firebase.ts` + `mcp.ts`.
