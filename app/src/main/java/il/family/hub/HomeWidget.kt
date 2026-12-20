@@ -56,7 +56,12 @@ private val HCard = Color(0xFF1E2735)
 
 /** A row under the clock: a colored pill for the next plans, an amber one for something that needs attention. */
 private data class HLine(val text: String, val warn: Boolean = false, val time: String = "", val who: String = "", val color: Color = HCard)
-private data class HData(val date: String, val temp: String, val icon: String, val range: String, val place: String, val lines: List<HLine>, val note: String)
+/** A counter under the clock (open tasks, parcels to collect, vouchers about to expire); a tap opens its tab. */
+private data class HChip(val text: String, val tab: Int, val warn: Boolean = false)
+private data class HData(
+    val date: String, val temp: String, val icon: String, val range: String, val place: String,
+    val chips: List<HChip>, val lines: List<HLine>, val note: String
+)
 
 /**
  * A home-screen widget that replaces the phone's clock and weather widgets: time, date, weather, and under them what
@@ -85,10 +90,29 @@ class HomeWidget : GlanceAppWidget() {
         val open = board.rides.count { it.driver.isBlank() && it.time >= nowMin }
         if (open > 0) lines += HLine("⚠ $open הסעות בלי נהג", true)
         if (prefs.getInt("latest_build", 0) > Updater.current) lines += HLine("🎁 יש גרסה חדשה של האפליקציה", true)
-        val tasks = try { org.json.JSONArray(prefs.getString("open_tasks", "[]")).length() } catch (_: Exception) { 0 }
+        if (parcelsSoon > 0) lines += HLine("📦 $parcelsSoon חבילות לאיסוף עד מחר", true)
+        birthdays.forEach { lines += HLine("🎂 יום הולדת ל${it.name}", color = HAmber) }
+        // Counters that are always visible, so a long list of plans never hides them.
+        val now = System.currentTimeMillis()
+        val day = 24 * 3_600_000L
+        val me = Alerts.me(context)?.name.orEmpty()
+        val tasks = try {
+            val arr = org.json.JSONArray(prefs.getString("open_tasks", "[]"))
+            (0 until arr.length()).map { arr.getJSONObject(it) }
+        } catch (_: Exception) { emptyList() }
+        val mine = if (me.isBlank()) 0 else tasks.count { t -> t.optString("owner").split(',').any { it.trim() == me } }
+        val money = !Access.secure(context) || Role.of(prefs.getString("role", null)).canSeeMoney()
+        val parcels = if (money) db.deliveries().waiting() else emptyList()
+        val parcelsSoon = parcels.count { it.deadline != null && it.deadline - now < 2 * day }
+        val expiring = if (money) db.coupons().active().count { it.expiry != null && it.expiry > now && it.expiry - now < 7 * day } else 0
+        val chips = buildList {
+            if (tasks.isNotEmpty()) add(HChip("📌 ${tasks.size} משימות" + if (mine > 0) " · $mine שלי" else "", 2, mine > 0))
+            if (parcels.isNotEmpty()) add(HChip("📦 ${parcels.size} לאיסוף", 4, parcelsSoon > 0))
+            if (expiring > 0) add(HChip("🎟 $expiring פג השבוע", 3, true))
+        }
+        val birthdays = db.birthdays().everything().filter { il.family.hub.sched.nextBirthday(it.month, it.day, today) == today }
         val colorOf = board.people.withIndex().associate { (i, p) -> p to Tv.people[i % Tv.people.size] }
         for (r in departures(board).filter { it.doneAt > nowMin }.take(6)) lines += HLine(r.what, time = hm(r.time), who = r.who, color = colorOf[r.who] ?: HSky)
-        if (tasks > 0) lines += HLine("📌 $tasks משימות פתוחות", color = HCard)
         val tip = w?.let { tips(board, it, nowMin) }?.firstOrNull { it.key !in WeatherRepo.hidden.value }
         val brief = if (prefs.getLong("brief_text_day", -1) == today) prefs.getString("brief_text", "").orEmpty() else ""
         val note = brief.ifBlank { tip?.let { "${it.icon} ${it.text}" }.orEmpty() }
@@ -98,7 +122,7 @@ class HomeWidget : GlanceAppWidget() {
         val data = HData(
             date = "יום ${DAY_NAMES[weekdayOf(today)]}, ${d.dayOfMonth} ב" + java.time.format.TextStyle.FULL.let { d.month.getDisplayName(it, java.util.Locale("he")) },
             temp = w?.let { deg(it.nowTemp) }.orEmpty(), icon = w?.let { wxIcon(it.nowCode) }.orEmpty(),
-            range = wd?.let { "${deg(it.min)} / ${deg(it.max)}" }.orEmpty(), place = w?.place.orEmpty(), lines = lines, note = note
+            range = wd?.let { "${deg(it.min)} / ${deg(it.max)}" }.orEmpty(), place = w?.place.orEmpty(), chips = chips, lines = lines, note = note
         )
         provideContent { HomeContent(data) }
     }
@@ -109,7 +133,8 @@ private fun HomeContent(d: HData) {
     val ctx = LocalContext.current
     val size = LocalSize.current
     val noteRoom = if (d.note.isNotBlank() && size.height >= 200.dp) 1 else 0
-    val fit = maxOf(1, ((size.height.value - 150f - noteRoom * 56f) / 34f).toInt())
+    val chipRoom = if (d.chips.isNotEmpty()) 34f else 0f
+    val fit = maxOf(1, ((size.height.value - 150f - chipRoom - noteRoom * 56f) / 34f).toInt())
     Column(
         GlanceModifier.fillMaxSize().background(HBg).cornerRadius(28.dp).padding(10.dp)
             .clickable(actionStartActivity(Intent(ctx, MainActivity::class.java).putExtra("tab", 0)))
@@ -136,6 +161,21 @@ private fun HomeContent(d: HData) {
             }
         }
         Spacer(GlanceModifier.height(8.dp))
+        if (d.chips.isNotEmpty()) {
+            Row(GlanceModifier.fillMaxWidth()) {
+                d.chips.forEachIndexed { i, c ->
+                    if (i > 0) Spacer(GlanceModifier.width(4.dp))
+                    Text(
+                        c.text, maxLines = 1,
+                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (c.warn) HDark else HInk),
+                        modifier = GlanceModifier.defaultWeight().height(28.dp).background(if (c.warn) Color(0xFFFFB74D) else HCard)
+                            .cornerRadius(14.dp).padding(horizontal = 8.dp, vertical = 6.dp)
+                            .clickable(actionStartActivity(Intent(ctx, MainActivity::class.java).putExtra("tab", c.tab)))
+                    )
+                }
+            }
+            Spacer(GlanceModifier.height(6.dp))
+        }
         for (l in d.lines.take(fit)) {
             val bg = if (l.warn) Color(0xFFFFB74D) else l.color
             Row(
