@@ -377,10 +377,10 @@ object Sos {
     @Volatile var screenOpen = false
 
     /** Walkie-talkie: a short recording to the whole family, on every channel (nearby phones, and the chat when online). */
-    suspend fun sendVoice(ctx: Context, file: java.io.File, sec: Int): SosMsg? {
+    suspend fun sendVoice(ctx: Context, file: java.io.File, sec: Int, label: String = "🎙 הודעה קולית"): SosMsg? {
         load(ctx)
         if (file.length() !in 1..Voice.MESH_MAX_BYTES) return null
-        val m = mine(ctx, "voice", "🎙 הודעה קולית (${Voice.len(sec)})").copy(audio = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
+        val m = mine(ctx, "voice", "$label (${Voice.len(sec)})").copy(audio = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
         router.first(m.id)
         record(ctx, m)
         Mesh.broadcast(m)

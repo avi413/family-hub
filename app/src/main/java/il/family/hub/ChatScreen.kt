@@ -88,6 +88,7 @@ fun ChatScreen(members: List<Member>) {
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp)) { ScreenTitle("צ'אט משפחה", "לחיצה ארוכה על הודעה: עריכה, מחיקה או משימה") }
+        OfflineBar(onFamily = { Nav.tab = 99 })
         if (!inFamily) {
             EmptyState("💬", "קודם מחברים את המשפחה", "הגדרות ← החשבון שלי")
             return@Column
@@ -264,7 +265,8 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                         if (m.kind == "remind" && m.forMe(me)) TextButton(onClick = { bgScope.launch { FamilyChat.ack(ctx, m.id, "done") } }) { Text("✓ בוצע", color = fg) }
                     }
                 }
-                Text((if (m.via == "agent") "🤖 דרך סוכן AI · " else if (m.via == "mesh") "📡 נשלח בלי קליטה · " else "") + timeOf(m.at) + if (m.editedAt > 0) " · נערך" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val acks by Sos.acks.collectAsState()
+                Text((if (m.via == "agent") "🤖 דרך סוכן AI · " else if (m.via == "mesh") (if (mine) "📡 בלי קליטה · " + deliveryLine(acks[m.id].orEmpty()) + " · " else "📡 נשלח בלי קליטה · ") else "") + timeOf(m.at) + if (m.editedAt > 0) " · נערך" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
