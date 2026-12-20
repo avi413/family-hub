@@ -256,6 +256,11 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 BigButton("🆘", "צריך עזרה", "שולח לכולם התראה דחופה עם המיקום שלך", HelpBg, locked("help")) { say("help") }
                 BigButton("📍", "איפה כולם?", "כל טלפון במשפחה יענה עם המיקום שלו", Color(0xFF1F4E79), locked("ask")) { say("ask") }
                 if (sent.isNotEmpty()) Text(sent, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(text, { text = it.take(200) }, placeholder = { Text("הודעה קצרה (איפה אני, מה קורה)") }, modifier = Modifier.weight(1f), maxLines = 3)
+                    Spacer(Modifier.width(8.dp))
+                    Button(enabled = text.isNotBlank(), onClick = { say("msg", text); text = "" }) { Text("שליחה") }
+                }
                 val last = msgs.lastOrNull { it.who.equals(me, true) && it.kind in setOf("ok", "help", "ask", "start", "msg", "voice") && now - it.at < 6 * 3_600_000L }
                 if (last != null) TrackCard(last, acks[last.id].orEmpty(), people, online, peers.size, now, onSms = { name -> if (!Sos.smsTo(ctx, last, name)) sent = "אין מספר שמור ל$name" }, onSmsParents = { if (!Sos.sms(ctx, last)) sent = "לא נמצאה אפליקציית הודעות" }, onShare = { if (!Sos.shareOut(ctx, last)) sent = "אין אפליקציה לשיתוף" })
                 Text("המשפחה", fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -271,13 +276,8 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 }
                 if (heading == null) Text("לטלפון אין מצפן: הכיוון מחושב לפי הצפון.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                TextButton(onClick = { more = !more }, modifier = Modifier.fillMaxWidth()) { Text(if (more) "פחות ▴" else "עוד אפשרויות: הודעה, קשר קולי, יציאה משפחתית, תגים ▾") }
+                TextButton(onClick = { more = !more }, modifier = Modifier.fillMaxWidth()) { Text(if (more) "פחות ▴" else "עוד אפשרויות: קשר קולי, יציאה משפחתית, נקודת מפגש, תגים ▾") }
                 if (more) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(text, { text = it.take(200) }, placeholder = { Text("הודעה קצרה (איפה אני, מה קורה)") }, modifier = Modifier.weight(1f), maxLines = 3)
-                    Spacer(Modifier.width(8.dp))
-                    Button(enabled = text.isNotBlank(), onClick = { say("msg", text); text = "" }) { Text("שליחה") }
-                }
                 // Walkie-talkie: works phone to phone with no internet or cell service.
                 WalkieTalkieButton { sent = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
