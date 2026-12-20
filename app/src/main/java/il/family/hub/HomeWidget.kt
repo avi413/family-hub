@@ -5,7 +5,6 @@ import android.content.Intent
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -68,9 +67,8 @@ private data class HData(
  * the family needs to know (rides with no driver, tasks, the morning summary, a new app version, the next plans).
  */
 class HomeWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(
-        setOf(DpSize(250.dp, 180.dp), DpSize(250.dp, 260.dp), DpSize(320.dp, 340.dp))
-    )
+    // The real size, so as many plans fit as the space allows (fixed sizes left a tall widget half empty).
+    override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val db = AppDb.get(context)
@@ -102,17 +100,28 @@ class HomeWidget : GlanceAppWidget() {
         val money = !Access.secure(context) || Role.of(prefs.getString("role", null)).canSeeMoney()
         val parcels = if (money) db.deliveries().waiting() else emptyList()
         val parcelsSoon = parcels.count { it.deadline != null && it.deadline - now < 2 * day }
-        val expiring = if (money) db.coupons().active().count { it.expiry != null && it.expiry > now && it.expiry - now < 7 * day } else 0
+        val vouchers = if (money) db.coupons().active().filter { it.expiry == null || it.expiry > now } else emptyList()
+        val expiring = vouchers.count { it.expiry != null && it.expiry - now < 7 * day }
+        // Always shown, also at zero, so "nothing waiting" is clear and not mistaken for something missing.
         val chips = buildList {
-            if (tasks.isNotEmpty()) add(HChip("📌 ${tasks.size} משימות" + if (mine > 0) " · $mine שלי" else "", 2, mine > 0))
-            if (parcels.isNotEmpty()) add(HChip("📦 ${parcels.size} לאיסוף", 4, parcelsSoon > 0))
-            if (expiring > 0) add(HChip("🎟 $expiring פג השבוע", 3, true))
+            add(HChip(if (tasks.isEmpty()) "📌 אין משימות" else "📌 ${tasks.size} משימות" + if (mine > 0) " · $mine שלי" else "", 2, mine > 0))
+            if (money) {
+                add(HChip(if (parcels.isEmpty()) "📦 אין חבילות" else "📦 ${parcels.size} לאיסוף", 4, parcelsSoon > 0))
+                add(HChip(if (expiring > 0) "🎟 $expiring פג השבוע" else "🎟 ${vouchers.size} שוברים", 3, expiring > 0))
+            }
         }
         val birthdays = db.birthdays().everything().filter { il.family.hub.sched.nextBirthday(it.month, it.day, today) == today }
         if (parcelsSoon > 0) lines += HLine("📦 $parcelsSoon חבילות לאיסוף עד מחר", true)
         birthdays.forEach { lines += HLine("🎂 יום הולדת ל${it.name}", color = HAmber) }
         val colorOf = board.people.withIndex().associate { (i, p) -> p to Tv.people[i % Tv.people.size] }
-        for (r in departures(board).filter { it.doneAt > nowMin }.take(6)) lines += HLine(r.what, time = hm(r.time), who = r.who, color = colorOf[r.who] ?: HSky)
+        for (r in departures(board).filter { it.doneAt > nowMin }.take(12)) {
+            // Something already going on shows until when, not a start time that has passed.
+            val going = !r.pickup && r.time <= nowMin
+            lines += HLine(
+                if (going) "${r.what} · עד ${hm(r.end)}" else r.what,
+                time = if (going) "עכשיו" else hm(r.time), who = r.who, color = colorOf[r.who] ?: HSky
+            )
+        }
         val tip = w?.let { tips(board, it, nowMin) }?.firstOrNull { it.key !in WeatherRepo.hidden.value }
         val brief = if (prefs.getLong("brief_text_day", -1) == today) prefs.getString("brief_text", "").orEmpty() else ""
         val note = brief.ifBlank { tip?.let { "${it.icon} ${it.text}" }.orEmpty() }
