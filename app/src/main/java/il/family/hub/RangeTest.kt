@@ -169,6 +169,11 @@ fun RangeTestScreen(onClose: () -> Unit) {
     var tick by remember { mutableLongStateOf(0L) }
     var running by remember { mutableStateOf(true) }
     var problem by remember { mutableStateOf("") }
+    // What the radio is doing, so a screenshot tells why two phones do not see each other.
+    var heardAny by remember { mutableIntStateOf(0) }
+    var heardOurs by remember { mutableIntStateOf(0) }
+    var heardOther by remember { mutableIntStateOf(0) }
+    val sending = remember { androidx.compose.runtime.mutableStateMapOf<Int, String>() }
     val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
     var batStart by remember { mutableIntStateOf(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)) }
     var startAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -191,10 +196,13 @@ fun RangeTestScreen(onClose: () -> Unit) {
 
         // Listen to everything: ordinary and long-range broadcasts.
         val scanner = adapter.bluetoothLeScanner
+        val addrs = HashSet<String>()
         val scanCb = object : ScanCallback() {
             override fun onScanResult(type: Int, r: ScanResult) {
+                if (addrs.add(r.device.address)) heardAny = addrs.size
                 val h = RangeProbe.decode(key, r.scanRecord?.getManufacturerSpecificData(RangeProbe.COMPANY)) ?: return
-                if (h.tag == tag) return
+                if (h.tag == tag) { heardOurs++; return }
+                heardOther++
                 val p = peers.getOrPut(h.tag) { Peer() }
                 if (h.lat != null && h.lon != null) { p.lat = h.lat; p.lon = h.lon; p.posAt = System.currentTimeMillis() }
                 val me = myLoc
@@ -205,10 +213,14 @@ fun RangeTestScreen(onClose: () -> Unit) {
             }
             override fun onScanFailed(errorCode: Int) { problem = "ההאזנה נכשלה (קוד $errorCode)" }
         }
-        val filter = ScanFilter.Builder().setManufacturerData(RangeProbe.COMPANY, byteArrayOf('F'.code.toByte(), 'H'.code.toByte()), byteArrayOf(-1, -1)).build()
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setLegacy(false)
-            .setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED).build()
-        try { scanner?.startScan(listOf(filter), settings, scanCb) } catch (e: Exception) { problem = "ההאזנה נכשלה: ${e.message}" }
+        // No hardware filter: some phones' filters drop these broadcasts. The screen is on, so an open scan is allowed,
+        // and every packet is checked here. Long-range listening needs extended scanning; else ordinary only.
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).apply {
+            if (caps.extended) setLegacy(false).setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
+        }.build()
+        try { scanner?.startScan(emptyList<ScanFilter>(), settings, scanCb) } catch (e: Exception) {
+            try { scanner?.startScan(scanCb) } catch (e2: Exception) { problem = "ההאזנה נכשלה: ${e2.message}" }
+        }
 
         // Shout on each way this phone has, once a second with a new counter and position.
         val advertiser = adapter.bluetoothLeAdvertiser
@@ -225,11 +237,12 @@ fun RangeTestScreen(onClose: () -> Unit) {
                 }.build()
             val cb = object : AdvertisingSetCallback() {
                 override fun onAdvertisingSetStarted(set: AdvertisingSet?, txPower: Int, status: Int) {
-                    if (set != null && status == ADVERTISE_SUCCESS) sets[way] = set
-                    else problem = "השידור ${if (way == 2) "לטווח ארוך" else "הרגיל"} לא התחיל (קוד $status)"
+                    if (set != null && status == ADVERTISE_SUCCESS) { sets[way] = set; sending[way] = "✓" }
+                    else { sending[way] = "✗ קוד $status"; problem = "השידור ${if (way == 2) "לטווח ארוך" else "הרגיל"} לא התחיל (קוד $status)" }
                 }
             }
             callbacks += cb
+            sending[way] = "⏳"
             try { advertiser?.startAdvertisingSet(params, data(way), null, null, null, cb) } catch (e: Exception) { problem = "השידור נכשל: ${e.message}" }
         }
         val handler = android.os.Handler(Looper.getMainLooper())
@@ -278,6 +291,11 @@ fun RangeTestScreen(onClose: () -> Unit) {
                         )
                     }
                 }
+                Text(
+                    "משדר: רגיל ${sending[1] ?: "—"}" + (if (caps.coded && caps.extended) " · ארוך ${sending[2] ?: "—"}" else "") +
+                        "\nשומע: $heardAny מכשירי בלוטות' סביב · טלפונים במשפחה $heardOther",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 if (!allowed) Button(onClick = { ask.launch(Sos.meshPermissions()) }) { Text("אישור בלוטות' ומיקום") }
                 if (problem.isNotEmpty()) Text("❗ $problem", color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
 
