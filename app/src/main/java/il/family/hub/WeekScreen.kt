@@ -3,6 +3,7 @@ package il.family.hub
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -190,7 +191,123 @@ private fun ActivityDialog(
     val ctx = LocalContext.current
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var who by remember { mutableStateOf(initial?.who ?: "") }
-    var kind by remember { mutableIntStateOf(initial?.kind ?: FIXED) }
+    // A new item starts as a one-time event (the common case); a weekly class is one tap away.
+    var kind by remember { mutableIntStateOf(initial?.kind ?: FLEX) }
+    var otherWho by remember { mutableStateOf(whoList(initial?.who ?: "").any { n -> n != EVERYONE && known.none { it.equals(n, true) } }) }
+    var weekday by remember { mutableIntStateOf(initial?.weekday ?: 0) }
+    var start by remember { mutableIntStateOf(initial?.startMin ?: 16 * 60) }
+    var end by remember { mutableIntStateOf(initial?.endMin ?: 17 * 60) }
+    var place by remember { mutableStateOf(initial?.place ?: "") }
+    var drop by remember { mutableStateOf(initial?.defDrop ?: "") }
+    var pickup by remember { mutableStateOf(initial?.defPickup ?: "") }
+    var date by remember { mutableStateOf(LocalDate.now().toEpochDay()) }
+    var walk by remember { mutableStateOf(initial?.walk ?: false) }
+    val editing = initial != null
+    // A parent's own day (work, a workout) needs no ride unless somebody is asked: start from "no ride needed".
+    val adults = parents.ifEmpty { listOf("אבא", "אמא") }
+    val parentOnly = whoList(who).let { l -> l.isNotEmpty() && who.trim() != EVERYONE && l.all { n -> adults.any { it.equals(n, true) } } }
+    var autoNone by remember { mutableStateOf(false) }
+    LaunchedEffect(parentOnly) {
+        if (parentOnly && !wantsRide(drop) && !wantsRide(pickup)) { drop = NONE; pickup = NONE; walk = false; autoNone = true }
+        else if (!parentOnly && autoNone) { drop = ""; pickup = ""; autoNone = false }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text(if (editing) "עריכת פעילות" else "פעילות או אירוע חדש") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Step("1", "מה?")
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it }, placeholder = { Text("למשל: חוג כדורגל, יום הולדת, רופא") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                // A few suggestions only: while typing, the matching names; otherwise the most used ones.
+                if (!editing) {
+                    val q = name.trim()
+                    val picks = (if (q.isEmpty()) names else names.filter { it.contains(q, true) && !it.equals(q, true) }).take(4)
+                    if (picks.isNotEmpty()) Chips(picks.map { it to it }, name) { name = it }
+                }
+
+                Step("2", "מי?")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val everyone = who.trim() == EVERYONE
+                    val chosen = whoList(who).filter { it != EVERYONE }
+                    for (n in known) {
+                        val on = chosen.any { it.equals(n, true) }
+                        FilterChip(
+                            selected = on,
+                            onClick = { who = (if (on) chosen.filterNot { it.equals(n, true) } else chosen + n).joinToString(", ") },
+                            label = { Text(n) }
+                        )
+                    }
+                    FilterChip(selected = everyone, onClick = { who = if (everyone) "" else EVERYONE }, label = { Text("👨‍👩‍👧‍👦 כולם") })
+                    if (!otherWho) AssistChip(onClick = { otherWho = true }, label = { Text("+ מישהו אחר") })
+                }
+                if (otherWho) OutlinedTextField(
+                    value = who, onValueChange = { who = it }, label = { Text("שמות, מופרדים בפסיק") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+
+                Step("3", "מתי?")
+                if (!editing) {
+                    Chips(listOf("פעם אחת" to FLEX.toString(), "כל שבוע" to FIXED.toString()), kind.toString()) { kind = it.toInt() }
+                }
+                if (kind == FIXED) {
+                    Chips(DAY_NAMES.mapIndexed { i, d -> d to i.toString() }, weekday.toString()) { weekday = it.toInt() }
+                } else if (!editing) {
+                    OutlinedButton(onClick = { pickDate(ctx, date) { date = it } }) { Text("📅 " + dayLabel(date)) }
+                }
+                TimeRow(start, end, { start = it }, { end = it })
+                PersonPicker("מי מביא", drop, known, parents) { drop = it }
+                PersonPicker("מי אוסף", pickup, known, parents) { pickup = it }
+                OutlinedTextField(
+                    value = note, onValueChange = { note = it }, label = { Text("הערה") },
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = cancelled, onCheckedChange = { cancelled = it })
+                    Text("המופע בוטל")
+                }
+                Row {
+                    if (o.activity.kind == FLEX || o.session != null) {
+                        TextButton(onClick = { onRemove(o.session) }) {
+                            Text(if (o.activity.kind == FLEX) "מחק מופע" else "החזר לברירת מחדל")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                onSave(
+                    Session(
+                        key = o.key, activityKey = o.activity.key, date = o.date, startMin = start, endMin = end,
+                        dropoff = drop, pickup = pickup, note = note.trim(), cancelled = cancelled
+                    )
+                )
+            }) { Text("שמירה") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
+    )
+}
+
+/**
+ * Create a new activity (or a new session of a flexible one), or edit an existing activity when [initial] is given.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActivityDialog(
+    initial: Activity?, names: List<String>, known: List<String>, parents: List<String>, onDismiss: () -> Unit,
+    onCreate: (name: String, who: String, kind: Int, weekday: Int, start: Int, end: Int, place: String, drop: String, pickup: String, date: Long, walk: Boolean) -> Unit,
+    onUpdate: (Activity) -> Unit, onDelete: (Activity) -> Unit
+) {
+    val ctx = LocalContext.current
+    var name by remember { mutableStateOf(initial?.name ?: "") }
+    var who by remember { mutableStateOf(initial?.who ?: "") }
+    // A new item starts as a one-time event (the common case); a weekly class is one tap away.
+    var kind by remember { mutableIntStateOf(initial?.kind ?: FLEX) }
+    var otherWho by remember { mutableStateOf(whoList(initial?.who ?: "").any { n -> n != EVERYONE && known.none { it.equals(n, true) } }) }
     var weekday by remember { mutableIntStateOf(initial?.weekday ?: 0) }
     var start by remember { mutableIntStateOf(initial?.startMin ?: 16 * 60) }
     var end by remember { mutableIntStateOf(initial?.endMin ?: 17 * 60) }
@@ -246,11 +363,12 @@ private fun ActivityDialog(
                     OutlinedButton(onClick = { pickDate(ctx, date) { date = it } }) { Text(dayLabel(date)) }
                 }
                 TimeRow(start, end, { start = it }, { end = it })
+                Step("4", "איך מגיעים?")
                 TravelSection(
                     name, place, drop, pickup, known, parents,
                     if (kind == FIXED) "מי מביא (ברירת מחדל)" else "מי מביא", if (kind == FIXED) "מי אוסף (ברירת מחדל)" else "מי אוסף",
                     onPlace = { place = it }, onDrop = { drop = it; autoNone = false }, onPickup = { pickup = it; autoNone = false },
-                    parentOnly = parentOnly, walk = walk, onWalk = { walk = it }
+                    parentOnly = parentOnly, walk = walk, onWalk = { walk = it }, showTitle = false
                 )
                 if (editing) {
                     TextButton(onClick = { onDelete(initial!!) }) {
@@ -278,6 +396,18 @@ private fun ActivityDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
     )
+}
+
+/** A numbered step title in a form, so a long form reads as four short questions. */
+@Composable
+private fun Step(n: String, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        Text(
+            n, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape).padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+        Text("  $title", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -464,7 +594,18 @@ fun WeekScreen(
     val whoNames = remember(activities, kids) {
         (kids + activities.filter { it.kind != SCHOOL }.map { it.who }).filter { it.isNotBlank() }.distinct()
     }
-    val flexNames = remember(activities) { activities.filter { it.kind == FLEX }.map { it.name }.distinct() }
+    // Names for quick picks: activities typed in the app (not imported from Google), most used first.
+    val flexNames = remember(activities) {
+        activities.filter { (it.kind == FLEX || it.kind == FIXED) && !it.key.startsWith("g_") && !it.key.startsWith("frame-") }
+            .groupingBy { it.name.trim() }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.filter { it.isNotBlank() }
+    }
+    // The people to choose from: the family members once each (no "כל המשפחה" twice, no joined names).
+    val familyNames = remember(members, whoNames, parents, people) {
+        val base = members.sortedBy { if (it.role == "child") 0 else 1 }.map { it.name.trim() }
+        (base.ifEmpty { whoNames + parents + people }).map { it.trim() }
+            .filter { it.isNotBlank() && it != EVERYONE && !it.contains(',') }
+            .distinctBy { it.lowercase() }
+    }
     val missing = occs.count { it.date >= today && it.needsPickup() }
     fun short(d: Long) = LocalDate.ofEpochDay(d).let { "${it.dayOfMonth}/${it.monthValue}" }
 
@@ -587,7 +728,7 @@ fun WeekScreen(
     }
     if (canEdit && mode == 0 && (showAdd || editActivity != null)) {
         ActivityDialog(
-            initial = editActivity, names = flexNames, known = (whoNames + parents + people).distinct(), parents = parents,
+            initial = editActivity, names = flexNames, known = familyNames, parents = parents,
             onDismiss = { editActivity = null; onAddDone() },
             onCreate = { name, who, kind, weekday, start, end, place, drop, pickup, date, walk ->
                 scope.launch(Dispatchers.IO) {

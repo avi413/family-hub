@@ -258,7 +258,7 @@ fun TravelSection(
     activityName: String, place: String, drop: String, pickup: String, known: List<String>, parents: List<String>,
     dropLabel: String, pickupLabel: String,
     onPlace: (String) -> Unit, onDrop: (String) -> Unit, onPickup: (String) -> Unit,
-    parentOnly: Boolean = false, walk: Boolean = false, onWalk: ((Boolean) -> Unit)? = null
+    parentOnly: Boolean = false, walk: Boolean = false, onWalk: ((Boolean) -> Unit)? = null, showTitle: Boolean = true
 ) {
     val isRemote = Activity(key = "", name = activityName, who = "", kind = FIXED, place = place).remote()
     val initialMode = when {
@@ -274,7 +274,7 @@ fun TravelSection(
         onWalk != null -> listOf("🚗 מסיעים" to "drive", "👣 ברגל עם מלווה" to "walk", "🚶 לבד" to "alone", "🏠 בבית" to "home", "💻 אונליין" to "online")
         else -> listOf("🚗 מסיעים" to "drive", "🚶 לבד" to "alone", "🏠 בבית" to "home", "💻 אונליין" to "online")
     }
-    Text("איך מגיעים?", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (showTitle) Text("איך מגיעים?", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Chips(options, mode) { m ->
         mode = m
         onWalk?.invoke(m == "walk")
