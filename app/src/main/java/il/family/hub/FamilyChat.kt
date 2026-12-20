@@ -52,7 +52,7 @@ data class ChatMsg(
     private fun same(a: String, b: String) = a.trim().equals(b.trim(), true)
     val isTask get() = kind == "task" || kind == "remind"
     /** Emergency position updates are data for the emergency screen, not chat lines. */
-    val hidden get() = sos?.get("kind") == "loc"
+    val hidden get() = sos?.get("kind") == "loc" || text.startsWith(Sos.STOP_PREFIX)
     val open get() = kind == "task" && to.isEmpty() && claimedBy.isBlank()
     val done get() = doneBy.isNotBlank() || (kind == "remind" && to.isNotEmpty() && to.all { acks[it] == "done" })
     /** Who is responsible right now ("" = nobody yet). */
@@ -316,7 +316,7 @@ object FamilyChat {
             } else {
                 val me = Sync.deviceName(ctx)
                 val already = p.getString("notified_ids", "").orEmpty().split(',').toSet()
-                val others = list.filter { !it.from.trim().equals(me.trim(), true) && it.kind != "system" && it.id !in already }
+                val others = list.filter { !it.from.trim().equals(me.trim(), true) && it.kind != "system" && !it.hidden && it.id !in already }
                 others.filter { it.isTask }.forEach { notify(ctx, it) }
                 val plain = others.filter { !it.isTask }
                 if (plain.size == 1) notify(ctx, plain[0])

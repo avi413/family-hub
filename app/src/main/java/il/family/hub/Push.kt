@@ -167,6 +167,7 @@ class PushService : FirebaseMessagingService() {
         if (m.text.contains(Sos.START_TEXT.take(30)) && notMine) {
             Sos.start(applicationContext, full = true, bg = true)
         }
+        if (notMine && Sos.stopIsForMe(applicationContext, m.text) && Sos.mode.value == "full") Sos.end(applicationContext)
         if (m.text.startsWith(Sos.OUTING_TEXT) && notMine) {
             Sos.outingUntil.value = System.currentTimeMillis() + 12 * 3_600_000L // until the real end time is read
             bgScope.launch { Sos.prepare(applicationContext) }

@@ -267,6 +267,7 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 val reach = il.family.hub.sched.reachOf(people, peers.values.map { it.substringAfter('|') }, msgs, now)
                 for (p in people) {
                     Person(p, statuses[p] ?: statuses.entries.firstOrNull { it.key.equals(p, true) }?.value, myLoc, heading, now)
+                    if (canEdit) TextButton(onClick = { scope.launch { sent = if (Sos.sendStop(ctx, p)) "✓ נשלחה בקשה ל$p לחזור מחירום לכוננות" else "לא נשלח (אין אינטרנט?)" } }) { Text("⏹ הוצא את $p ממצב חירום", fontSize = 13.sp) }
                     reach.firstOrNull { it.name == p }?.let { r ->
                         Text(
                             if (r.connected) "   🛡 $p: מחובר עכשיו ✓" else if (r.heardAt > 0) "   ⚠ $p: נשמע לאחרונה ${agoHe(r.heardAt, now)}" else "   ⚠ $p: עוד לא נשמע (הטלפון צריך להיות עם האפליקציה פתוחה פעם)",

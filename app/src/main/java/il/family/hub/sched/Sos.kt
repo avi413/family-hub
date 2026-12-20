@@ -258,3 +258,12 @@ fun reachOf(people: List<String>, connectedNames: Collection<String>, msgs: Coll
         val last = msgs.filter { it.who.trim().equals(p.trim(), true) && now - it.at < hours * 3_600_000L }.maxOfOrNull { it.at } ?: 0L
         Reach(p, connectedNames.any { it.trim().equals(p.trim(), true) }, last)
     }
+
+private val QUIET_KINDS = setOf("loc", "seen")
+
+/** Emergency mode can end by itself: 30 minutes without a real message and no "help"/"start" in the last 3 hours. */
+fun isCalm(msgs: Collection<SosMsg>, now: Long): Boolean {
+    val real = msgs.filter { it.kind !in QUIET_KINDS }
+    if (real.any { (it.kind == "help" || it.kind == "start") && now - it.at < 3 * 3_600_000L }) return false
+    return real.none { now - it.at < 30 * 60_000L }
+}

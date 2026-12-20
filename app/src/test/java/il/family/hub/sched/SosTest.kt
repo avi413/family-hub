@@ -124,3 +124,12 @@ class SosDeliveryTest {
         org.junit.Assert.assertEquals(0L, r[2].heardAt)
     }
 }
+
+class SosCalmTest {
+    private fun m(kind: String, at: Long) = SosMsg(id = kind + at, who = "דנה", kind = kind, at = at)
+    private val now = 10 * 3_600_000L
+    @org.junit.Test fun quietFamilyIsCalm() = org.junit.Assert.assertTrue(isCalm(listOf(m("ok", now - 40 * 60_000L), m("loc", now - 60_000L)), now))
+    @org.junit.Test fun recentMessageIsNotCalm() = org.junit.Assert.assertFalse(isCalm(listOf(m("ok", now - 10 * 60_000L)), now))
+    @org.junit.Test fun helpKeepsItOpenForHours() = org.junit.Assert.assertFalse(isCalm(listOf(m("help", now - 2 * 3_600_000L)), now))
+    @org.junit.Test fun oldHelpIsForgotten() = org.junit.Assert.assertTrue(isCalm(listOf(m("help", now - 4 * 3_600_000L)), now))
+}

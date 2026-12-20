@@ -118,7 +118,14 @@ class SosService : Service() {
                 LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 60_000L).setMinUpdateIntervalMillis(20_000L).build(), loc, Looper.getMainLooper()
             )
         } catch (_: Exception) { }
-        if (fullJobs == null) fullJobs = scope.launch { while (true) { delay(5 * 60_000L); try { Sos.send(this@SosService, "loc") } catch (_: Exception) { } } }
+        if (fullJobs == null) fullJobs = scope.launch {
+            while (true) {
+                delay(5 * 60_000L)
+                // A quiet phone goes back to standby by itself: nobody has to end an emergency that was only a test.
+                if (Sos.calmFor(this@SosService)) { Sos.end(this@SosService); break }
+                try { Sos.send(this@SosService, "loc") } catch (_: Exception) { }
+            }
+        }
     }
 
     private fun upgrade(why: String) {

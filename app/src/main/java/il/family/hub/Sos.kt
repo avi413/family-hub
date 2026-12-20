@@ -57,6 +57,20 @@ object Sos {
     const val START_TEXT = "הפעלתי מצב חירום לכל המשפחה. פתחו את האפליקציה ← 🆘"
     /** Chat texts of an outing; their urgent push starts or stops the listener on every phone. */
     const val OUTING_TEXT = "🎡 יציאה משפחתית: הטלפונים מקשיבים זה לזה עד"
+    /** A parent sends this to bring one phone (or "הכול" = every phone) back from emergency mode to standby. */
+    const val STOP_PREFIX = "⏹ סיום מצב חירום ל"
+    fun stopText(name: String) = STOP_PREFIX + name.ifBlank { "הכול" }
+
+    /** True when a stop message is for this phone (its name, or everyone). */
+    fun stopIsForMe(ctx: Context, text: String): Boolean {
+        if (!text.startsWith(STOP_PREFIX)) return false
+        val who = text.removePrefix(STOP_PREFIX).trim()
+        return who == "הכול" || who.equals(me(ctx), true)
+    }
+
+    /** A parent asks that [name] (null = everyone) leaves emergency mode. Goes through the cloud and a high-priority push. */
+    suspend fun sendStop(ctx: Context, name: String?): Boolean = FamilyChat.send(ctx, stopText(name.orEmpty()))
+
     const val OUTING_END_TEXT = "🎡 היציאה המשפחתית הסתיימה"
     val active = MutableStateFlow(false)
     /** "off", "standby" (listening in the background, low power) or "full" (emergency: normal power and GPS). */
@@ -283,6 +297,12 @@ object Sos {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { myLoc.value }
     }
 
+    /** True when the family has been quiet long enough for emergency mode to end by itself (see [il.family.hub.sched.isCalm]). */
+    fun calmFor(ctx: Context, now: Long = System.currentTimeMillis()): Boolean {
+        load(ctx)
+        return il.family.hub.sched.isCalm(msgs.value, now)
+    }
+
     /** Builds my message with my position (if known). */
     suspend fun mine(ctx: Context, kind: String, text: String = ""): SosMsg {
         val loc = if (kind == "ask" || kind == "start") null else position(ctx)
@@ -388,6 +408,10 @@ object Sos {
     /** Messages of the emergency that came through the internet (chat). They are passed on to nearby phones too. */
     fun fromChat(ctx: Context, list: List<ChatMsg>) {
         load(ctx)
+        for (c in list) {
+            if (c.text.startsWith(STOP_PREFIX) && !c.from.trim().equals(me(ctx), true) && System.currentTimeMillis() - c.at < 10 * 60_000L &&
+                router.first("stop" + c.id) && stopIsForMe(ctx, c.text) && mode.value == "full") end(ctx)
+        }
         for (c in list) {
             val m = c.sos?.let { sosFromMap(it) } ?: continue
             if (!router.first(m.id)) continue
