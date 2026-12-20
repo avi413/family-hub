@@ -128,6 +128,10 @@ fun EmergencyScreen(onClose: () -> Unit) {
     val acks by Sos.acks.collectAsState()
     val seenNearby by Mesh.seen.collectAsState()
     val searching by Mesh.searching.collectAsState()
+    val shoutHeard by Shout.heard.collectAsState()
+    val shoutSending by Shout.sending.collectAsState()
+    val shoutOthers by Shout.others.collectAsState()
+    val shoutAble by Shout.able.collectAsState()
     val meshError by Mesh.lastError.collectAsState()
     var activeSince by remember { mutableLongStateOf(0L) }
     LaunchedEffect(active) { activeSince = if (active) System.currentTimeMillis() else 0L }
@@ -195,6 +199,12 @@ fun EmergencyScreen(onClose: () -> Unit) {
                 ReadyBanner(
                     ready = active && radios.ok && allowedNow, online = online, peers = peers.size, searching = searching, acc = myLoc?.accuracy?.toInt(),
                     mode = mode, problem = problem,
+                    shout = when {
+                        !active -> ""
+                        !shoutAble -> "📣 הטלפון הזה לא יכול לצעוק (בלוטות' ישן): מדבר רק בחיבור לטלפון קרוב"
+                        else -> "📣 צעקות: " + shoutHeard.filterValues { now - it < 10 * 60_000L }.keys.let { if (it.isEmpty()) "עוד לא שמעתי אף אחד" else "שומע את " + it.joinToString(", ") } +
+                            (if (shoutSending > 0) " · משדר $shoutSending הודעות" else "") + (if (shoutOthers > 0) " · מעביר גם ל-$shoutOthers משפחות אחרות" else "")
+                    },
                     onStart = { if (Sos.meshAllowed(ctx)) Sos.start(ctx) else ask.launch(Sos.meshPermissions()) }
                 )
                 // The meeting point (works without any network: GPS and the compass).
@@ -505,7 +515,7 @@ fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
 
 /** The one line that says whether this phone is ready, at the top. Red = something to fix, green = ready. */
 @Composable
-private fun ReadyBanner(ready: Boolean, online: Boolean, peers: Int, searching: Boolean, acc: Int?, mode: String, problem: String, onStart: () -> Unit) {
+private fun ReadyBanner(ready: Boolean, online: Boolean, peers: Int, searching: Boolean, acc: Int?, mode: String, problem: String, shout: String = "", onStart: () -> Unit) {
     val bg = if (ready) Color(0xFF1E4D2B) else Color(0xFF7A4A00)
     Card(colors = CardDefaults.cardColors(containerColor = bg), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -518,6 +528,7 @@ private fun ReadyBanner(ready: Boolean, online: Boolean, peers: Int, searching: 
                 ).joinToString("  ·  "),
                 fontSize = 13.sp, color = Color.White
             )
+            if (shout.isNotBlank()) Text(shout, fontSize = 13.sp, color = Color.White)
             if (problem.isNotBlank()) Text(problem, fontSize = 13.sp, color = Color.White)
             if (mode == "off" && !ready) Button(onClick = onStart, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("▶ הפעלה") }
         }

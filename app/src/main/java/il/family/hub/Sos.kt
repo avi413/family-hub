@@ -704,6 +704,8 @@ object Mesh {
 
     /** Sends one of our family's messages to all connected phones. */
     fun broadcast(m: SosMsg, except: String? = null) {
+        // Also shouted to every phone in Bluetooth range, connected or not (see Shout).
+        Shout.broadcast(m)
         val k = key ?: return
         if (client == null || m.ttl < 1) return
         send(SosEnvelope.seal(k, m), except)
