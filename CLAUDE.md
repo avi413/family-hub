@@ -35,10 +35,12 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   1. Work and commit on the `claude/...` branch.
   2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
      changes for the family, what to check on the phone. `pr-check.yml` compiles and runs the unit tests on it.
-  3. Merge only when the owner says to build/release ("תבנה") and the check passed; the merge to main builds and
+  3. Owner's standing call (Dec 2026): once the check passes, merge the PR yourself
+     (`gh api -X PUT repos/avi413/family-hub/pulls/{n}/merge`), unless he asked to wait. The merge to main builds and
      publishes the version. Once the repo is private, put `[build]` in the merge commit title.
   4. Tell the owner the version number after the build on main passes.
-- Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`.
+- Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`. Owner's rule: **no Claude
+  attribution** in commit messages or PR bodies (no Co-Authored-By, session links or "Generated with" lines).
 - Signing: fixed `app/debug.keystore` (public; see Security below). `applicationId` is `Il.family.hub` (capital I,
   must match Firebase). Kotlin package is `il.family.hub`. minSdk 26, target/compile 35.
 
