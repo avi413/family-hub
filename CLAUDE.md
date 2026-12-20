@@ -38,7 +38,8 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   3. Merge only when the owner says to build/release ("תבנה") and the check passed; the merge to main builds and
      publishes the version. Once the repo is private, put `[build]` in the merge commit title.
   4. Tell the owner the version number after the build on main passes.
-- Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`.
+- Commit as `git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit ...`. Owner's rule: **no Claude
+  attribution** in commit messages or PR bodies (no Co-Authored-By, session links or "Generated with" lines).
 - Signing: fixed `app/debug.keystore` (public; see Security below). `applicationId` is `Il.family.hub` (capital I,
   must match Firebase). Kotlin package is `il.family.hub`. minSdk 26, target/compile 35.
 
