@@ -5,6 +5,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
@@ -97,6 +98,17 @@ fun CalendarCard(parent: Boolean) {
             for (c in writable) Row(Modifier.fillMaxWidth().clickable { GCal.setExport(ctx, c.id) }, verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = export == c.id, onClick = { GCal.setExport(ctx, c.id) })
                 Text(c.name, fontSize = 14.sp)
+            }
+        }
+        val tasks by GCal.tasksOn.collectAsState()
+        Row(Modifier.fillMaxWidth().clickable { GCal.setTasks(ctx, !tasks) }, verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = tasks, onCheckedChange = { GCal.setTasks(ctx, it) })
+            Column {
+                Text("משימות (Google Tasks)", fontSize = 14.sp)
+                Text(
+                    "משימה עם שעה בכותרת (״זום ב-17״) נכנסת ללוז, אחרת היא משימה באפליקציה. ״בוצע״ עובר לשני הכיוונים.",
+                    fontSize = 12.sp, color = hint
+                )
             }
         }
         if (status.isNotBlank()) Text(status, fontSize = 13.sp)

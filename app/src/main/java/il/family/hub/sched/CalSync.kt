@@ -88,3 +88,24 @@ fun calOut(o: Occ): CalOut {
 
 /** An event read from a calendar (times already in Israel time). */
 data class CalIn(val calendarId: String, val eventId: String, val title: String, val day: Long, val startMin: Int, val endMin: Int, val place: String, val updated: Long)
+
+/** The chat document id of a task that came from Google Tasks. */
+fun taskDocId(listId: String, taskId: String) = "gt_" + hex("$listId/$taskId", 16)
+
+// "17:30", "ב-17:30", "בשעה 9:00" (a colon), or a bare hour only after ב/בשעה: "ב-17", "ב17", "בשעה 5", "ב-16.30".
+// A date like "20.12" has no ב before it, so it is not read as a time.
+private val TASK_TIME = Regex("""(?<=^|\s)(?:(?:בשעה\s*|ב-?\s?)?(\d{1,2}):(\d{2})|(?:בשעה\s*|ב-?\s?)(\d{1,2})(?:\.(\d{2}))?)(?=$|\s|[,.!?])""")
+
+/**
+ * A time written in a task's title (Google Tasks gives other apps the date only, never the time), as minutes, and the
+ * title without it. Hours 1-7 mean the afternoon (a child's "ב-5" is 17:00). Null when the title has no time.
+ */
+fun taskTime(title: String): Pair<Int, String>? {
+    val m = TASK_TIME.find(title) ?: return null
+    var h = m.groupValues[1].ifEmpty { m.groupValues[3] }.toIntOrNull() ?: return null
+    val mi = m.groupValues[2].ifEmpty { m.groupValues[4] }.ifEmpty { "0" }.toInt()
+    if (h !in 0..23 || mi !in 0..59) return null
+    if (h in 1..7) h += 12
+    val rest = title.removeRange(m.range).replace(Regex("\\s+"), " ").trim().trimEnd('-', ',', ' ')
+    return h * 60 + mi to rest.ifBlank { title.trim() }
+}

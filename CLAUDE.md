@@ -187,6 +187,13 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   a child only their own. Never: school lessons, frames, holidays, cancelled, or events from this phone's own import
   calendars. Event id = `exportId(occ key)` (base32hex), private props {fh=1, h=hash, by}; same hash = no write; only
   the writer (`by`) deletes. Import skips events marked fh (no loops).
+- Google Tasks (scope `tasks`, Tasks API enabled by the owner; on by default, `tasksOn`): Google gives other apps the
+  date only, never the time, so `taskTime(title)` reads a time from the title ("ב-17", "17:30"; hours 1-7 = afternoon;
+  a date "20.12" is not a time). Time + date + parent → schedule event via `applyIns` (source `tasks:<list>`; deleted
+  in the app → completed in Google). Otherwise → chat task doc `taskDocId(list, task)` ("gt_…", field `gtask`), to the
+  names in the title else this person, due 23:59 of its date; pushed like an app task except on the first run.
+  Done syncs both ways. The app's open tasks for this person (to/claimedBy, last 7 days) go to their default list with
+  notes `fh:<chat id>` (map in prefs `tasks_out`); import skips notes starting "fh:".
 - Runs from `ActivityReminderWorker` (15 min) and `MainActivity.onStart`, at most every 10 minutes (`GCal.sync`).
 
 ## AI agents (MCP connector, `mcp/`)

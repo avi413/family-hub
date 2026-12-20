@@ -62,3 +62,16 @@ class CalSyncTest {
         assertTrue(o.text.contains("אוסף/ת: עוד לא נקבע"))
     }
 }
+
+class TaskTimeTest {
+    @Test fun hourAfterBet() = assertEquals(17 * 60 to "זום לרון", taskTime("זום לרון ב-17"))
+    @Test fun hourWithoutDash() = assertEquals(17 * 60 to "זום לרון", taskTime("זום לרון ב17"))
+    @Test fun colonTime() = assertEquals(16 * 60 + 30 to "חוג דנה", taskTime("חוג דנה 16:30"))
+    @Test fun dotTimeAfterBet() = assertEquals(16 * 60 + 30 to "שחייה", taskTime("שחייה ב-16.30"))
+    @Test fun smallHourIsAfternoon() = assertEquals(17 * 60 to "טלפון לסבתא", taskTime("טלפון לסבתא בשעה 5"))
+    @Test fun morningWithColon() = assertEquals(9 * 60 to "רופא", taskTime("רופא 09:00"))
+    @Test fun dateIsNotATime() = assertNull(taskTime("יום הולדת 20.12"))
+    @Test fun numberIsNotATime() = assertNull(taskTime("לקנות 3 מתנות"))
+    @Test fun noTime() = assertNull(taskTime("לקנות מתנה"))
+    @Test fun docIdStable() = assertEquals(taskDocId("l1", "t1"), taskDocId("l1", "t1"))
+}
