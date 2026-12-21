@@ -104,18 +104,18 @@ async function resolveNames(c: Ctx, names: string[]): Promise<string[]> {
 }
 
 /** Ask the family's push script to deliver a new chat message to the phones (as the app does after writing). */
-async function push(c: Ctx, idToken: string, id: string) {
+async function push(c: Ctx, id: string) {
   const cfg = await c.store.get("config/push");
   const url = str(cfg?.data.url);
   if (!/^https:\/\//.test(url)) return;
-  await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken, fam: c.store.fam, id }) });
+  await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fam: c.store.fam, id }) });
 }
 
 // ---------- tools ----------
 
 interface Tool {
   name: string; title: string; description: string; inputSchema: any; readOnly: boolean;
-  run: (c: Ctx, a: any, idToken: string) => Promise<string>;
+  run: (c: Ctx, a: any) => Promise<string>;
 }
 
 const TOOLS: Tool[] = [
@@ -216,7 +216,7 @@ const TOOLS: Tool[] = [
       required: ["text"],
       additionalProperties: false,
     },
-    run: async (c, a, idToken) => {
+    run: async (c, a) => {
       const text = str(a.text).trim().slice(0, 1000);
       if (!text) throw new UserError("חסר תוכן למשימה");
       const to = await resolveNames(c, Array.isArray(a.assignees) ? a.assignees.map(String) : []);
@@ -232,7 +232,7 @@ const TOOLS: Tool[] = [
         text, from: c.props.name, at: Date.now(), kind: "task", to, acks: {}, claimedBy: "", doneBy: "", dueAt,
         fromUid: c.props.uid, via: "agent",
       });
-      c.wait(push(c, idToken, id));
+      c.wait(push(c, id));
       return `✓ נוספה משימה: "${text}"${to.length ? ` ל${to.join(", ")}` : " (פתוחה לכולם)"}${dueAt ? ` עד ${showTime(dueAt)}` : ""}. מזהה: ${id}`;
     },
   },
@@ -263,7 +263,7 @@ const TOOLS: Tool[] = [
       required: ["text"],
       additionalProperties: false,
     },
-    run: async (c, a, idToken) => {
+    run: async (c, a) => {
       const text = str(a.text).trim().slice(0, 1000);
       if (!text) throw new UserError("ההודעה ריקה");
       const id = newId();
@@ -271,7 +271,7 @@ const TOOLS: Tool[] = [
         text, from: c.props.name, at: Date.now(), kind: "msg", to: [], acks: {}, claimedBy: "", doneBy: "", dueAt: 0,
         fromUid: c.props.uid, via: "agent",
       });
-      c.wait(push(c, idToken, id));
+      c.wait(push(c, id));
       return `✓ נשלח לצ'אט: "${text}"`;
     },
   },
@@ -456,7 +456,7 @@ async function answer(m: Rpc, env: Env, props: Props, ctx: ExecutionContext): Pr
       try {
         const idToken = await firebaseIdToken(env, props.rt);
         const c: Ctx = { env, props, store: new Store(env, idToken, props.fam), wait: (p) => ctx.waitUntil(p.catch(() => {})) };
-        const text = await tool.run(c, m.params?.arguments || {}, idToken);
+        const text = await tool.run(c, m.params?.arguments || {});
         return ok({ content: [{ type: "text", text }] });
       } catch (e) {
         const text = e instanceof UserError ? e.message : `שגיאה: ${(e as Error)?.message || e}`;

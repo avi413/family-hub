@@ -1,6 +1,5 @@
 package il.family.hub
 
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
@@ -34,19 +33,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val APK_LINK = Updater.RELEASES + "family-hub-lite.apk"
-
-private fun startSync(ctx: Context, pushLocal: Boolean) {
-    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-        Sync.start(ctx)
-        if (pushLocal) Sync.pushAllLocal(ctx)
-        Sync.pullOnce(ctx, notifyNew = false)
-    }
-}
 
 /** Sign-in, joining and managing the people of the family. Shown at the top of the settings. */
 @Composable
@@ -57,18 +49,9 @@ fun AccessCard() {
     var secure by remember { mutableStateOf(Access.secure(ctx)) }
     val role by Access.role.collectAsState()
     var busy by remember { mutableStateOf(false) }
-    var joinCode by remember { mutableStateOf("") }
     var name by remember { mutableStateOf(Sync.deviceName(ctx)) }
-    var people by remember { mutableStateOf<List<Person>>(emptyList()) }
-    var showInvite by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     val legacy = Sync.familyCode(ctx)
-
-    fun refreshPeople() {
-        scope.launch {
-            people = withContext(Dispatchers.IO) { Access.refresh(ctx); Access.people(ctx) }
-        }
-    }
 
     fun run(block: suspend () -> String?) {
         if (busy) return
@@ -83,6 +66,12 @@ fun AccessCard() {
     }
 
     SectionCard("החשבון שלי", "🔐") {
+        // No family yet, or an admin removed this person: one way in, the same as on a new phone.
+        if (legacy == null) {
+            Text("פותחים משפחה חדשה או מצטרפים עם הזמנה, וכולם רואים אותו לוז, צ'אט ומשימות.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = { Welcome.open.value = true }, modifier = Modifier.fillMaxWidth()) { Text("פתיחת משפחה או הצטרפות") }
+            return@SectionCard
+        }
         if (!signedIn) {
             Text(
                 "כדי לשמור על הפרטיות של המשפחה, כל אחד נכנס עם חשבון גוגל משלו, ורואה ועושה רק מה שהתפקיד שלו מאפשר.",
@@ -91,7 +80,7 @@ fun AccessCard() {
             Button(onClick = { run { Account.signIn(ctx) } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 Text(if (busy) "מתחבר..." else "התחברות עם גוגל")
             }
-            if (legacy != null) {
+            if (!secure) {
                 Text(
                     "כרגע האפליקציה עובדת במצב ישן: כל מי שיש לו את קוד המשפחה רואה ועורך הכול. מומלץ להתחבר ולעבור למצב מאובטח.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.error
@@ -102,51 +91,26 @@ fun AccessCard() {
 
         Text("מחובר כ-${Account.email() ?: Account.name()}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        if (!secure || role == null) {
-            if (secure) {
-                Text("אין לך גישה למשפחה הזו. אפשר להצטרף עם הזמנה חדשה.", fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
-            }
-            if (legacy != null && !secure) {
-                Button(onClick = {
-                    run {
-                        val err = Access.createFamily(ctx, legacy)
-                        if (err == null) startSync(ctx, pushLocal = true)
-                        err
-                    }
-                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("הפיכה למשפחה מאובטחת (אני המנהל)") }
-                Text(
-                    "המשפחה הקיימת שלכם נשמרת עם כל הקופונים והלוז. מי שיצטרף אחר כך צריך הזמנה ממך.",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                Button(onClick = {
-                    run {
-                        val err = Access.createFamily(ctx)
-                        if (err == null) startSync(ctx, pushLocal = true)
-                        err
-                    }
-                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("יצירת משפחה חדשה") }
-            }
-            OutlinedTextField(
-                value = joinCode, onValueChange = { joinCode = it.trim() }, singleLine = true,
-                label = { Text("קוד הזמנה מהמנהל") }, shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth()
+        if (secure && role == null) {
+            Text("אין לך גישה למשפחה הזו.", fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
+            Button(onClick = { confirmLeave = true }, modifier = Modifier.fillMaxWidth()) { Text("מעבר למשפחה אחרת") }
+            TextButton(onClick = { scope.launch { Account.signOut(ctx); signedIn = false } }) { Text("התנתקות") }
+            // The dialog below is outside this card.
+            return@SectionCard
+        }
+        if (!secure) {
+            Button(onClick = {
+                run {
+                    val err = Access.createFamily(ctx, legacy)
+                    if (err == null) CoroutineScope(Dispatchers.IO).launch { Live.begin(ctx.applicationContext); Sync.pushAllLocal(ctx) }
+                    err
+                }
+            }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("הפיכה למשפחה מאובטחת (אני המנהל)") }
+            Text(
+                "המשפחה הקיימת שלכם נשמרת עם כל הקופונים והלוז. מי שיצטרף אחר כך צריך הזמנה ממך.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.primaryClip?.getItemAt(0)?.text?.toString()?.let { t ->
-                        Regex("""[A-Za-z0-9]{6,12}-[A-Za-z0-9]{4,12}""").find(t)?.value?.let { joinCode = it }
-                    }
-                }) { Text("הדבקה מהלוח") }
-                Button(onClick = {
-                    run {
-                        val err = Access.join(ctx, joinCode)
-                        if (err == null) startSync(ctx, pushLocal = false)
-                        err
-                    }
-                }, enabled = !busy && joinCode.length > 8) { Text("הצטרפות") }
-            }
+            OutlinedButton(onClick = { Welcome.step.value = Welcome.Step.JOIN; Welcome.open.value = true }, modifier = Modifier.fillMaxWidth()) { Text("קיבלתי הזמנה") }
             TextButton(onClick = { scope.launch { Account.signOut(ctx); signedIn = false } }) { Text("התנתקות") }
             return@SectionCard
         }
@@ -173,11 +137,11 @@ fun AccessCard() {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
             title = { Text("לעזוב את המשפחה?") },
-            text = { Text("הטלפון הזה יפסיק לראות את נתוני המשפחה. אפשר להצטרף שוב רק עם הזמנה חדשה.") },
+            text = { Text("כל נתוני המשפחה יימחקו מהטלפון הזה (אצל השאר הם נשארים). אפשר להצטרף שוב רק עם הזמנה חדשה.") },
             confirmButton = {
                 Button(onClick = {
                     confirmLeave = false
-                    scope.launch { withContext(Dispatchers.IO) { Access.leave(ctx) }; secure = Access.secure(ctx) }
+                    scope.launch { withContext(Dispatchers.IO) { Access.leave(ctx) }; Access.restartApp(ctx) }
                 }) { Text("עזיבה") }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("ביטול") } }
@@ -258,12 +222,13 @@ private fun PersonRow(p: Person, canManage: Boolean, isMe: Boolean, onChanged: (
     }
 }
 
+/** Sends an invitation through the share sheet. [name] and [asRole] are filled in when the person is already known. */
 @Composable
-private fun InviteDialog(onDismiss: () -> Unit) {
+fun InviteDialog(name: String = "", asRole: Role = Role.PARENT, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var label by remember { mutableStateOf("") }
-    var role by remember { mutableStateOf(Role.PARENT) }
+    var label by remember { mutableStateOf(name) }
+    var role by remember { mutableStateOf(asRole) }
     var code by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
@@ -289,29 +254,36 @@ private fun InviteDialog(onDismiss: () -> Unit) {
         confirmButton = {
             val c = code
             if (c == null) {
-                Button(enabled = !busy, onClick = {
+                Button(enabled = !busy && label.isNotBlank(), onClick = {
                     busy = true
                     scope.launch {
-                        code = withContext(Dispatchers.IO) { Access.invite(ctx, role, label) }
+                        code = withContext(Dispatchers.IO) {
+                            // Someone invited is also in the family's list, so the schedule and tasks know them.
+                            if (role != Role.VIEWER) ScheduleActions.ensureMember(ctx, label, if (role == Role.CHILD) "child" else "parent")
+                            Access.invite(ctx, role, label)
+                        }
                         busy = false
-                        if (code == null) toast(ctx, "יצירת ההזמנה נכשלה")
+                        code?.let { shareInvite(ctx, it) } ?: toast(ctx, "יצירת ההזמנה נכשלה. בדקו את החיבור לאינטרנט.")
                     }
-                }) { Text("יצירת הזמנה") }
+                }) { Text("שליחת הזמנה") }
             } else {
-                Button(onClick = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(
-                            Intent.EXTRA_TEXT,
-                            "הוזמנת להצטרף למשפחה באפליקציית משפחה (${role.label}).\n" +
-                                "1. מתקינים: $APK_LINK\n2. נכנסים עם חשבון גוגל\n" +
-                                "3. הגדרות ← החשבון שלי ← הצטרפות, ומדביקים את הקוד:\n$c"
-                        )
-                    }
-                    ctx.startActivity(Intent.createChooser(send, null))
-                }) { Text("שיתוף") }
+                Button(onClick = { shareInvite(ctx, c) }) { Text("שליחה שוב") }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (code == null) "ביטול" else "סגירה") } }
     )
+}
+
+private fun shareInvite(ctx: Context, code: String) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(
+            Intent.EXTRA_TEXT,
+            "הוזמנת להצטרף למשפחה שלנו באפליקציית \"משפחה\" 🏠\n\n" +
+                "1. מתקינים: $APK_LINK\n" +
+                "2. פותחים ונכנסים עם חשבון גוגל\n" +
+                "3. מעתיקים את ההודעה הזו, לוחצים \"קיבלתי הזמנה\" ומדביקים\n\n$code"
+        )
+    }
+    ctx.startActivity(Intent.createChooser(send, null))
 }

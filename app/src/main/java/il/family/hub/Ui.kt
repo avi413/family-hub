@@ -65,6 +65,13 @@ fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LON
 fun HubApp() {
     val ctx = LocalContext.current
     PendingInstall()
+    // A phone without a family starts here (and nothing else asks for anything until it is done).
+    LaunchedEffect(Unit) { if (Sync.familyCode(ctx) == null && !Welcome.skipped(ctx)) Welcome.open.value = true }
+    val welcome by Welcome.open.collectAsState()
+    if (welcome || (Sync.familyCode(ctx) == null && !Welcome.skipped(ctx))) {
+        WelcomeScreen()
+        return
+    }
     val db = remember { AppDb.get(ctx) }
     val deliveries by db.deliveries().all().collectAsState(initial = emptyList())
     val allCoupons by db.coupons().all().collectAsState(initial = emptyList())

@@ -42,6 +42,27 @@ service cloud.firestore {
       allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
     }
 
+    // Which family a signed-in person belongs to, so a new phone finds it again. Only that person sees it;
+    // it gives no access by itself (that is the access document in the family).
+    match /people/{uid} {
+      allow get, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['family']);
+    }
+
+    // The push script that new families use by themselves. The app's owner sets it once from the app (the first to
+    // write it owns it, and nobody else can change it).
+    function validAppPush() {
+      return request.resource.data.keys().hasOnly(['url', 'ownerUid'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.url is string
+        && request.resource.data.url.matches('https://script[.]google[.]com/.+');
+    }
+    match /app/push {
+      allow get: if signedIn();
+      allow create: if signedIn() && validAppPush();
+      allow update: if signedIn() && resource.data.ownerUid == request.auth.uid && validAppPush();
+    }
+
     match /families/{f} {
       allow get: if isMember(f);
       // Anyone signed in may start a new family; the owner is the creator.

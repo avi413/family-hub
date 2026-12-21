@@ -169,7 +169,7 @@ object Access {
     }
 
     /** Creates a family (or takes over an existing shared-code family) with this account as its admin. Null = ok. */
-    suspend fun createFamily(ctx: Context, existingCode: String? = null): String? {
+    suspend fun createFamily(ctx: Context, existingCode: String? = null, myName: String? = null): String? {
         val u = Account.user() ?: return "צריך להתחבר עם גוגל קודם"
         val code = existingCode?.trim()?.uppercase() ?: Sync.newCode()
         return try {
@@ -178,12 +178,13 @@ object Access {
             b.set(fam(code), mapOf("ownerUid" to u.uid, "createdAt" to now))
             b.set(
                 fam(code).collection("access").document(u.uid),
-                mapOf("role" to Role.ADMIN.key, "name" to Account.name(), "email" to u.email, "joinedAt" to now)
+                mapOf("role" to Role.ADMIN.key, "name" to (myName ?: Account.name()), "email" to u.email, "joinedAt" to now)
             )
             b.commit().await()
             Sync.setFamily(ctx, code)
             save(ctx, code, Role.ADMIN)
-            Sync.setDeviceName(ctx, prefs(ctx).getString("me_name", null) ?: Account.name())
+            Sync.setDeviceName(ctx, myName ?: prefs(ctx).getString("me_name", null) ?: Account.name())
+            remember(ctx)
             null
         } catch (e: CancellationException) {
             throw e
@@ -196,9 +197,7 @@ object Access {
     /** Joins with a code of the form FAMILY-INVITE. Null = ok. */
     suspend fun join(ctx: Context, raw: String): String? {
         val u = Account.user() ?: return "צריך להתחבר עם גוגל קודם"
-        val parts = raw.trim().uppercase().split('-')
-        if (parts.size != 2 || parts[0].length < 6 || parts[1].length < 4) return "קוד ההזמנה לא תקין"
-        val (code, inv) = parts
+        val (code, inv) = il.family.hub.sched.inviteCode(raw)?.split('-') ?: return "לא מצאתי קוד הזמנה בטקסט"
         return try {
             val inviteRef = fam(code).collection("invites").document(inv)
             val snap = inviteRef.get().await()
@@ -218,6 +217,7 @@ object Access {
             Sync.setFamily(ctx, code)
             save(ctx, code, r)
             Sync.setDeviceName(ctx, label)
+            remember(ctx)
             null
         } catch (e: CancellationException) {
             throw e
@@ -236,9 +236,44 @@ object Access {
             val r = if (snap.exists()) Role.of(snap.getString("role")) else null
             prefs(ctx).edit().putString("role", r?.key).apply()
             role.value = r
+            if (r != null) remember(ctx)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) { }
+    }
+
+    /** Notes which family this account belongs to (people/{uid}), so a new or reset phone finds it after signing in. */
+    private suspend fun remember(ctx: Context) {
+        val u = Account.user() ?: return
+        val code = Sync.familyCode(ctx) ?: return
+        val mark = "${u.uid}:$code"
+        if (prefs(ctx).getString("people_saved", null) == mark) return
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                fs.collection("people").document(u.uid).set(mapOf("family" to code)).await()
+                prefs(ctx).edit().putString("people_saved", mark).apply()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { } // the rules on the server may be older than the app
+    }
+
+    /** After signing in on a phone without a family: returns to the family this account is already in. True = found. */
+    suspend fun restore(ctx: Context): Boolean {
+        val u = Account.user() ?: return false
+        if (Sync.familyCode(ctx) != null) return false
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                val code = fs.collection("people").document(u.uid).get().await().getString("family") ?: return@withTimeoutOrNull false
+                val a = fam(code).collection("access").document(u.uid).get().await()
+                val r = Role.of(a.getString("role")) ?: return@withTimeoutOrNull false
+                save(ctx, code, r)
+                Sync.setDeviceName(ctx, a.getString("name").orEmpty().ifBlank { Account.name() })
+                true
+            } ?: false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { false }
     }
 
     suspend fun people(ctx: Context): List<Person> {
@@ -289,16 +324,34 @@ object Access {
         } catch (_: Exception) { null }
     }
 
-    /** Leaves the family (removes this person's access) and returns the phone to the not-joined state. */
+    /**
+     * Leaves the family: removes this person's access and everything of the family from the phone, so nothing of it
+     * can slip into another family later. Call [restartApp] right after (the screens still hold the old data).
+     */
     suspend fun leave(ctx: Context) {
         val u = Account.user()
         val code = Sync.familyCode(ctx)
-        if (u != null && code != null) {
-            try { fam(code).collection("access").document(u.uid).delete().await() } catch (_: Exception) { }
-        }
         Sync.stop()
-        Sync.setFamily(ctx, null)
-        prefs(ctx).edit().remove("role").apply()
+        FamilyChat.stop()
+        try { Sos.stop(ctx) } catch (_: Exception) { }
+        if (u != null && code != null && secure(ctx)) {
+            // The push registration first: without access it can no longer be deleted.
+            for (ref in listOf(
+                fam(code).collection("devices").document(u.uid),
+                fam(code).collection("access").document(u.uid),
+                fs.collection("people").document(u.uid)
+            )) try { kotlinx.coroutines.withTimeoutOrNull(5_000) { ref.delete().await() } } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+        il.family.hub.data.AppDb.get(ctx).clearAllTables()
+        for (f in listOf(PREFS, "places", "route", "weather", "sos", "nearby"))
+            ctx.getSharedPreferences(f, Context.MODE_PRIVATE).edit().clear().commit()
         role.value = null
+    }
+
+    /** Opens the app again from the start. */
+    fun restartApp(ctx: Context) {
+        val c = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.component ?: return
+        ctx.startActivity(android.content.Intent.makeRestartActivityTask(c))
+        Runtime.getRuntime().exit(0)
     }
 }

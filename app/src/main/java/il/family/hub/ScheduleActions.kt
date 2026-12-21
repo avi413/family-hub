@@ -23,11 +23,16 @@ object ScheduleActions {
         return upd
     }
 
-    suspend fun addMember(ctx: Context, name: String, role: String) {
+    suspend fun addMember(ctx: Context, name: String, role: String): Member {
         val m = Member(key = UUID.randomUUID().toString(), name = name.trim(), role = role, updatedAt = System.currentTimeMillis())
         AppDb.get(ctx).members().insert(m)
         Sync.pushMember(ctx, m)
+        return m
     }
+
+    /** The member with this name, added when there is none yet. */
+    suspend fun ensureMember(ctx: Context, name: String, role: String): Member =
+        AppDb.get(ctx).members().everything().firstOrNull { it.name.trim().equals(name.trim(), true) } ?: addMember(ctx, name, role)
 
     suspend fun deleteMember(ctx: Context, m: Member) {
         Sync.pushMember(ctx, m.copy(updatedAt = System.currentTimeMillis()), deleted = true)
