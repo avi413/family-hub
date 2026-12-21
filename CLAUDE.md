@@ -30,7 +30,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`.
 - **Every release goes through a pull request (owner's rule, Dec 2026). Never push to `main` directly.**
   1. Work and commit on the `claude/...` branch.
   2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
@@ -289,6 +289,19 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Home starts with "המשימות שלי" (mine + open). Home widget lists up to 3 of my/open tasks and 2 of my repeating ones.
 - Reminders (worker, phones, switch `Alerts.choresOn`): due → whoever has it; late → once in the evening (19-21);
   open for 2 h → everyone else, once. Each once per task (prefs `td_`/`tl_<day>`/`to_`).
+
+## Admin dashboard (owner, Dec 2026)
+- Firebase console does crashes (Crashlytics) and usage (Analytics; tabs logged as `screen_view` from `Ui.kt`, no
+  advertising id: AD_ID removed in the manifest). The owner enables Crashlytics and links Google Analytics in the
+  console. The `tv` build does not upload its R8 map (`mappingFileUploadEnabled = false`).
+- `Health.kt`: `Health.error(ctx, where, e)` = Crashlytics non-fatal + the phone's last 5 errors (no IOException /
+  UNAVAILABLE). `Health.publish` writes `health/{uid}` {name, me, role, tv, version, model, android, notif, battery,
+  cal, calStatus, offline, push, errors, at} when changed or hourly (MainActivity.onStart, 15-min worker).
+  Rule: write own, read admin (the owner must publish the rules).
+- `DashboardCard` (`Dashboard.kt`) at the top of "🛠 ניהול המשפחה": devices with warnings (not opened 2+ days, old
+  version vs `Updater.latestBuild`, notifications off, battery limits, errors), and the next 7 days from
+  `sched/Stats.kt` `weekStats` (classes per child, rides per driver, rides without a driver, clashes) + places
+  without an address.
 
 ## Data model (Firestore `families/{code}/…`, mirrored to Room v8)
 - `access/{uid}` {role, name, joinedAt, device?}: roles `admin | parent | child | viewer` (`Role` in `Access.kt`).

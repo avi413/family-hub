@@ -59,7 +59,7 @@ object AgentWeek {
             prefs.edit().putInt("week_hash", hash).apply()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) { }
+        } catch (e: Exception) { Health.error(ctx, "week for agents", e) }
     }
 }
 
