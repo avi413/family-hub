@@ -181,6 +181,8 @@ class PushService : FirebaseMessagingService() {
             if (!Sos.standby.value && Sos.mode.value == "standby") Sos.stop(applicationContext)
         }
         FamilyChat.notify(applicationContext, m)
+        // A family phone without internet nearby: pass the message on to it over Bluetooth.
+        Sos.bridgeOut(applicationContext, m)
         if (m.kind == "task") bgScope.launch { FamilyChat.refreshTasks(applicationContext) }
     }
 }

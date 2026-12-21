@@ -50,7 +50,10 @@ object Shout {
     /** False when this phone cannot shout (no extended Bluetooth advertising): it still talks through [Mesh]. */
     val able = MutableStateFlow(true)
 
-    private class Item(val bytes: ByteArray, var until: Long)
+    /** [fresh] = new now (not a re-shout for a phone that just showed up): it goes out first, see [tick]. */
+    private class Item(val bytes: ByteArray, var until: Long, val added: Long = System.currentTimeMillis(), val fresh: Boolean = true)
+    private const val FRESH_MS = 90_000L
+    private const val BACKLOG_MS = 2 * 60_000L
 
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
@@ -100,7 +103,7 @@ object Shout {
     }
 
     /** Shouts one of our family's messages (mine or passed on). Repeats of the same message only keep it going. */
-    fun broadcast(m: SosMsg) {
+    fun broadcast(m: SosMsg, backlog: Boolean = false) {
         if (m.ttl < 1 || !ShoutCodec.fits(m)) return
         main.post {
             // Not listening yet (it is just starting): kept and shouted as soon as it runs, never dropped.
@@ -108,13 +111,14 @@ object Shout {
             val k = key ?: return@post
             if (maxBytes <= 0) return@post
             val until = System.currentTimeMillis() + when {
+                backlog -> BACKLOG_MS
                 m.kind == "seen" -> SEEN_MS
                 m.who.trim().equals(Sos.me(app), true) -> OWN_MS
                 else -> RELAY_MS
             }
             queue[m.id]?.let { it.until = maxOf(it.until, until); return@post }
             val p = ShoutCodec.seal(k, m, maxBytes) ?: return@post
-            queue[m.id] = Item(p.bytes(), until)
+            queue[m.id] = Item(p.bytes(), until, fresh = !backlog)
             sending.value = queue.size
         }
     }
@@ -227,8 +231,10 @@ object Shout {
 
     /** A family phone just showed up: what was said in the last hour goes out again for it (store and forward). */
     private fun backlog() {
-        val since = System.currentTimeMillis() - 3_600_000L
-        for (m in Sos.msgs.value.filter { it.at > since && it.kind != "seen" }.takeLast(15)) broadcast(m.copy(ttl = SOS_TTL - 1))
+        // Few and short: a long backlog used to fill the queue, and a new message waited minutes for its turn
+        // (owner, Dec 2026: 3 minutes between two phones side by side).
+        val since = System.currentTimeMillis() - 30 * 60_000L
+        for (m in Sos.msgs.value.filter { it.at > since && it.kind != "seen" && it.kind != "loc" }.takeLast(5)) broadcast(m.copy(ttl = SOS_TTL - 1), backlog = true)
     }
 
     // ---- shouting: one message at a time, a new one every second ----
@@ -242,7 +248,14 @@ object Shout {
             val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
             run {
                 // Nothing to say: a tiny "I'm here" (name only, sealed), so nearby family phones know who is in range.
-                val data = if (queue.isEmpty()) presence(now) ?: return@run else { val items = queue.values.toList(); items[turn++ % items.size].bytes }
+                // New messages first: every other turn goes to one written in the last 90 seconds, so a new message
+                // is on the air within a second or two however long the queue is.
+                val data = if (queue.isEmpty()) presence(now) ?: return@run else {
+                    val items = queue.values.toList()
+                    val fresh = items.filter { it.fresh && now - it.added < FRESH_MS }
+                    turn++
+                    if (fresh.isNotEmpty() && turn % 2 == 0) fresh[(turn / 2) % fresh.size].bytes else items[turn % items.size].bytes
+                }
                 val s = set
                 if (s != null) try { s.setAdvertisingData(adv(data)) } catch (_: Exception) { }
                 else if (!setStarting) begin(adapter, data)

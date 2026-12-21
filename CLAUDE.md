@@ -187,8 +187,18 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   with no connection. Runs inside `SosService` next to `Mesh` (`Mesh.broadcast` also shouts); heard family messages
   go to `Sos.fromMesh` (dedupe, relay on both transports, upload when online = bridge). Other families' shouts are
   relayed unread. Own messages shouted 30 min, relays 10 min, receipts 3 min, one per second round-robin; silent when
-  the queue is empty. A family member newly heard → the last hour re-shouted (store and forward). Two scans: filtered
+  the queue is empty. New items (≤90 s old, not backlog) get every other turn, so a new message is on the air at
+  once however long the queue (owner: 3 minutes between phones side by side). A family member newly heard → the last
+  5 messages of 30 minutes re-shouted for 2 minutes (store and forward; it used to be 15 of the last hour). Two scans: filtered
   (survives screen off) and open (some phones' filters drop these). Phones without extended advertising use Mesh only.
+- Chat to the offline phone (owner, Dec 2026: replies must reach it too): `Sos.bridgeOut` on a phone with internet,
+  listener on, and a family phone heard/connected in the last 3 min, passes new chat msgs/tasks (≤10 min, not mesh/
+  relay, from `fromChat` and from `PushService`) as kind "chat" (last in `ShoutCodec.KINDS`: older apps drop it), id
+  `chatMeshId(doc id)`, text `chatOut(doc id, text)`. The offline phone (`chatFromMesh`) writes a local copy at
+  chat/{doc id} (`via: "relay"`, fromUid ""; the cloud refuses it later, which restores the real doc), notifies,
+  relays; never uploads it. Reactions travel the same way both ways (`reactionOut`: text after the doc id =
+  `REACT_MARK` + emoji, "" = removed): `FamilyChat.react` offline → `Sos.sendReaction`; a bridge passes new reactions
+  of the last 30 minutes (`bridgeReactions`); a receiver updates reactions.{who} (cloud or own copy).
 - Quiet ear (owner: one phone without internet must reach the family through any nearby phone): every phone keeps a
   Bluetooth PendingIntent scan (`Shout.watch`, filter = "FS" + family tag, SCAN_MODE_LOW_POWER, set from App, `autoCheck`,
   worker) that runs without the app. `ShoutWakeReceiver` → `Shout.wake`: uploads the message (bridge) and starts

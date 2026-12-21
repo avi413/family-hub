@@ -33,6 +33,17 @@ class ShoutTest {
         assertNull(ShoutCodec.read(b)!!.open(key))
     }
 
+    @Test fun aChatMessageTravelsWithItsChatId() {
+        val doc = "AbCdEfGhIjKlMnOpQrSt"
+        val c = SosMsg(chatMeshId(doc), "אבא", "chat", chatOut(doc, "אני בדרך"), at = 1_700_000_000_000L, ttl = 5)
+        assertEquals(chatMeshId(doc), chatMeshId(doc))
+        assertEquals(14, c.id.length)
+        val back = ShoutCodec.read(ShoutCodec.seal(key, c)!!.bytes())!!.open(key)!!
+        assertEquals("chat", back.kind)
+        assertEquals(doc to "אני בדרך", chatIn(back.text))
+        assertNull(chatIn("בלי מזהה"))
+    }
+
     @Test fun longTextIsCutToFit() {
         val long = m.copy(text = "א".repeat(300))
         val b = ShoutCodec.seal(key, long, 120)!!.bytes()
