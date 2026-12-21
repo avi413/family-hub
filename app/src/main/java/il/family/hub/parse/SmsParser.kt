@@ -41,7 +41,7 @@ object SmsParser {
         "זארה", "zara", "h&m", "איקאה", "ikea", "buyme", "ביי מי", "דרים קארד", "תו הזהב", "נופשונית",
         "דואר ישראל", "צ'יטה", "cheetah", "hfd", "בוקסיט", "boxit", "dhl", "fedex", "aliexpress",
         "amazon", "iherb", "temu", "shein", "שיין", "wolt", "וולט", "מקדונלדס", "ארומה", "קפה גרג", "גולברי",
-        "עזריאלי", "הום סנטר", "טרמינל x", "terminal x", "אושי אושי", "Love Card", "good pharm", "גוד פארם", "אופיס דיפו", "סטימצקי", "צומת ספרים"
+        "עזריאלי", "הום סנטר", "טרמינל x", "terminal x", "אושי אושי", "Love Card", "good pharm", "גוד פארם", "אופיס דיפו", "סטימצקי", "צומת ספרים", "Swish", "סוויש"
     )
 
     private val amountAfter = Regex("""(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:₪|ש"ח|ש״ח|שח|שקלים|שקל|NIS)""", RegexOption.IGNORE_CASE)
@@ -68,7 +68,7 @@ object SmsParser {
         .replace(Regex("[\u2010-\u2015\u2212\uFE63\uFF0D]"), "-")
         .replace('\u00A0', ' ')
     private val expiryRe = Regex(
-        """(?:תוקף|(?<![א-ת])עד(?![א-ת])|valid|expires?)[^0-9]{0,30}(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2,4}))?""",
+        """(?:תוקף|(?<![א-ת])עד(?![א-ת])|אחרון למימוש|valid|expires?)[^0-9]{0,30}(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2,4}))?""",
         RegexOption.IGNORE_CASE
     )
     private val withinDaysRe = Regex("""(?:תוך|within)\s*(\d{1,3})\s*(?:ימים|יום|days?)""", RegexOption.IGNORE_CASE)
@@ -151,8 +151,13 @@ object SmsParser {
     private val cardExpiryRe = Regex("""תוקף[^0-9\n]{0,10}(\d{1,2})/(\d{2})(?![\d/])""")
 
     /** Card-style vouchers print an expiry (month/year) and a CVV next to the number; kept as a note. */
+    private val lastDigitsRe = Regex("""(?:מסתיי?ם|המסתיים|שמסתיים)\s+ב(?:ספרות|־|-)?\s*(\d{4})""")
+
     private fun findNote(text: String): String {
-        val from = giftFromRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { "מתנה מ-$it" } ?: ""
+        // A balance reminder names the card only by its last digits (no code to redeem with): kept so it can be found.
+        val card = lastDigitsRe.find(text)?.let { "כרטיס שמסתיים ב-${it.groupValues[1]}" }
+        val from = (giftFromRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { "מתנה מ-$it" } ?: "")
+            .let { f -> listOfNotNull(card, f.ifBlank { null }).joinToString(" · ") }
         val cvv = cvvRe.find(text)?.groupValues?.get(1) ?: return from
         val exp = cardExpiryRe.find(text)?.let { "תוקף ${it.groupValues[1]}/${it.groupValues[2]} · " } ?: ""
         return exp + "CVV $cvv"

@@ -233,4 +233,17 @@ class SmsParserTest {
         val text = "שופרסל: קיבלת שובר בסך 100 ₪. קוד שובר: AB12-CD34. בתוקף עד 31/03/2027. להסרה השב הסר"
         assertEquals("coupon", SmsParser.classify(text))
     }
+
+    @Test
+    fun balance_reminder_without_a_code_is_kept() {
+        val text = "היי, רצינו להזכיר שיש לך כרטיס מתנה \"Swish Premium (Rainbow)\" המסתיים בספרות 2860, עם יתרה למימוש בסכום 460.00 ש\"ח.\n" +
+            "התאריך האחרון למימוש הוא 03/08/2032.\nלפרטים נוספים יש להיכנס לאתר Swish https://www.swish.co.il/home/my-gifts\nצוות Swish.\n" +
+            "*הודעה זו היא הודעת שירות, על פי המידע המצוי ברשותנו וכמחויב בתקנות לחוק אמצעי תשלום."
+        assertEquals("coupon", SmsParser.classify(text))
+        val p = SmsParser.parseCoupon("שיתוף", text, now)
+        assertEquals("swish", p.store.lowercase())
+        assertEquals(460.0, p.amount!!, 0.001)
+        assertNotNull(p.expiry)
+        assertTrue(p.note.contains("2860"))
+    }
 }
