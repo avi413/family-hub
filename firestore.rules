@@ -158,6 +158,12 @@ service cloud.firestore {
         allow read, write: if isMember(f) && request.auth.uid == uid;
       }
 
+      // Each phone's health report (version, notifications, calendar sync, recent errors): only the admin reads it.
+      match /health/{uid} {
+        allow read: if isAdmin(f) || (isMember(f) && request.auth.uid == uid);
+        allow write: if isMember(f) && request.auth.uid == uid;
+      }
+
       // A child may only tick a chore as done.
       match /choreItems/{id} {
         allow read: if isMember(f);

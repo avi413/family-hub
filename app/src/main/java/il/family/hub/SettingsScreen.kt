@@ -136,6 +136,7 @@ private fun ManageScreen(onBack: () -> Unit) {
     ) {
         TextButton(onClick = onBack) { Text("→ חזרה להגדרות") }
         ScreenTitle("ניהול המשפחה", "מה שמגדירים פעם אחת לכולם")
+        DashboardCard()
         SectionLabel("אנשים והרשאות")
         PeopleCard()
         if (!Access.secure(ctx)) FamilyCard()

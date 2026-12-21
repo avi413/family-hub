@@ -85,6 +85,10 @@ fun HubApp() {
     // 99 = the emergency screen (from the 🆘 button, the app icon's shortcut or an emergency notification).
     var sosOpen by remember { mutableStateOf(false) }
     LaunchedEffect(tab) { if (tab == 99) { sosOpen = true; tab = 0 } }
+    LaunchedEffect(tab, weekMode) {
+        val names = mapOf(0 to "today", 1 to "schedule", 2 to "chat", 3 to "vouchers", 4 to "deliveries", 5 to "settings")
+        names[tab]?.let { Health.screen(ctx, if (tab == 1 && weekMode == 2) "tasks" else it) }
+    }
     if (sosOpen) EmergencyScreen { sosOpen = false }
     // A viewer has no vouchers or deliveries: send them back to the today tab if one was selected.
     if (!money && (tab == 3 || tab == 4)) tab = 0
