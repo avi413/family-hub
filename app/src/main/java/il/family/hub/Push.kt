@@ -27,11 +27,51 @@ object Push {
     suspend fun loadUrl(ctx: Context) {
         val fam = Sync.familyRef(ctx) ?: return
         try {
-            val u = fam.collection("config").document("push").get().await().getString("url").orEmpty()
-            prefs(ctx).edit().putString("push_url", u).apply()
+            val d = fam.collection("config").document("push").get().await()
+            var u = d.getString("url").orEmpty()
+            var shared = d.getBoolean("shared") == true
+            // A family that never chose a script uses the app's own one, written to its settings so the children's
+            // phones, the computer and the agents have it too.
+            if ((!d.exists() || shared) && Access.secure(ctx) && Access.role.value.canEdit()) {
+                val app = appUrl()
+                if (app != null && app != u) {
+                    fam.collection("config").document("push").set(mapOf("url" to app, "shared" to true)).await()
+                    u = app
+                    shared = true
+                }
+            }
+            prefs(ctx).edit().putString("push_url", u).putBoolean("push_shared", shared).apply()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) { }
+    }
+
+    private val appDoc get() = com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("app").document("push")
+
+    /** The script that new families use by themselves (set once by the app's owner). Null when there is none. */
+    private suspend fun appUrl(): String? = try {
+        appDoc.get().await().getString("url")?.takeIf { it.startsWith("https://script.google.com/") }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) { null } // the rules on the server may be older than the app
+
+    /** True when this family uses the app's own script. */
+    fun shared(ctx: Context): Boolean = prefs(ctx).getBoolean("push_shared", false)
+
+    /** Offers this family's script to every new family. Null = ok, else a message. */
+    suspend fun offerToAll(ctx: Context): String? {
+        val uid = Account.user()?.uid ?: return "צריך להתחבר עם גוגל קודם"
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(15_000) {
+                appDoc.set(mapOf("url" to url(ctx), "ownerUid" to uid)).await()
+                true
+            } ?: return "אין חיבור. נסו שוב."
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "לא נשמר. קודם מפרסמים את קובץ החוקים החדש (${e.message})"
+        }
     }
 
     /** Saves the address for the whole family and checks that the script answers. Null = ok, else a message. */
@@ -52,7 +92,7 @@ object Push {
         val fam = Sync.familyRef(ctx) ?: return "קודם מחברים את המשפחה"
         return try {
             fam.collection("config").document("push").set(mapOf("url" to clean)).await()
-            prefs(ctx).edit().putString("push_url", clean).apply()
+            prefs(ctx).edit().putString("push_url", clean).putBoolean("push_shared", false).apply()
             null
         } catch (e: CancellationException) {
             throw e
@@ -66,14 +106,13 @@ object Push {
         val url = url(ctx).ifBlank { return "אין כתובת סקריפט בטלפון הזה" }
         val fam = Sync.familyCode(ctx) ?: return "לא מחובר למשפחה"
         return try {
-            val idToken = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token ?: return "אין התחברות"
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
                 c.requestMethod = "POST"
                 c.doOutput = true
                 c.connectTimeout = 15_000; c.readTimeout = 20_000
                 c.setRequestProperty("Content-Type", "application/json")
-                val body = org.json.JSONObject().put("idToken", idToken).put("fam", fam).put("id", messageId).toString()
+                val body = org.json.JSONObject().put("fam", fam).put("id", messageId).toString()
                 c.outputStream.use { it.write(body.toByteArray()) }
                 val code = c.responseCode
                 val text = try { (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty() } catch (_: Exception) { "" }

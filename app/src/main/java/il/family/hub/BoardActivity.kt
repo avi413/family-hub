@@ -58,8 +58,14 @@ object Live {
         if (count == 1) {
             val app = ctx.applicationContext
             Access.load(app)
-            CoroutineScope(Dispatchers.IO).launch { Access.refresh(app); Sync.start(app); FamilyChat.start(app); Push.register(app); Push.loadUrl(app); Alerts.share(app); if (Access.display(app)) Alerts.pullShared(app) }
+            CoroutineScope(Dispatchers.IO).launch { begin(app) }
         }
+    }
+
+    /** Starts everything that depends on the family. Also called right after creating or joining one. */
+    suspend fun begin(app: Context) {
+        Access.refresh(app); Sync.start(app); FamilyChat.start(app); Push.register(app); Push.loadUrl(app); Alerts.share(app)
+        if (Access.display(app)) Alerts.pullShared(app)
     }
 
     @Synchronized

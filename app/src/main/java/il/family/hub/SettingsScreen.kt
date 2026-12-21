@@ -130,6 +130,7 @@ private fun ManageEntry(onOpen: () -> Unit) {
 @Composable
 private fun ManageScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -139,7 +140,7 @@ private fun ManageScreen(onBack: () -> Unit) {
         DashboardCard()
         SectionLabel("אנשים והרשאות")
         PeopleCard()
-        if (!Access.secure(ctx)) FamilyCard()
+        if (!Access.secure(ctx) && Sync.familyCode(ctx) != null) FamilyCard()
         MembersCard()
         SectionLabel("מקומות, דרכים ומזג אוויר")
         WeatherCard(true)
@@ -148,14 +149,18 @@ private fun ManageScreen(onBack: () -> Unit) {
         SectionLabel("קשר בלי קליטה ותגים")
         EmergencyFamilyCard()
         TagsCard(true)
-        SectionLabel("טלוויזיה והתראות מיידיות")
+        SectionLabel("טלוויזיה")
         TvCard()
-        PushCard()
-        SectionLabel("סוכני AI")
-        AgentsAdminCard()
-        SectionLabel("מתקדם")
-        BriefCard()
-        AppCheckCard()
+        // Technical, set once or never: out of the way of someone who just opened a family.
+        OutlinedButton(onClick = { advanced = !advanced }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (advanced) "הסתרת ההגדרות המתקדמות" else "הגדרות מתקדמות (התראות מיידיות, AI)")
+        }
+        if (advanced) {
+            PushCard()
+            AgentsAdminCard()
+            BriefCard()
+            AppCheckCard()
+        }
         Spacer(Modifier.height(100.dp))
     }
 }
@@ -226,30 +231,14 @@ private fun SourcesCard() {
     }
 }
 
+/** The old shared-code mode, for families that have not moved to accounts yet. New families never see it. */
 @Composable
 private fun FamilyCard() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var code by remember { mutableStateOf(Sync.familyCode(ctx)) }
+    val code = remember { Sync.familyCode(ctx) }
     var name by remember { mutableStateOf(Sync.deviceName(ctx)) }
-    var joinCode by remember { mutableStateOf("") }
     var status by remember { mutableStateOf(Sync.status(ctx)) }
-
-    fun join(c: String) {
-        val clean = c.trim().uppercase()
-        if (clean.length < 6) {
-            toast(ctx, "קוד קצר מדי")
-            return
-        }
-        Sync.setFamily(ctx, clean)
-        code = clean
-        scope.launch(Dispatchers.IO) {
-            Sync.start(ctx)
-            Sync.pushAllLocal(ctx)
-            Sync.pullOnce(ctx, notifyNew = false)
-            status = Sync.status(ctx)
-        }
-    }
 
     SectionCard("שיתוף משפחתי", "👨‍👩‍👧‍👦") {
         OutlinedTextField(
@@ -264,21 +253,7 @@ private fun FamilyCard() {
             modifier = Modifier.fillMaxWidth()
         )
         val current = code
-        if (current == null) {
-            Text("כל קופון ומשלוח שנקלט אצל אחד מכם יופיע אצל כולם.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { join(Sync.newCode()) }, modifier = Modifier.fillMaxWidth()) { Text("יצירת משפחה חדשה") }
-            OutlinedTextField(
-                value = joinCode,
-                onValueChange = { joinCode = it },
-                label = { Text("או הצטרפות עם קוד מבן משפחה") },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedButton(onClick = { join(joinCode) }, enabled = joinCode.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                Text("הצטרף")
-            }
-        } else {
+        if (current != null) {
             Box(
                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
                     .background(MaterialTheme.colorScheme.primaryContainer).padding(16.dp),
@@ -324,11 +299,6 @@ private fun FamilyCard() {
                     Spacer(Modifier.width(6.dp))
                     Text("סנכרן")
                 }
-                TextButton(onClick = {
-                    Sync.stop()
-                    Sync.setFamily(ctx, null)
-                    code = null
-                }) { Text("עזוב") }
             }
         }
     }
@@ -341,18 +311,21 @@ private fun PushCard() {
     var url by remember { mutableStateOf(Push.url(ctx)) }
     var busy by remember { mutableStateOf(false) }
     val active = Push.url(ctx).isNotBlank()
+    val shared = Push.shared(ctx)
+    var manual by remember { mutableStateOf(active && !shared) }
     SectionCard("התראות מיידיות", "⚡") {
         Text(
             if (active) "פעיל ✓ הודעות ומשימות בצ'אט מגיעות תוך שניות."
-            else "בלי זה הודעות מהצ'אט מגיעות עד רבע שעה באיחור. מגדירים פעם אחת, בטלפון אחד, וזה עובד לכל המשפחה.",
+            else "עוד לא פעיל: הודעות מהצ'אט מגיעות עד רבע שעה באיחור.",
             fontSize = 14.sp, color = if (active) Palette.Teal else MaterialTheme.colorScheme.onSurfaceVariant
         )
-        OutlinedTextField(
+        if (!manual) TextButton(onClick = { manual = true }) { Text("סקריפט משלנו") }
+        if (manual) OutlinedTextField(
             value = url, onValueChange = { url = it.trim() }, singleLine = true,
             label = { Text("כתובת הסקריפט (https://script.google.com/…)") },
             shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()
         )
-        Button(enabled = !busy, onClick = {
+        if (manual) Button(enabled = !busy, onClick = {
             busy = true
             scope.launch {
                 val err = withContext(Dispatchers.IO) { Push.setUrl(ctx, url) }
@@ -360,6 +333,17 @@ private fun PushCard() {
                 toast(ctx, err ?: if (url.isBlank()) "ההתראות המיידיות כובו" else "מעולה, ההתראות המיידיות פעילות")
             }
         }) { Text(if (busy) "בודק…" else "שמירה ובדיקה") }
+        // The app's owner: one tap and every new family has instant notifications without setting anything.
+        if (active && !shared) {
+            OutlinedButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    val err = withContext(Dispatchers.IO) { Push.offerToAll(ctx) }
+                    busy = false
+                    toast(ctx, err ?: "מעכשיו זה עובד לבד בכל משפחה חדשה")
+                }
+            }) { Text("להפעיל גם למשפחות חדשות") }
+        }
         var report by remember { mutableStateOf("") }
         OutlinedButton(enabled = !busy, onClick = {
             busy = true
