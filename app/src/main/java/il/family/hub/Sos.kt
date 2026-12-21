@@ -54,6 +54,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object Sos {
     /** The chat text of a family-wide start; an urgent push with it switches every phone to emergency mode. */
+    /** The chat text of "where is everyone?": hidden in the chat, no notification (owner: a question, not a message). */
+    const val ASK_TEXT = "📍 איפה כולם?"
     const val START_TEXT = "הפעלתי מצב חירום לכל המשפחה. פתחו את האפליקציה ← 🆘"
     /** Chat texts of an outing; their urgent push starts or stops the listener on every phone. */
     const val OUTING_TEXT = "🎡 יציאה משפחתית: הטלפונים מקשיבים זה לזה עד"
@@ -442,7 +444,8 @@ object Sos {
             // A recording that came through the chat is passed on only if this phone has it.
             val out = withAudio(ctx, m)
             if (active.value && (m.kind != "voice" || out.audio.isNotEmpty())) Mesh.broadcast(out.copy(ttl = SOS_TTL - 1))
-            if (m.kind == "ask" && active.value && !m.who.equals(me(ctx), true) && System.currentTimeMillis() - m.at < 30 * 60_000L) answer(ctx)
+            // "Where is everyone?" is answered by every family phone that sees it, listener on or not (owner, Dec 2026).
+            if (m.kind == "ask" && !m.who.equals(me(ctx), true) && System.currentTimeMillis() - m.at < 30 * 60_000L) answer(ctx)
             if (m.kind == "start" && !m.who.equals(me(ctx), true) && System.currentTimeMillis() - m.at < 3 * 3_600_000L && mode.value != "full") start(ctx, full = true)
         }
     }
@@ -456,11 +459,12 @@ object Sos {
         bgScope.launch { upload(ctx, m, relayed = true) }
     }
 
-    /** Someone asked where everyone is: send my position (at most once a minute). */
-    private fun answer(ctx: Context) {
+    /** Someone asked where everyone is: send my position (at most once a minute; nothing when it is unknown). */
+    fun answer(ctx: Context) {
+        load(ctx)
         if (System.currentTimeMillis() - lastAnswer < 60_000L) return
         lastAnswer = System.currentTimeMillis()
-        bgScope.launch { send(ctx, "loc") }
+        bgScope.launch { if (position(ctx) != null || myLoc.value != null) send(ctx, "loc") }
     }
 
     private fun alert(ctx: Context, m: SosMsg) {
@@ -513,7 +517,7 @@ object Sos {
         val text = when (m.kind) {
             "help" -> with("🆘 צריך/ה עזרה")
             "ok" -> with("✅ אני בסדר")
-            "ask" -> "📍 איפה כולם?"
+            "ask" -> ASK_TEXT
             "start" -> "🆘 ${m.who}: $START_TEXT"
             "loc" -> m.text.ifBlank { "📍 המיקום שלי עודכן" }
             "meet" -> "📍 נקודת מפגש: ${m.text}"
