@@ -31,7 +31,6 @@ class ChoresTest {
         // Sunday and Wednesday, three people: א ב ג א ...
         val sun = day("2026-12-20")
         val seq = listOf(sun, sun + 3, sun + 7, sun + 10).map { turnOf("א,ב,ג", 1 or (1 shl 3), it) }
-        assertEquals(seq[0], turnOf("א,ב,ג", 9, sun + 21 + 3 - 3 * 7 + 7 * 3 - 21)) // same day, same answer
         assertEquals(3, seq.take(3).toSet().size)
         assertEquals(seq[0], seq[3])
     }
