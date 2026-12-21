@@ -45,7 +45,9 @@ data class ChatMsg(
     /** Length of a voice message in seconds (0 = unknown). */
     val voiceSec: Int = 0,
     /** "agent" when an AI agent wrote it for [from] through the family's connector. */
-    val via: String = ""
+    val via: String = "",
+    /** Reactions: person → emoji (one each, like WhatsApp). */
+    val reactions: Map<String, String> = emptyMap()
 ) {
     /** A voice message (not a call). */
     val isVoice get() = voiceId.isNotBlank() && kind == "msg"
@@ -83,7 +85,8 @@ object FamilyChat {
             (m["acks"] as? Map<String, Any?>)?.mapValues { it.value as? String ?: "" } ?: emptyMap(),
             m["claimedBy"] as? String ?: "", m["doneBy"] as? String ?: "", (m["dueAt"] as? Number)?.toLong() ?: 0L,
             m["fromUid"] as? String ?: "", (m["editedAt"] as? Number)?.toLong() ?: 0L, m["sos"] as? Map<String, Any?>,
-            m["voiceId"] as? String ?: "", (m["voiceSec"] as? Number)?.toInt() ?: 0, m["via"] as? String ?: ""
+            m["voiceId"] as? String ?: "", (m["voiceSec"] as? Number)?.toInt() ?: 0, m["via"] as? String ?: "",
+            (m["reactions"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }?.toMap() ?: emptyMap()
         )
     }
 
@@ -242,6 +245,13 @@ object FamilyChat {
     suspend fun claim(ctx: Context, id: String) = update(ctx, id, FieldPath.of("claimedBy"), Sync.deviceName(ctx))
 
     suspend fun done(ctx: Context, id: String) = update(ctx, id, FieldPath.of("doneBy"), Sync.deviceName(ctx))
+
+    /** My reaction on a message; the same emoji again (or null) takes it off. */
+    suspend fun react(ctx: Context, m: ChatMsg, emoji: String?) {
+        val me = Sync.deviceName(ctx)
+        val off = emoji == null || m.reactions[me] == emoji
+        update(ctx, m.id, FieldPath.of("reactions", me), if (off) com.google.firebase.firestore.FieldValue.delete() else emoji!!)
+    }
 
     const val NOTIF_CHAT = 60_000
 

@@ -292,6 +292,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - `chat` docs: kinds `msg`, `task` (to, claimedBy, doneBy, dueAt), `call` (to, voiceId), `remind` (legacy), `system`.
   Long-press a message: edit/delete (own only; `FamilyChat.isMine` by `fromUid`), make a task, copy. An edit sets
   `text` + `editedAt` ("נערך"); the rules allow only the writer to change exactly those two fields.
+- Reactions: `reactions {person: emoji}` on a chat doc (one per person; the same emoji again removes it), row of
+  `REACTIONS` at the top of the long-press menu, `ReactionsLine` under the bubble (tap = who). Rules: `reactions` added
+  to the fields any member may update. No push for a reaction.
 - Voice messages (`Voice.kt`): with an empty text box the send button is 🎤; tap to record (`VoiceRecordBar`, up to
   2 min at 24 kb/s ≈ 480 KB base64, under the 1 MB document limit; no Cloud Storage on Spark), ➤ sends, ✖ discards.
   `FamilyChat.sendVoice` writes `voice/{id}` then a `msg` with `voiceId`, `voiceSec` and text "🎤 הודעה קולית (m:ss)"

@@ -4,6 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -135,6 +139,16 @@ fun ChatScreen(members: List<Member>) {
             title = { Text(m.text.take(60), maxLines = 2) },
             text = {
                 Column {
+                    // Reactions first: the most common thing to do with a message.
+                    val myReaction = m.reactions[Sync.deviceName(ctx)]
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        for (e in REACTIONS) Text(
+                            e, fontSize = 26.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(50))
+                                .background(if (e == myReaction) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                                .clickable { menuFor = null; bgScope.launch { FamilyChat.react(ctx, m, e) } }.padding(6.dp)
+                        )
+                    }
                     if (mine && !m.isVoice && (m.kind == "msg" || m.kind == "task")) TextButton(onClick = { editing = m; menuFor = null }) { Text("✏️ עריכה") }
                     if (!m.isTask && !m.isVoice) TextButton(onClick = { taskFrom = m.text; menuFor = null }) { Text("📌 להפוך למשימה") }
                     if (!m.isVoice) TextButton(onClick = {
@@ -268,10 +282,28 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                     }
                 }
                 val acks by Sos.acks.collectAsState()
+                ReactionsLine(m)
                 Text((if (m.via == "agent") "🤖 דרך סוכן AI · " else if (m.via == "mesh") (if (mine) "📡 בלי קליטה · " + deliveryLine(acks[m.id].orEmpty()) + " · " else "📡 נשלח בלי קליטה · ") else "") + timeOf(m.at) + if (m.editedAt > 0) " · נערך" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
+}
+
+val REACTIONS = listOf("❤️", "👍", "😂", "😮", "🙏", "✅")
+
+/** "❤️ 2 · 👍" under a message; a tap says who reacted. */
+@Composable
+private fun ReactionsLine(m: ChatMsg) {
+    if (m.reactions.isEmpty()) return
+    val ctx = LocalContext.current
+    val groups = m.reactions.entries.groupBy({ it.value }, { it.key }).entries.sortedByDescending { it.value.size }
+    Text(
+        groups.joinToString("  ") { (e, who) -> if (who.size > 1) "$e ${who.size}" else e },
+        fontSize = 15.sp,
+        modifier = Modifier.padding(top = 2.dp).clickable {
+            toast(ctx, groups.joinToString(" · ") { (e, who) -> e + " " + who.joinToString(", ") })
+        }
+    )
 }
 
 /** Create a task: what, for whom (specific people, or whoever takes it first), and by when. */
