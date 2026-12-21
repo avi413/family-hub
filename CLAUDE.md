@@ -191,8 +191,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   Bluetooth PendingIntent scan (`Shout.watch`, filter = "FS" + family tag, SCAN_MODE_LOW_POWER, set from App, `autoCheck`,
   worker) that runs without the app. `ShoutWakeReceiver` → `Shout.wake`: uploads the message (bridge) and starts
   `SosService` in standby to relay and send receipts (may be refused from the background without battery
-  exemption; the upload still happens). Only phones without internet shout "here" (presence, every 20 s); the
-  service keeps running while a family phone was heard in the last 3 minutes.
+  exemption; the upload still happens). Only phones without internet shout "here" (presence, sealed once per
+  process so the ear wakes once); "here" never starts or keeps the service (owner's battery report: a phone offline
+  at home kept others awake all night); the service keeps running while a family message came in the last 3 minutes.
 - Automatic and calm (owner, Dec 2026: "why all the drama"): per phone `Sos.autoOn` (prefs `auto_off`, on by default,
   switch in `EmergencyCard`). `Sos.autoCheck` (App's default-network callback, `MainActivity.onStart`, the 15-min
   worker, boot) starts `SosService` in standby with `Sos.autoRun` when there is no validated internet; the service

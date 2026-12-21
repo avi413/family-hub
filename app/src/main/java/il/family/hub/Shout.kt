@@ -189,16 +189,19 @@ object Shout {
             val p = ShoutCodec.read(r.scanRecord?.getManufacturerSpecificData(COMPANY)) ?: continue
             if (p.tagHex != SosCrypto.tag(k) || !wakeSeen.first(p.id)) continue
             val m = p.open(k) ?: continue
-            family = true
             if (m.who.isNotBlank() && !m.who.trim().equals(Sos.me(app), true)) heard.value = heard.value + (m.who.trim() to System.currentTimeMillis())
-            if (m.kind != "here") { Sos.load(app); Sos.fromMesh(app, m, "shout") }
+            if (m.kind == "here") continue
+            Sos.load(app); Sos.fromMesh(app, m, "shout")
+            if (m.kind != "seen") { lastMsg = System.currentTimeMillis(); family = true }
         }
-        // Someone nearby has no internet: this phone starts helping (it stops by itself once nobody needs it).
+        // A nearby phone without internet sent a message: this phone starts helping (relay + receipt). A bare
+        // "I'm here" does not wake it (that kept phones busy all night); it stops once nobody writes for a while.
         if (family && Sos.mode.value == "off") { Sos.autoRun = true; if (!Sos.start(app, full = false, bg = true)) Sos.autoRun = false }
     }
 
     /** A family phone was heard in the last 3 minutes. */
-    fun nearRecently(now: Long = System.currentTimeMillis()) = heard.value.values.any { now - it < 3 * 60_000L }
+    fun nearRecently(now: Long = System.currentTimeMillis()) = now - lastMsg < 3 * 60_000L
+    @Volatile private var lastMsg = 0L
 
     private fun got(r: ScanResult) {
         val p = ShoutCodec.read(r.scanRecord?.getManufacturerSpecificData(COMPANY)) ?: return
@@ -212,6 +215,7 @@ object Shout {
                 heard.value = fresh + (m.who.trim() to now)
             }
             if (m.kind == "here") return
+            if (m.kind != "seen") lastMsg = System.currentTimeMillis()
             Sos.fromMesh(app, m, "shout")
             return
         }
@@ -250,7 +254,8 @@ object Shout {
     private fun presence(now: Long): ByteArray? {
         // Only a phone without internet says "I'm here" (phones with internet just listen and help).
         if (Sos.online(app)) return null
-        if (here == null || now - hereAt > 20_000L) {
+        // Sealed once and repeated as is: a phone with internet that hears it wakes up once, not every 20 seconds.
+        if (here == null) {
             val k = key ?: return null
             val id = java.util.UUID.randomUUID().toString().replace("-", "").take(14)
             here = ShoutCodec.seal(k, SosMsg(id, Sos.me(app), "here", at = now, ttl = 1), maxBytes.coerceAtLeast(60))?.bytes()
