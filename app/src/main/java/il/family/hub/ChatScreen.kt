@@ -63,6 +63,9 @@ fun ChatScreen(members: List<Member>) {
     val msgs by FamilyChat.messages.collectAsState()
     val me = Sync.deviceName(ctx)
     var text by remember { mutableStateOf("") }
+    // The box keeps its own cursor; a text set by the app (a tagged name, a sent message) puts it at the end.
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
+    LaunchedEffect(text) { if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
     var taskFrom by remember { mutableStateOf<String?>(null) }
     var calling by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<ChatMsg?>(null) }
@@ -181,7 +184,7 @@ fun ChatScreen(members: List<Member>) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedTextField(
-                value = text, onValueChange = { text = it }, placeholder = { Text(if (replyTo != null) "התגובה שלך" else "הודעה · @ לתיוג") },
+                value = field, onValueChange = { field = it; text = it.text }, placeholder = { Text(if (replyTo != null) "התגובה שלך" else "הודעה · @ לתיוג") },
                 modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 4,
                 trailingIcon = { IconButton(onClick = { attach = true }) { Text("📷", fontSize = 18.sp) } }
             )
