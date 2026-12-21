@@ -53,6 +53,14 @@ object Updater {
     /** Where the last version number came from: the files are downloaded from the same place. */
     @Volatile private var base = RELEASES
     val current: Int get() = BuildConfig.VERSION_CODE
+    /** This build's APK in the place the last version number came from. */
+    fun apkUrl(): String = base + if (BuildConfig.BUILD_TYPE == "tv") "family-hub-tv.apk" else "family-hub-lite.apk"
+
+    /** Way out when Android's installer stays silent: the browser downloads the APK and the person opens it. */
+    fun manual(ctx: Context) {
+        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: Exception) { toast(ctx, "לא נמצא דפדפן לפתיחת הקישור.") }
+    }
 
     private fun open(url: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
@@ -84,7 +92,7 @@ object Updater {
     private suspend fun downloadAndInstall(ctx: Context, onProgress: (Int) -> Unit) = withContext(Dispatchers.IO) {
         File(ctx.cacheDir, "updates").deleteRecursively() // copies left by older versions of the updater
         latestBuild() // picks the place that has the newest build
-        val c = open(base + if (BuildConfig.BUILD_TYPE == "tv") "family-hub-tv.apk" else "family-hub-lite.apk")
+        val c = open(apkUrl())
         val pi = ctx.packageManager.packageInstaller
         var id = -1
         try {
@@ -116,6 +124,8 @@ object Updater {
                     }
                 }
                 val intent = Intent(ctx, UpdateReceiver::class.java).setAction("il.family.hub.UPDATE_STATUS")
+                UpdateState.status = ""
+                UpdateState.answered = false
                 val pending = PendingIntent.getBroadcast(ctx, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
                 s.commit(pending.intentSender)
             }
@@ -169,11 +179,14 @@ object Updater {
 /** Receives the installer's progress; asks the person to confirm when Android needs that. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
+        UpdateState.answered = true
         when (i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                if (confirm == null) UpdateState.status = "אנדרואיד ביקש אישור אבל לא שלח מסך התקנה."
                 if (confirm != null) {
+                    UpdateState.status = "מחכה לאישור ההתקנה."
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     // The open screen launches it (an activity may always start one; a receiver often may not).
                     UpdateState.confirm = confirm
@@ -191,7 +204,7 @@ class UpdateReceiver : BroadcastReceiver() {
                     try { c.startActivity(confirm) } catch (_: Exception) { }
                 }
             }
-            PackageInstaller.STATUS_SUCCESS -> UpdateState.confirm = null
+            PackageInstaller.STATUS_SUCCESS -> { UpdateState.confirm = null; UpdateState.status = "הותקן." }
             else -> {
                 UpdateState.confirm = null
                 val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
@@ -201,6 +214,8 @@ class UpdateReceiver : BroadcastReceiver() {
                     PackageInstaller.STATUS_FAILURE_STORAGE -> "אין מספיק מקום פנוי בטלפון."
                     else -> i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "אפשר להוריד ידנית מהקישור"
                 }
+                UpdateState.status = "העדכון לא הושלם (קוד $st): $why"
+                Health.error(c, "update", Exception("status $st: ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}"))
                 Notifier.show(c, 99_001, "העדכון לא הושלם (קוד $st)", why)
             }
         }
@@ -212,6 +227,10 @@ object UpdateState {
     var available by mutableStateOf<Int?>(null)
     /** Android's "install?" screen for a downloaded update, waiting to be opened by a visible screen. */
     var confirm by mutableStateOf<Intent?>(null)
+    /** What Android's installer last said, shown on the update card ("" = nothing yet). */
+    var status by mutableStateOf("")
+    /** Whether the installer answered at all since the last download. */
+    var answered by mutableStateOf(false)
 
     suspend fun refresh() {
         val l = Updater.latestBuild() ?: return
@@ -248,6 +267,8 @@ fun UpdateCard(full: Boolean) {
     val avail = UpdateState.available
     var progress by remember { mutableIntStateOf(-1) }
     var msg by remember { mutableStateOf("") }
+    /** The download finished and Android didn't answer, or answered with a failure: offer the browser download. */
+    var stuck by remember { mutableStateOf(false) }
     if (!full && avail == null) return
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -260,7 +281,7 @@ fun UpdateCard(full: Boolean) {
                 fontSize = 17.sp, fontWeight = FontWeight.Bold
             )
             Text(
-                if (avail != null) "הגרסה שלכם ${Updater.current}, החדשה ${avail}. " + msg.ifBlank { "העדכון לוקח כמה שניות ושומר את כל המידע." }
+                if (avail != null) "הגרסה שלכם ${Updater.current}, החדשה ${avail}. " + (UpdateState.status.ifBlank { msg }).ifBlank { "העדכון לוקח כמה שניות ושומר את כל המידע." }
                 else "הגרסה שלכם ${Updater.current}." + if (msg.isNotBlank()) " $msg" else "",
                 fontSize = 14.sp
             )
@@ -270,16 +291,27 @@ fun UpdateCard(full: Boolean) {
                     Text(if (progress >= 100) "מתקין..." else "מוריד... $progress%", fontSize = 14.sp)
                 }
             } else if (avail != null) {
-                Button(onClick = {
-                    msg = ""
-                    scope.launch {
-                        progress = 0
-                        val problem = Updater.updateNow(ctx) { progress = it }
-                        progress = -1
-                        if (problem != null) toast(ctx, problem)
-                        else msg = "ירד. אם לא נפתח מסך התקנה, לחצו על ההתראה \"העדכון ירד\" למעלה."
-                    }
-                }) { Text("עדכון עכשיו") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        msg = ""
+                        stuck = false
+                        UpdateState.status = ""
+                        scope.launch {
+                            progress = 0
+                            val problem = Updater.updateNow(ctx) { progress = it }
+                            progress = -1
+                            if (problem != null) { toast(ctx, problem); return@launch }
+                            msg = "ירד, פותח את מסך ההתקנה..."
+                            // Owner, Dec 2026: downloaded, then no install screen and no notification. Give Android
+                            // a few seconds; if it stays silent or refuses, offer the browser download.
+                            kotlinx.coroutines.delay(12_000)
+                            if (!UpdateState.answered) msg = "אנדרואיד לא פתח את מסך ההתקנה. אפשר להוריד דרך הדפדפן ולפתוח את הקובץ."
+                            stuck = !UpdateState.answered || UpdateState.status.startsWith("העדכון לא הושלם")
+                        }
+                    }) { Text(if (stuck) "לנסות שוב" else "עדכון עכשיו") }
+                    if (stuck || UpdateState.status.startsWith("העדכון לא הושלם"))
+                        OutlinedButton(onClick = { Updater.manual(ctx) }) { Text("הורדה בדפדפן") }
+                }
             }
             if (full && progress < 0) {
                 OutlinedButton(onClick = {
