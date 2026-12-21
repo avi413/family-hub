@@ -425,12 +425,52 @@ object Sos {
 
     private val HEX14 = Regex("^[0-9a-f]{14}$")
 
+    /** Reactions already passed on (doc|person|emoji), so each goes once. */
+    private val sentReactions = HashSet<String>()
+
+    /** A phone with internet passes new reactions (last 30 minutes' messages) to a nearby phone without internet. */
+    private fun bridgeReactions(ctx: Context, c: ChatMsg) {
+        if (c.reactions.isEmpty() || !active.value || !online(ctx)) return
+        if (System.currentTimeMillis() - c.at > 30 * 60_000L) return
+        val now = System.currentTimeMillis()
+        if (Shout.heard.value.values.none { now - it < 3 * 60_000L } && Mesh.peers.value.isEmpty()) return
+        for ((who, e) in c.reactions) {
+            if (!sentReactions.add(c.id + "|" + who + "|" + e)) continue
+            val id = il.family.hub.sched.chatMeshId(c.id + "|" + who + "|" + e)
+            if (!router.first(id)) continue
+            Mesh.broadcast(SosMsg(id, who, "chat", il.family.hub.sched.reactionOut(c.id, e), at = now, ttl = SOS_TTL))
+        }
+    }
+
+    /** My reaction, sent without internet. */
+    fun sendReaction(ctx: Context, docId: String, emoji: String) {
+        load(ctx)
+        val now = System.currentTimeMillis()
+        val id = il.family.hub.sched.chatMeshId(docId + "|" + me(ctx) + "|" + emoji + "|" + now)
+        router.first(id)
+        sentReactions.add(docId + "|" + me(ctx) + "|" + emoji)
+        if (mode.value == "off") { autoRun = true; start(ctx, full = false) }
+        Mesh.broadcast(SosMsg(id, me(ctx), "chat", il.family.hub.sched.reactionOut(docId, emoji), at = now, ttl = SOS_TTL))
+    }
+
     /** A chat message that came over Bluetooth to this phone without internet: shown in the chat, passed on. */
     private fun chatFromMesh(ctx: Context, m: SosMsg, endpoint: String) {
         if (m.ttl > 1) Mesh.broadcast(m.copy(ttl = m.ttl - 1), except = endpoint)
-        if (online(ctx)) return // this phone has the chat itself
         val (docId, text) = il.family.hub.sched.chatIn(m.text) ?: return
         val fam = Sync.familyRef(ctx) ?: return
+        if (text.startsWith(il.family.hub.sched.REACT_MARK)) {
+            // A reaction: saved on the message (in the cloud when this phone has internet, else in its own copy).
+            val e = text.removePrefix(il.family.hub.sched.REACT_MARK)
+            sentReactions.add(docId + "|" + m.who + "|" + e)
+            try {
+                fam.collection("chat").document(docId).update(
+                    com.google.firebase.firestore.FieldPath.of("reactions", m.who),
+                    if (e.isBlank()) com.google.firebase.firestore.FieldValue.delete() else e
+                )
+            } catch (_: Exception) { }
+            return
+        }
+        if (online(ctx)) return // this phone has the chat itself
         // Written to this phone's own copy under the same id: once the internet is back the real message takes its
         // place (the cloud refuses this copy, which only restores the original).
         if (FamilyChat.messages.value.none { it.id == docId }) try {
@@ -478,7 +518,7 @@ object Sos {
             if (c.text.startsWith(STOP_PREFIX) && !c.from.trim().equals(me(ctx), true) && System.currentTimeMillis() - c.at < 10 * 60_000L &&
                 router.first("stop" + c.id) && stopIsForMe(ctx, c.text) && mode.value == "full") end(ctx)
         }
-        for (c in list.takeLast(30)) bridgeOut(ctx, c)
+        for (c in list.takeLast(30)) { bridgeOut(ctx, c); bridgeReactions(ctx, c) }
         for (c in list) {
             val m = c.sos?.let { sosFromMap(it) } ?: continue
             if (!router.first(m.id)) continue

@@ -196,7 +196,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   relay, from `fromChat` and from `PushService`) as kind "chat" (last in `ShoutCodec.KINDS`: older apps drop it), id
   `chatMeshId(doc id)`, text `chatOut(doc id, text)`. The offline phone (`chatFromMesh`) writes a local copy at
   chat/{doc id} (`via: "relay"`, fromUid ""; the cloud refuses it later, which restores the real doc), notifies,
-  relays; never uploads it.
+  relays; never uploads it. Reactions travel the same way both ways (`reactionOut`: text after the doc id =
+  `REACT_MARK` + emoji, "" = removed): `FamilyChat.react` offline → `Sos.sendReaction`; a bridge passes new reactions
+  of the last 30 minutes (`bridgeReactions`); a receiver updates reactions.{who} (cloud or own copy).
 - Quiet ear (owner: one phone without internet must reach the family through any nearby phone): every phone keeps a
   Bluetooth PendingIntent scan (`Shout.watch`, filter = "FS" + family tag, SCAN_MODE_LOW_POWER, set from App, `autoCheck`,
   worker) that runs without the app. `ShoutWakeReceiver` → `Shout.wake`: uploads the message (bridge) and starts

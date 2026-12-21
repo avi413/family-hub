@@ -286,6 +286,8 @@ object FamilyChat {
     suspend fun react(ctx: Context, m: ChatMsg, emoji: String?) {
         val me = Sync.deviceName(ctx)
         val off = emoji == null || m.reactions[me] == emoji
+        // Without internet the reaction also goes to nearby phones over Bluetooth (one with internet saves it).
+        if (!Sos.online(ctx) && Sos.key(ctx) != null) Sos.sendReaction(ctx, m.id, if (off) "" else emoji!!)
         update(ctx, m.id, FieldPath.of("reactions", me), if (off) com.google.firebase.firestore.FieldValue.delete() else emoji!!)
     }
 

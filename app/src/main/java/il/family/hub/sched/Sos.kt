@@ -51,6 +51,10 @@ val SOS_KINDS = setOf("ok", "help", "ask", "msg", "loc", "start", "seen", "meet"
 
 /** A chat message carried to a phone without internet: its text holds the chat doc id first (see [chatOut]). */
 fun chatOut(docId: String, text: String): String = docId + "|" + text
+/** A reaction travels as a "chat" message whose text after the doc id is this mark + the emoji ("" = removed). */
+const val REACT_MARK = "\u0007"
+fun reactionOut(docId: String, emoji: String): String = chatOut(docId, REACT_MARK + emoji)
+
 fun chatIn(text: String): Pair<String, String>? {
     val i = text.indexOf('|')
     if (i < 10 || i > 40) return null
