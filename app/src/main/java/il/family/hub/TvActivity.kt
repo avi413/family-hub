@@ -155,6 +155,7 @@ private fun TvUpdate() {
 private fun TvRoot(onPaired: () -> Unit) {
     val ctx = LocalContext.current
     TvUpdate()
+    PendingInstall()
     var paired by remember { mutableStateOf(Sync.familyCode(ctx) != null && Access.display(ctx)) }
     if (!paired) {
         PairScreen { paired = true; onPaired() }
