@@ -55,18 +55,6 @@ function toast(text) {
 }
 const fam = () => doc(db, 'families', store.family);
 
-// Small line icons (the page's own; emoji stay in what people write, never as the page's icons).
-const svg = (d, label = '') => `<svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${d}</svg>`;
-const ICON = {
-  pin: svg('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
-  car: svg('<path d="M5 16V11l2-5h10l2 5v5"/><path d="M3 16h18v3H3z"/><circle cx="7.5" cy="13" r=".8"/><circle cx="16.5" cy="13" r=".8"/>'),
-  cal: svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'),
-  gear: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', 'תפריט'),
-  bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
-  phone: svg('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>'),
-  play: svg('<path d="M8 5v14l11-7z"/>'),
-};
-
 // ---------- start ----------
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -89,8 +77,8 @@ function route() {
 }
 
 function fatal(text) {
-  $app.innerHTML = `<div class="center"><h1>משהו לא הסתדר</h1><p class="muted">${esc(text)}</p>
-    <button type="button" class="btn btn--primary" id="retry">לנסות שוב</button></div>`;
+  $app.innerHTML = `<div class="center"><h2>משהו לא הסתדר</h2><div class="muted">${esc(text)}</div>
+    <button id="retry">לנסות שוב</button></div>`;
   document.getElementById('retry').onclick = () => location.reload();
 }
 
@@ -101,14 +89,14 @@ async function pairScreen() {
   const ref = doc(db, 'families', '_pairing', 'codes', code);
   $app.innerHTML = `<div class="center">
     <h1>חיבור המחשב למשפחה</h1>
-    <div class="code" aria-label="קוד החיבור">${code.slice(0, 3)} ${code.slice(3)}</div>
-    <ol class="steps">
-      <li>בטלפון של מנהל המשפחה פותחים את האפליקציה.</li>
-      <li>הגדרות ← ניהול המשפחה ← מסך משפחתי (טלוויזיה).</li>
-      <li>מקלידים את הקוד שלמעלה.</li>
-    </ol>
-    <p class="muted" id="pairState" aria-live="polite">מחכה לחיבור…</p>
-    <button type="button" class="btn" id="newCode">קוד חדש</button></div>`;
+    <div class="code">${code.slice(0, 3)} ${code.slice(3)}</div>
+    <div class="steps">
+      1. בטלפון של מנהל המשפחה פותחים את האפליקציה.<br>
+      2. הגדרות ← 🛠 ניהול המשפחה ← מסך משפחתי (טלוויזיה).<br>
+      3. מקלידים את הקוד שלמעלה.
+    </div>
+    <div class="muted" id="pairState">מחכה לחיבור…</div>
+    <button class="ghost" id="newCode">קוד חדש</button></div>`;
   document.getElementById('newCode').onclick = () => { cleanupPair(ref); pairScreen(); };
   try {
     await setDoc(ref, { uid: auth.currentUser.uid, createdAt: Date.now() });
@@ -123,7 +111,7 @@ async function pairScreen() {
     pairUnsub?.(); pairUnsub = null;
     store.family = String(f).trim().toUpperCase();
     deleteDoc(ref).catch(() => {});
-    toast('המחשב מחובר למשפחה');
+    toast('✓ המחשב מחובר למשפחה');
     route();
   }, () => {});
 }
@@ -131,15 +119,15 @@ function cleanupPair(ref) { pairUnsub?.(); pairUnsub = null; deleteDoc(ref).catc
 
 // ---------- whose computer ----------
 async function pickPerson() {
-  $app.innerHTML = `<div class="center"><h1>של מי המחשב?</h1><p class="muted">ההתראות והלו״ז יהיו שלו/ה</p>
-    <div class="people" id="people"><span class="skeleton" aria-label="טוען"></span><span class="skeleton"></span><span class="skeleton"></span></div></div>`;
+  $app.innerHTML = `<div class="center"><h1>של מי המחשב?</h1><div class="muted">ההתראות והלו״ז יהיו שלו/ה</div>
+    <div class="people" id="people"><span class="muted">טוען…</span></div></div>`;
   try {
     const snap = await getDocs(collection(fam(), 'members'));
     const names = snap.docs.map((d) => d.data()).filter((m) => !m.deleted && m.name)
       .sort((a, b) => (a.role === b.role ? 0 : a.role === 'parent' ? -1 : 1)).map((m) => m.name);
     const box = document.getElementById('people');
-    if (!names.length) { box.innerHTML = '<p class="muted">אין עדיין בני משפחה באפליקציה. מוסיפים אותם בטלפון: הגדרות ← ניהול המשפחה.</p>'; return; }
-    box.innerHTML = names.map((n) => `<button type="button" class="key" data-n="${esc(n)}">${esc(n)}</button>`).join('');
+    if (!names.length) { box.innerHTML = '<span class="muted">אין עדיין בני משפחה באפליקציה</span>'; return; }
+    box.innerHTML = names.map((n) => `<button data-n="${esc(n)}">${esc(n)}</button>`).join('');
     box.querySelectorAll('button').forEach((b) => { b.onclick = () => { store.me = b.dataset.n; route(); }; });
   } catch (e) {
     notMember(e);
@@ -148,8 +136,8 @@ async function pickPerson() {
 
 function notMember(e) {
   if (e?.code === 'permission-denied') {
-    $app.innerHTML = `<div class="center"><h1>המחשב לא מחובר יותר למשפחה</h1>
-      <p class="muted">אפשר לחבר אותו מחדש עם קוד.</p><button type="button" class="btn btn--primary" id="again">חיבור מחדש</button></div>`;
+    $app.innerHTML = `<div class="center"><h2>המחשב לא מחובר יותר למשפחה</h2>
+      <div class="muted">אפשר לחבר אותו מחדש עם קוד.</div><button id="again">חיבור מחדש</button></div>`;
     document.getElementById('again').onclick = () => { store.family = ''; store.me = ''; route(); };
   } else fatal(e?.message || String(e));
 }
@@ -163,27 +151,25 @@ function mainScreen() {
   state = { week: null, chat: [], seen: new Set(), first: true, startAt: Date.now(), pushUrl: '', unread: 0, ringing: null };
   $app.innerHTML = `
     <div id="banner"></div>
-    <header class="bar">
-      <time class="clock" id="clock"></time><div class="date" id="date"></div>
+    <header>
+      <div class="clock" id="clock"></div><div class="date" id="date"></div>
       <div class="grow"></div>
-      <div class="who"><span class="muted">המחשב של</span> ${esc(store.me)}</div>
-      <button type="button" class="icon-btn" id="menuBtn" aria-haspopup="true">${ICON.gear}</button>
+      <div class="who">💻 ${esc(store.me)}</div>
+      <button class="ghost small" id="menuBtn">⚙️</button>
     </header>
     <main>
-      <section class="pane" aria-labelledby="hDay"><h2 id="hDay">היום שלי</h2>
-        <div class="scroll" id="day"><div class="skeleton row-sk"></div><div class="skeleton row-sk"></div><div class="skeleton row-sk"></div></div></section>
-      <section class="pane" aria-labelledby="hTasks"><h2 id="hTasks">משימות</h2>
-        <div class="scroll" id="tasks"><div class="skeleton label-sk"></div><div class="skeleton label-sk"></div></div></section>
-      <section class="pane pane--chat" aria-labelledby="hChat"><h2 id="hChat">צ'אט המשפחה</h2>
-        <div class="scroll" id="chatBox"><div class="msgs" id="msgs" aria-live="polite"></div></div>
+      <section><h2>היום שלי</h2><div class="scroll" id="day"></div></section>
+      <section><h2>משימות</h2><div class="scroll" id="tasks"></div></section>
+      <section><h2>צ'אט המשפחה</h2>
+        <div class="scroll" id="chatBox"><div class="msgs" id="msgs"></div></div>
         <div class="quick" id="quick"></div>
-        <form class="send" id="sendForm"><label class="visually-hidden" for="text">הודעה למשפחה</label><input id="text" maxlength="1000" placeholder="הודעה למשפחה…" autocomplete="off"><button type="submit" class="btn btn--primary">שליחה</button></form>
+        <form class="send" id="sendForm"><input id="text" maxlength="1000" placeholder="הודעה למשפחה…" autocomplete="off"><button>שליחה</button></form>
       </section>
     </main>
     <div id="panelHost"></div><div id="ringHost"></div>`;
 
   for (const q of ['אני בדרך', 'הגעתי', 'בסדר 👍', 'מי אוסף?']) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = q;
+    const b = document.createElement('button'); b.className = 'small ghost'; b.textContent = q;
     b.onclick = () => send(q); document.getElementById('quick').append(b);
   }
   document.getElementById('sendForm').onsubmit = (e) => {
@@ -225,63 +211,58 @@ function myRides(day) {
 }
 function rideText(r) {
   const mine = same(r.driver, store.me);
-  const verb = r.pickup ? 'איסוף מ' : 'הסעה ל';
+  const verb = r.pickup ? 'איסוף' : 'הסעה';
   const by = r.driver === ALONE ? 'לבד' : r.driver === NONE ? '' : r.driver ? (mine ? 'אני נוהג/ת' : 'עם ' + r.driver) : 'אין עדיין מי שלוקח';
-  return { line: verb + r.title, place: r.place || '', by, warn: !r.driver };
+  return { line: `${verb} · ${r.title}${r.place ? ' · ' + r.place : ''}`, by, warn: !r.driver };
 }
 
 function renderDay() {
   const box = document.getElementById('day'); if (!box || !state) return;
-  if (!state.week) { box.innerHTML = '<p class="empty">הלו״ז עוד לא הגיע. הוא מתעדכן מהטלפון של ההורים, כשהם פותחים את האפליקציה.</p>'; return; }
+  if (!state.week) { box.innerHTML = '<div class="muted">הלו״ז עוד לא הגיע. הוא מתעדכן מהטלפון של ההורים.</div>'; return; }
   const now = israel().min;
   const t = today();
   let html = '';
   const hol = t?.holidays || [];
-  if (hol.length) html += `<div class="note">${esc(hol.join(', '))}</div>`;
+  if (hol.length) html += `<div class="row">🎉 ${esc(hol.join(' · '))}</div>`;
   // Day items without hours (a test, a party) that concern me or everyone.
   for (const e of (t?.events || []).filter((x) => includes(x.who, store.me) || !x.who)) {
     const named = whoList(e.who).some((n) => e.title.includes(n)) || same(e.who, EVERYONE) || !e.who;
-    html += `<div class="note">${ICON.cal}<b>${esc(named ? e.title : e.who + ': ' + e.title)}</b></div>`;
+    html += `<div class="row">📅 <b>${esc(named ? e.title : e.who + ': ' + e.title)}</b></div>`;
   }
   const items = [
     ...mySlots(t).map((s) => ({ at: s.start, end: s.end, kind: 'slot', s })),
     ...myRides(t).map((r) => ({ at: r.time, end: r.time, kind: 'ride', r })),
   ].sort((a, b) => a.at - b.at);
-  if (!items.length) html += '<p class="empty">אין היום כלום בלו״ז שלי.</p>';
-  else html += '<ol class="timetable">';
+  if (!items.length) html += '<div class="muted">אין היום כלום בלו״ז שלי 🙂</div>';
   for (const it of items) {
     const past = it.end < now && !(it.kind === 'slot' && it.at <= now && now < it.end);
     const going = it.kind === 'slot' && it.at <= now && now < it.end;
     if (it.kind === 'slot') {
       const s = it.s;
-      html += `<li class="slot ${going ? 'now' : past ? 'past' : ''}"><span class="t">${range(s.start, s.end)}</span>
-        <div class="what"><div class="title">${esc(s.title)}${going ? ' <span class="tag">עכשיו</span>' : ''}</div>
-        ${s.place ? `<div class="sub">${ICON.pin}${esc(s.place)}</div>` : ''}</div></li>`;
+      html += `<div class="row ${going ? 'now' : past ? 'past' : ''}"><span class="t">${range(s.start, s.end)}</span>
+        ${going ? '<span class="tag now">עכשיו</span>' : ''} ${esc(s.title)}
+        ${s.place ? `<div class="sub">📍 ${esc(s.place)}</div>` : ''}</div>`;
     } else {
       const x = rideText(it.r);
-      html += `<li class="slot ride ${it.at < now ? 'past' : ''}"><span class="t">${hm(it.r.time)}</span>
-        <div class="what"><div class="title">${ICON.car}${esc(x.line)}</div>
-        ${x.place ? `<div class="sub">${ICON.pin}${esc(x.place)}</div>` : ''}
-        ${x.by ? `<div class="sub">${x.warn ? '<span class="tag tag--open">' + esc(x.by) + '</span>' : esc(x.by)}</div>` : ''}</div></li>`;
+      html += `<div class="row ${it.at < now ? 'past' : ''}"><span class="t">${hm(it.r.time)}</span> 🚗 ${esc(x.line)}
+        ${x.by ? `<div class="sub">${x.warn ? '<span class="tag warn">' + esc(x.by) + '</span>' : esc(x.by)}</div>` : ''}</div>`;
     }
   }
-  if (items.length) html += '</ol>';
   const tm = today(1);
   const next = [...mySlots(tm)].sort((a, b) => a.start - b.start);
   if (next.length) {
-    html += `<h3 class="sep">מחר</h3><ol class="timetable timetable--quiet">`;
-    html += next.slice(0, 4).map((s) => `<li class="slot"><span class="t">${range(s.start, s.end)}</span><div class="what"><div class="title">${esc(s.title)}</div></div></li>`).join('') + '</ol>';
+    html += `<div class="sep">מחר</div>`;
+    html += next.slice(0, 4).map((s) => `<div class="row"><span class="t">${range(s.start, s.end)}</span> ${esc(s.title)}</div>`).join('');
   }
   const others = (t?.people || []).filter((p) => !same(p.name, store.me));
   if (others.length) {
-    html += `<h3 class="sep">המשפחה עכשיו</h3><dl class="family">`;
+    html += `<div class="sep">המשפחה עכשיו</div>`;
     for (const p of others) {
       const s = (p.slots || []).find((x) => x.start <= now && now < x.end);
       const n = (p.slots || []).filter((x) => x.start > now).sort((a, b) => a.start - b.start)[0];
-      const what = s ? `${esc(s.title)}, עד <span class="t">${hm(s.end)}</span>` : n ? `<span class="muted">אחר כך: <span class="t">${hm(n.start)}</span> ${esc(n.title)}</span>` : '<span class="muted">פנוי</span>';
-      html += `<div><dt>${esc(p.name)}</dt><dd>${what}</dd></div>`;
+      const what = s ? `${esc(s.title)} · עד ${hm(s.end)}` : n ? `<span class="muted">אחר כך: ${hm(n.start)} ${esc(n.title)}</span>` : '<span class="muted">—</span>';
+      html += `<div class="row"><b>${esc(p.name)}</b> · ${what}</div>`;
     }
-    html += '</dl>';
   }
   box.innerHTML = html;
 }
@@ -343,28 +324,25 @@ function renderTasks() {
   const open = state.chat.filter((m) => m.kind === 'task' && !m.doneBy && (m.at || 0) > since && forMe(m))
     .sort((a, b) => (a.dueAt || 9e15) - (b.dueAt || 9e15));
   const done = state.chat.filter((m) => m.kind === 'task' && m.doneBy && (m.at || 0) > Date.now() - 86_400_000 && forMe(m));
-  let html = open.length ? '' : '<p class="empty">אין משימות פתוחות. משימה חדשה מגיעה מהטלפון או מהצ׳אט.</p>';
+  let html = open.length ? '' : '<div class="muted">אין משימות פתוחות 🎉</div>';
   for (const m of open) {
     const late = m.dueAt && m.dueAt < Date.now();
-    const due = m.dueAt ? `${clock(m.dueAt)}${new Date(m.dueAt).toDateString() !== new Date().toDateString() ? ' ' + dayName(m.dueAt) : ''}` : '';
-    html += `<article class="label ${late ? 'late' : ''}">
-      <div class="label-text">${esc(m.text)}</div>
-      <dl class="label-meta"><div><dt>מאת</dt><dd>${esc(m.from)}</dd></div><div><dt>אל</dt><dd>${(m.to || []).length ? esc(m.to.join(', ')) : 'כולם'}</dd></div>
-      ${due ? `<div><dt>${late ? 'היה עד' : 'עד'}</dt><dd class="t">${due}</dd></div>` : ''}
-      ${m.claimedBy ? `<div><dt>לוקח/ת</dt><dd>${esc(m.claimedBy)}</dd></div>` : ''}</dl>
-      <div class="label-stub">
-        ${m.claimedBy ? '' : `<button type="button" class="btn btn--sm" data-claim="${m.id}">אני לוקח/ת</button>`}
-        <button type="button" class="btn btn--sm btn--primary" data-done="${m.id}">בוצע</button></div></article>`;
+    html += `<div class="row"><div>${esc(m.text)}</div>
+      <div class="sub">מ${esc(m.from)}${(m.to || []).length ? ' · ל' + esc(m.to.join(', ')) : ' · לכולם'}
+      ${m.dueAt ? ` · <span class="${late ? 'tag warn' : ''}">עד ${clock(m.dueAt)}${new Date(m.dueAt).toDateString() !== new Date().toDateString() ? ' ' + dayName(m.dueAt) : ''}</span>` : ''}
+      ${m.claimedBy ? ' · ✋ ' + esc(m.claimedBy) : ''}</div>
+      <div class="actions">
+        ${m.claimedBy ? '' : `<button class="small" data-claim="${m.id}">✋ אני לוקח/ת</button>`}
+        <button class="small ok" data-done="${m.id}">✓ בוצע</button></div></div>`;
   }
-  if (done.length) html += `<h3 class="sep">בוצעו היום</h3>` + done.map((m) => `<article class="label done"><div class="label-text">${esc(m.text)}</div>
-      <div class="stamp">בוצע<br>${esc(m.doneBy)}</div></article>`).join('');
+  if (done.length) html += `<div class="sep">בוצעו היום</div>` + done.map((m) => `<div class="row past">✓ ${esc(m.text)} · ${esc(m.doneBy)}</div>`).join('');
   box.innerHTML = html;
   box.querySelectorAll('[data-claim]').forEach((b) => { b.onclick = () => setField(b.dataset.claim, 'claimedBy'); });
   box.querySelectorAll('[data-done]').forEach((b) => { b.onclick = () => setField(b.dataset.done, 'doneBy'); });
 }
 
 async function setField(id, field) {
-  try { await updateDoc(doc(fam(), 'chat', id), { [field]: store.me }); toast(field === 'doneBy' ? 'סומן כבוצע' : 'לקחת את המשימה'); }
+  try { await updateDoc(doc(fam(), 'chat', id), { [field]: store.me }); toast(field === 'doneBy' ? '✓ סומן כבוצע' : '✓ לקחת את המשימה'); }
   catch (e) { toast('לא נשמר: ' + e.message); }
 }
 
@@ -377,8 +355,8 @@ function renderChat() {
     const kind = m.kind || 'msg';
     if (kind === 'system') return `<div class="msg sys">${esc(m.text)}</div>`;
     const mine = isMine(m);
-    const extra = kind === 'task' ? '<span class="kind">משימה</span>' : kind === 'call' ? '<span class="kind">קריאה</span>' : '';
-    const voice = m.voiceId ? `<div><button type="button" class="btn btn--sm" data-voice="${esc(m.voiceId)}">${ICON.play}להשמיע</button></div>` : '';
+    const extra = kind === 'task' ? '📌 ' : kind === 'call' ? '📞 ' : '';
+    const voice = m.voiceId ? `<div><button class="small ghost" data-voice="${esc(m.voiceId)}">▶ להשמיע</button></div>` : '';
     return `<div class="msg ${mine ? 'mine' : ''} ${kind}">${mine ? '' : `<div class="from">${esc(m.from)}</div>`}
       <div>${extra}${esc(m.text)}${m.editedAt ? ' <span class="muted">(נערך)</span>' : ''}</div>${voice}
       <div class="at">${clock(m.at || 0)}</div></div>`;
@@ -426,11 +404,9 @@ async function play(voiceId) {
 function ring(m) {
   stopRing();
   const host = document.getElementById('ringHost');
-  host.innerHTML = `<div id="ring" role="alertdialog" aria-labelledby="ringTitle"><div class="box"><div class="ring-icon">${ICON.phone}</div>
-    <h1 id="ringTitle">${esc(m.from)} קורא/ת לך</h1><p>${esc(m.text || '')}</p>
-    <div class="actions">${m.voiceId ? `<button type="button" class="btn" id="rPlay">${ICON.play}להשמיע</button>` : ''}
-    <button type="button" class="btn btn--primary" id="rCome">אני בא/ה</button><button type="button" class="btn" id="r5">עוד 5 דקות</button><button type="button" class="btn btn--quiet" id="rClose">סגירה</button></div></div></div>`;
-  document.getElementById('rCome').focus();
+  host.innerHTML = `<div id="ring"><div class="box"><h1>📞 ${esc(m.from)} קורא/ת לך</h1><div>${esc(m.text || '')}</div>
+    <div class="actions">${m.voiceId ? '<button id="rPlay">▶ להשמיע</button>' : ''}
+    <button class="ok" id="rCome">אני בא/ה</button><button id="r5">עוד 5 דקות</button><button class="ghost" id="rClose">סגירה</button></div></div></div>`;
   const reply = (t) => { stopRing(); send(t); };
   document.getElementById('rCome').onclick = () => reply('אני בא/ה');
   document.getElementById('r5').onclick = () => reply('עוד 5 דקות');
@@ -469,8 +445,8 @@ function badge() {
 function notifyBanner() {
   const b = document.getElementById('banner'); if (!b) return;
   if (!('Notification' in window) || Notification.permission === 'granted') { b.innerHTML = ''; return; }
-  b.innerHTML = `<div class="banner">${ICON.bell}<span>כדי שההודעות יקפצו גם כשהחלון סגור או מוקטן:</span>
-    <button type="button" class="btn btn--sm btn--primary" id="allow">לאפשר התראות</button></div>`;
+  b.innerHTML = `<div class="banner">🔔 כדי שההודעות יקפצו גם כשהחלון סגור או מוקטן:
+    <button class="small" id="allow">לאפשר התראות</button></div>`;
   document.getElementById('allow').onclick = async () => {
     const p = await Notification.requestPermission();
     if (p === 'denied') toast('ההתראות חסומות. לוחצים על המנעול ליד הכתובת ← התראות ← לאפשר');
@@ -481,22 +457,20 @@ function notifyBanner() {
 // ----- menu -----
 function toggleMenu() {
   const host = document.getElementById('panelHost');
-  const btn = document.getElementById('menuBtn');
-  if (host.innerHTML) { host.innerHTML = ''; btn.setAttribute('aria-expanded', 'false'); return; }
-  btn.setAttribute('aria-expanded', 'true');
+  if (host.innerHTML) { host.innerHTML = ''; return; }
   const installed = matchMedia('(display-mode: standalone)').matches;
-  host.innerHTML = `<div class="panel" role="dialog" aria-labelledby="panelTitle">
-    <h2 id="panelTitle">המחשב של ${esc(store.me)}</h2>
-    <button type="button" class="btn" id="mTest">בדיקת התראה</button>
-    <button type="button" class="btn" id="mWho">להחליף אדם</button>
-    <button type="button" class="btn btn--quiet" id="mUnpair">לנתק את המחשב מהמשפחה</button>
-    <h3 class="sep">כדי שיעבוד כל היום</h3>
-    <ol class="steps steps--small">
-    ${installed ? '<li>מותקן כאפליקציה.</li>' : '<li>ב-Edge: ⋯ ← אפליקציות ← התקנת האתר כאפליקציה.</li>'}
-    <li>ב-Edge פותחים edge://apps, קליק ימני על "משפחה" ← "Start app when you sign in" (הפעלה עם הכניסה ל-Windows).</li>
-    <li>אפשר להקטין את החלון. לא לסגור אותו.</li>
-    <li>ב-Windows: הגדרות ← מערכת ← התראות: ש-Edge מורשה להציג התראות.</li>
-    </ol></div>`;
+  host.innerHTML = `<div class="panel">
+    <b>💻 המחשב של ${esc(store.me)}</b>
+    <button id="mTest">בדיקת התראה</button>
+    <button class="ghost" id="mWho">להחליף אדם</button>
+    <button class="ghost" id="mUnpair">לנתק את המחשב מהמשפחה</button>
+    <div class="sep">כדי שיעבוד כל היום</div>
+    <div class="muted" style="font-size:14px">
+    ${installed ? '✓ מותקן כאפליקציה.' : '1. ב-Edge: ⋯ ← אפליקציות ← התקנת האתר כאפליקציה.<br>'}
+    2. ב-Edge פותחים edge://apps, קליק ימני על "משפחה" ← "Start app when you sign in" (הפעלה עם הכניסה ל-Windows).<br>
+    3. אפשר להקטין את החלון. לא לסגור אותו.<br>
+    4. ב-Windows: הגדרות ← מערכת ← התראות: ש-Edge מורשה להציג התראות.
+    </div></div>`;
   document.getElementById('mTest').onclick = () => notify('🔔 בדיקה', 'ככה ייראו ההודעות מהמשפחה', { tag: 'test' });
   document.getElementById('mWho').onclick = () => { store.me = ''; route(); };
   document.getElementById('mUnpair').onclick = () => {
