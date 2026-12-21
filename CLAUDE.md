@@ -253,6 +253,10 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   (voice clips play), a full-screen ring for a call to me ("אני בא/ה", "עוד 5 דקות"). Notifications via the service
   worker while the window is open or minimized (no web push yet: closing the window stops them); a reminder 15 min
   before my own activities and rides; unread count on the app badge.
+- Colours: the menu (⚙️ → צבעים) offers dark (default, the original look), dark green, light, and "by Windows"
+  (`prefers-color-scheme`); localStorage `fh_theme` → `<html data-theme>` set in `index.html` before the CSS. Every
+  colour in `style.css` is a variable on `:root`, overridden per theme. The owner rejected a Hallmark redesign
+  (PR 25): keep the current layout.
 - Published by `.github/workflows/desktop.yml` to the gh-pages branch of `family-hub-releases` (RELEASES_TOKEN) →
   `https://<owner>.github.io/family-hub-releases/`. The owner enables Pages there once (branch gh-pages, root).
 
