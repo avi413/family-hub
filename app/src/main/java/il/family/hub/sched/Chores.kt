@@ -15,6 +15,20 @@ data class ChoreOcc(
     val done: Boolean
 )
 
+/**
+ * Whose turn it is. A repeating task may name several people ("a,b,c" = a rota): they take turns, one per time the
+ * task comes up (a task on Sunday and Wednesday: a, b, c, a, ...), counted from a fixed start so every phone agrees.
+ */
+fun turnOf(assignee: String, days: Int, date: Long): String {
+    val names = assignee.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    if (names.size <= 1) return assignee.trim()
+    val perWeek = Integer.bitCount(days and 0x7F).coerceAtLeast(1)
+    val wd = weekdayOf(date)
+    val week = Math.floorDiv(date - wd, 7L)
+    val idx = week * perWeek + Integer.bitCount(days and ((1 shl wd) - 1))
+    return names[Math.floorMod(idx, names.size.toLong()).toInt()]
+}
+
 fun choreOccurrences(chores: List<Chore>, items: List<ChoreItem>, from: Long, to: Long): List<ChoreOcc> {
     val byKey = items.associateBy { it.key }
     val out = mutableListOf<ChoreOcc>()
@@ -24,7 +38,7 @@ fun choreOccurrences(chores: List<Chore>, items: List<ChoreItem>, from: Long, to
             if ((c.days and (1 shl weekdayOf(d))) == 0) continue
             val k = sessionKey(c.key, d)
             val ci = byKey[k]
-            out += ChoreOcc(k, c, ci, d, ci?.assignee ?: c.assignee, ci?.done ?: false)
+            out += ChoreOcc(k, c, ci, d, ci?.assignee ?: turnOf(c.assignee, c.days, d), ci?.done ?: false)
         }
     }
     val byChore = chores.associateBy { it.key }

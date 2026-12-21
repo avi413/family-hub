@@ -25,6 +25,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import il.family.hub.data.AppDb
+import il.family.hub.data.Member
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -111,7 +117,7 @@ private fun ChoreOccDialog(
                     Text("בוצע")
                 }
                 Row {
-                    TextButton(onClick = onEditChore) { Text("עריכת המטלה") }
+                    TextButton(onClick = onEditChore) { Text("עריכת המשימה") }
                     if (o.chore.days == 0 || o.item != null) {
                         TextButton(onClick = onRemove) { Text(if (o.chore.days == 0) "מחק" else "החזר לברירת מחדל") }
                     }
@@ -141,7 +147,7 @@ private fun ChoreDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
-        title = { Text(if (editing) "עריכת מטלה" else "מטלה חדשה") },
+        title = { Text(if (editing) "עריכת משימה קבועה" else "משימה קבועה חדשה") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -166,10 +172,24 @@ private fun ChoreDialog(
                     OutlinedButton(onClick = { pickDate(ctx, date) { date = it } }) { Text(dayLabel(date)) }
                 }
                 OutlinedButton(onClick = { pickTime(ctx, time) { time = it } }) { Text("שעת תזכורת ${hm(time)}") }
-                AssigneePicker(if (fixed) "מי עושה (ברירת מחדל)" else "מי עושה", assignee, names) { assignee = it }
+                if (fixed) {
+                    // Several people = a rota: each time it comes up, the next one's turn.
+                    val picked = assignee.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                    Text("מי עושה (בוחרים כמה = תורנות, כל פעם הבא בתור)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        names.forEach { n ->
+                            FilterChip(
+                                selected = n in picked,
+                                onClick = { assignee = (if (n in picked) picked - n else picked + n).joinToString(",") },
+                                label = { Text(if (n in picked && picked.size > 1) "${picked.indexOf(n) + 1}. $n" else n) }
+                            )
+                        }
+                    }
+                    if (picked.size > 1) Text("🔁 תורנות: " + picked.joinToString(" ← "), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                } else AssigneePicker("מי עושה", assignee, names) { assignee = it }
                 if (editing) {
                     TextButton(onClick = { onDelete(initial!!) }) {
-                        Text("מחיקת המטלה", color = MaterialTheme.colorScheme.error)
+                        Text("מחיקת המשימה", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -188,13 +208,79 @@ private fun ChoreDialog(
     )
 }
 
+/** A one-time task: what, who has it, by when, and the one button that matters now. */
+@Composable
+private fun TaskCard(t: ChatMsg, me: String, parent: Boolean) {
+    val ctx = LocalContext.current
+    Card(
+        Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(t.text, fontWeight = FontWeight.Bold, maxLines = 3)
+                val late = t.dueAt in 1 until System.currentTimeMillis()
+                Text(
+                    taskState(t) + " · מ${t.from}", fontSize = 12.sp,
+                    color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            when {
+                t.open -> FilledTonalButton(
+                    onClick = { bgScope.launch { FamilyChat.claim(ctx, t.id) } },
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Palette.SoonBg, contentColor = Palette.SoonFg)
+                ) { Text("אני לוקח") }
+                parent || t.mine(me) || t.from.trim().equals(me.trim(), true) -> TextButton(onClick = { bgScope.launch { FamilyChat.done(ctx, t.id) } }) { Text("✓ בוצע") }
+            }
+        }
+    }
+}
+
+/** A parcel waiting at a pickup point is a task too: where, until when, the code, and "collected". */
+@Composable
+private fun ParcelCard(d: il.family.hub.data.Delivery, onCollect: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().clickable { Nav.tab = 4 }, shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("לאסוף חבילה · ${d.carrier}", fontWeight = FontWeight.Bold)
+                val left = d.deadline?.let { ((it - System.currentTimeMillis()) / 86_400_000L).toInt() }
+                Text(
+                    listOfNotNull(d.pickupPoint, d.pickupCode?.let { "קוד $it" }, left?.let { if (it <= 0) "היום אחרון!" else "עוד $it ימים" }).joinToString(" · "),
+                    fontSize = 12.sp, maxLines = 2,
+                    color = if (left != null && left <= 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onCollect) { Text("✓ נאסף") }
+        }
+    }
+}
+
 @Composable
 fun ChoresScreen(
-    chores: List<Chore>, items: List<ChoreItem>, names: List<String>,
+    chores: List<Chore>, items: List<ChoreItem>, names: List<String>, members: List<Member>,
     showAdd: Boolean, onAddDone: () -> Unit, modifier: Modifier
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    // One place for everything to do: one-time tasks (sent in the chat), parcels to collect, and repeating chores.
+    val msgs by FamilyChat.messages.collectAsState()
+    val me = Sync.deviceName(ctx)
+    val role by Access.role.collectAsState()
+    val tasks = remember(msgs) { msgs.filter { it.kind == "task" && !it.done }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE } }
+    val mineT = tasks.filter { it.mine(me) }
+    val openT = tasks.filter { it.open }
+    // A child sees their own and what anyone can take; what sits with others is for the parents.
+    val kid = Access.secure(ctx) && role == Role.CHILD
+    val othersT = if (kid) emptyList() else tasks.filter { !it.mine(me) && !it.open }
+    val parcels by AppDb.get(ctx).deliveries().all().collectAsState(initial = emptyList())
+    val waiting = if (!Access.secure(ctx) || role.canSeeMoney()) parcels.filter { !it.collected } else emptyList()
+    var newKind by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(showAdd) { if (showAdd) newKind = "ask" }
     var editOcc by remember { mutableStateOf<ChoreOcc?>(null) }
     var editChore by remember { mutableStateOf<Chore?>(null) }
     val today = LocalDate.now().toEpochDay()
@@ -206,9 +292,28 @@ fun ChoresScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item { ScreenTitle("מטלות", if (open > 0) "$open להיום" else "אין מטלות פתוחות להיום") }
+        item { ScreenTitle("משימות", listOfNotNull(
+            "${mineT.size} שלי".takeIf { mineT.isNotEmpty() }, "${openT.size} מחכות שמישהו ייקח".takeIf { openT.isNotEmpty() },
+            "$open קבועות להיום".takeIf { open > 0 }
+        ).joinToString(" · ").ifBlank { "אין משימות פתוחות" }) }
+        fun section(title: String, list: List<ChatMsg>) {
+            if (list.isEmpty()) return
+            item(key = "h$title") { Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
+            items(list, key = { "t" + it.id }) { t -> TaskCard(t, me, role.canEdit()) }
+        }
+        section("📌 שלי", mineT)
+        section("✋ מחכות שמישהו ייקח", openT)
+        if (waiting.isNotEmpty()) {
+            item(key = "hparcels") { Text("📦 חבילות לאסוף", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
+            items(waiting, key = { "p" + it.id }) { d -> ParcelCard(d) { scope.launch(Dispatchers.IO) { Actions.collect(ctx, d) } } }
+        }
+        if (!Access.secure(ctx) || role.canSeeMoney()) item(key = "allparcels") {
+            TextButton(onClick = { Nav.tab = 4 }) { Text("📦 כל החבילות (גם שנאספו) ←") }
+        }
+        section("👀 אצל אחרים", othersT)
+        item(key = "hrepeat") { Text("🔁 משימות קבועות", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp)) }
         if (chores.isEmpty()) {
-            item { EmptyState("🧹", "עוד אין מטלות", "לחצו על \"מטלה חדשה\": קבועה כמו הכלב, או משתנה כמו כביסה וכלים") }
+            item { EmptyState("🧹", "עוד אין משימות קבועות", "לחצו על \"משימה חדשה\" ובחרו \"חוזרת\": כמו הכלב, כלים או זבל") }
         }
         for (i in 0..6) {
             val day = today + i
@@ -247,13 +352,31 @@ fun ChoresScreen(
             onEditChore = { editChore = o.chore; editOcc = null }
         )
     }
-    if (showAdd || editChore != null) {
+    if (newKind == "ask") AlertDialog(
+        onDismissRequest = { newKind = null; onAddDone() },
+        title = { Text("משימה חדשה") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { newKind = "once" }, modifier = Modifier.fillMaxWidth()) { Text("📌 פעם אחת (תביא חלב, תתקשר לסבתא)") }
+                OutlinedButton(onClick = { newKind = "repeat" }, modifier = Modifier.fillMaxWidth()) { Text("🔁 חוזרת (כלים כל ערב, זבל בראשון)") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { newKind = null; onAddDone() }) { Text("ביטול") } }
+    )
+    if (newKind == "once") TaskDialog(members, me, "", onDismiss = { newKind = null; onAddDone() }) { body, to, due ->
+        newKind = null; onAddDone()
+        bgScope.launch {
+            val ok = FamilyChat.send(ctx, body, kind = "task", to = to, dueAt = due)
+            kotlinx.coroutines.withContext(Dispatchers.Main) { toast(ctx, if (ok) "המשימה נשלחה לכולם" else "המשימה לא נשלחה. בדקו חיבור") }
+        }
+    }
+    if (newKind == "repeat" || editChore != null) {
         ChoreDialog(
             initial = editChore, names = names,
-            onDismiss = { editChore = null; onAddDone() },
+            onDismiss = { editChore = null; newKind = null; onAddDone() },
             onCreate = { name, days, time, who, date ->
                 scope.launch(Dispatchers.IO) { HomeActions.addChore(ctx, name, days, time, who, date) }
-                onAddDone()
+                newKind = null; onAddDone()
             },
             onUpdate = { c ->
                 scope.launch(Dispatchers.IO) { HomeActions.saveChore(ctx, c) }

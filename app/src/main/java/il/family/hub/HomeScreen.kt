@@ -229,6 +229,34 @@ fun HomeScreen(
                 )
             }
         }
+        // My tasks first: things to do now, before the plans (everything else is in the schedule tab → משימות).
+        val myTasks = openTasks.filter { it.open || it.mine(myName) }
+        if (offset == 0 && openTasks.isNotEmpty()) {
+            item { SectionLabel(if (myTasks.isEmpty()) "📌 משימות" else "📌 המשימות שלי") }
+            if (openTasks.size > myTasks.size) item {
+                TextButton(onClick = { Nav.tab = 12 }) { Text("כל המשימות (${openTasks.size}) ←") }
+            }
+            items(myTasks, key = { "t" + it.id }) { t ->
+                Card(
+                    Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t.text, fontWeight = FontWeight.Bold, maxLines = 2)
+                            Text(taskState(t) + " · מ${t.from}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (t.open) FilledTonalButton(
+                            onClick = { bgScope.launch { FamilyChat.claim(ctx, t.id) } },
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Palette.SoonBg, contentColor = Palette.SoonFg)
+                        ) { Text("אני לוקח") }
+                        else if (t.kind == "task" && t.mine(myName)) TextButton(onClick = { bgScope.launch { FamilyChat.done(ctx, t.id) } }) { Text("✓ בוצע") }
+                    }
+                }
+            }
+        }
+
         // Who is where
         item { SectionLabel(if (kidView) (if (offset == 0) "היום שלי" else "התוכנית שלי") else if (offset == 0) "מי איפה עכשיו" else "מי עסוק ב${if (offset == 1) "מחר" else "יום " + DAY_NAMES[weekdayOf(day)]}") }
         if (people.isEmpty()) {
@@ -336,30 +364,6 @@ fun HomeScreen(
             Text("⚠️ $c", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
         }
 
-        // Tasks from the chat that are not done
-        if (offset == 0 && openTasks.isNotEmpty()) {
-            item { SectionLabel("📌 משימות פתוחות") }
-            items(openTasks, key = { "t" + it.id }) { t ->
-                Card(
-                    Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t.text, fontWeight = FontWeight.Bold, maxLines = 2)
-                            Text(taskState(t) + " · מ${t.from}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (t.open) FilledTonalButton(
-                            onClick = { bgScope.launch { FamilyChat.claim(ctx, t.id) } },
-                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Palette.SoonBg, contentColor = Palette.SoonFg)
-                        ) { Text("אני לוקח") }
-                        else if (t.kind == "task" && t.mine(myName)) TextButton(onClick = { bgScope.launch { FamilyChat.done(ctx, t.id) } }) { Text("✓ בוצע") }
-                    }
-                }
-            }
-        }
-
         // Chores
         if (dayChores.isNotEmpty()) item {
             val done = dayChores.count { it.done }
@@ -370,7 +374,7 @@ fun HomeScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("🧹 מטלות · $done מתוך ${dayChores.size} בוצעו", fontWeight = FontWeight.Bold)
+                    Text("🔁 משימות קבועות · $done מתוך ${dayChores.size} בוצעו", fontWeight = FontWeight.Bold)
                     dayChores.filter { !it.done }.take(4).forEach {
                         Text("• ${it.chore.name}" + if (it.assignee.isNotBlank()) " · ${it.assignee}" else " · לא שובץ", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

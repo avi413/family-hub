@@ -331,7 +331,7 @@ private fun SidePanel(board: DayBoard, nowMin: Int, chores: List<ChoreOcc>, chat
         }
         if (chores.isNotEmpty()) Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("🧹 מטלות · ${chores.count { it.done }}/${chores.size}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("🔁 משימות קבועות · ${chores.count { it.done }}/${chores.size}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 for (c in chores) Text(
                     (if (c.done) "✓ " else "• ") + c.chore.name + if (c.assignee.isNotBlank()) " · ${c.assignee}" else "",
                     fontSize = 13.sp, color = if (c.done) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface

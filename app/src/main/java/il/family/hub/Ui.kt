@@ -81,14 +81,14 @@ fun HubApp() {
     val editor = role.canEdit()
     // Tabs: 0 today, 1 schedule, 2 chat, 3 vouchers, 4 deliveries, 5 settings (opened from the gear on the today screen).
     var tab by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Nav.tab) { Nav.tab?.let { tab = it; Nav.tab = null } }
+    LaunchedEffect(Nav.tab) { Nav.tab?.let { if (it == 12) { tab = 1; weekMode = 2 } else tab = it; Nav.tab = null } }
     // 99 = the emergency screen (from the 🆘 button, the app icon's shortcut or an emergency notification).
     var sosOpen by remember { mutableStateOf(false) }
     LaunchedEffect(tab) { if (tab == 99) { sosOpen = true; tab = 0 } }
     if (sosOpen) EmergencyScreen { sosOpen = false }
     // A viewer has no vouchers or deliveries: send them back to the today tab if one was selected.
     if (!money && (tab == 3 || tab == 4)) tab = 0
-    BackHandler(enabled = tab != 0) { tab = 0 }
+    BackHandler(enabled = tab != 0) { if (tab == 4) { tab = 1; weekMode = 2 } else tab = 0 }
     val chatMsgs by FamilyChat.messages.collectAsState()
     LaunchedEffect(chatMsgs) { Sos.fromChat(ctx, chatMsgs) }
     val chatRead by FamilyChat.readAt.collectAsState()
@@ -133,8 +133,12 @@ fun HubApp() {
                     icon = { Icon(Icons.Rounded.Home, contentDescription = null) }, label = { Text("היום") }
                 )
                 NavigationBarItem(
-                    selected = tab == 1, onClick = { tab = 1 }, colors = navColors,
-                    icon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null) }, label = { Text("לוז") }
+                    selected = tab == 1 || tab == 4, onClick = { tab = 1 }, colors = navColors,
+                    icon = {
+                        BadgedBox(badge = { if (waitingCount > 0 && money) Badge { Text("$waitingCount") } }) {
+                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
+                        }
+                    }, label = { Text("לוז") }
                 )
                 NavigationBarItem(
                     selected = tab == 2, onClick = { tab = 2 }, colors = navColors,
@@ -149,15 +153,7 @@ fun HubApp() {
                     selected = tab == 3, onClick = { tab = 3 }, colors = navColors,
                     icon = { Icon(Icons.Rounded.ConfirmationNumber, contentDescription = null) }, label = { Text("שוברים") }
                 )
-                if (money) NavigationBarItem(
-                    selected = tab == 4, onClick = { tab = 4 }, colors = navColors,
-                    icon = {
-                        BadgedBox(badge = { if (waitingCount > 0) Badge { Text("$waitingCount") } }) {
-                            Icon(Icons.Rounded.LocalShipping, contentDescription = null)
-                        }
-                    },
-                    label = { Text("משלוחים") }
-                )
+                // Parcels to collect are tasks now (schedule → משימות); the full list opens from there.
             }
         },
         floatingActionButton = {
@@ -167,7 +163,7 @@ fun HubApp() {
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text(if (tab == 1) when (weekMode) { 0 -> "פעילות חדשה"; 1 -> "שיעור חדש"; 2 -> "מטלה חדשה"; 4 -> "גן / צהרון חדש"; 5 -> "חופשה חדשה"; else -> "יום הולדת" } else "הוסף הודעה") }
+                    text = { Text(if (tab == 1) when (weekMode) { 0 -> "פעילות חדשה"; 1 -> "שיעור חדש"; 2 -> "משימה חדשה"; 4 -> "גן / צהרון חדש"; 5 -> "חופשה חדשה"; else -> "יום הולדת" } else "הוסף הודעה") }
                 )
             }
         }
