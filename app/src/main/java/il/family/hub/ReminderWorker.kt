@@ -23,7 +23,7 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             Notifier.show(applicationContext, 99_000, "🎁 יש גרסה חדשה של אפליקציית המשפחה", "פתחו את האפליקציה ולחצו עדכון עכשיו.")
         }
 
-        for (c in db.coupons().active()) {
+        for (c in Sync.visibleCoupons(applicationContext, db.coupons().active())) {
             val exp = c.expiry ?: continue
             if (exp < now) continue
             if (exp - now <= 7 * DAY_MS && now - c.lastNotified > DAY_MS) {

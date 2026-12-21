@@ -23,7 +23,8 @@ put("config/week", {
   })),
 });
 put("chat/t1", { text: "לקנות חלב", kind: "task", to: ["אבא"], claimedBy: "", doneBy: "", dueAt: 0, from: "דנה", at: 1 });
-put("coupons/c1", { store: "שופרסל", code: "SECRET-123", remaining: 50, initialAmount: 100, expiry: Date.now() + 86400000 * 30, used: false, deleted: false });
+put("coupons/c1", { store: "שופרסל", code: "SECRET-123", remaining: 50, initialAmount: 100, expiry: Date.now() + 86400000 * 30, used: false, deleted: false, viewers: ["*"] });
+put("coupons/c2", { store: "רק להורים", code: "P-1", remaining: 20, used: false, deleted: false, ownerUid: "PARENT" });
 put("deliveries/d1", { carrier: "דואר ישראל", pickupPoint: "סופר ליד הבית", pickupCode: "999", deadline: Date.now() + 86400000 * 3, collected: false, deleted: false });
 
 (globalThis as any).fetch = async (input: string | URL, init: any = {}) => {
@@ -33,7 +34,16 @@ put("deliveries/d1", { carrier: "דואר ישראל", pickupPoint: "סופר ל
   if (u.hostname === "script.example") { writes.push({ method, path: "PUSH", body: JSON.parse(init.body) }); return new Response("ok"); }
   const path = decodeURIComponent(u.pathname).replace(base, "").replace(/^\//, "");
   if (path.endsWith(":runQuery") || u.pathname.endsWith(":runQuery")) {
-    return Response.json(Object.entries(docs).filter(([k]) => k.startsWith("chat/")).map(([, d]) => ({ document: d })));
+    const sq = JSON.parse(init.body || "{}").structuredQuery || {};
+    const col = sq.from?.[0]?.collectionId || "chat";
+    const f = sq.where?.fieldFilter;
+    const match = (d: any) => {
+      if (!f) return true;
+      const v = d.fields?.[f.field.fieldPath];
+      if (f.op === "EQUAL") return v?.stringValue === f.value.stringValue;
+      return (v?.arrayValue?.values || []).some((x: any) => x.stringValue === f.value.stringValue);
+    };
+    return Response.json(Object.entries(docs).filter(([k, d]) => k.startsWith(col + "/") && match(d)).map(([, d]) => ({ document: d })));
   }
   if (method === "GET") {
     if (docs[path]) return Response.json(docs[path]);
@@ -87,6 +97,9 @@ ok(!done.isError && writes.some((x) => x.method === "PATCH" && x.path === "chat/
 
 const v = await tool("child", "דנה", "list_vouchers");
 ok(v.content[0].text.includes("שופרסל") && !v.content[0].text.includes("SECRET-123"), "list_vouchers hides codes");
+ok(!v.content[0].text.includes("רק להורים"), "a child sees only vouchers shared with them");
+const pv = await tool("parent", "אבא", "list_vouchers");
+ok(pv.content[0].text.includes("רק להורים"), "a parent sees every voucher");
 const d = await tool("parent", "אבא", "list_deliveries");
 ok(d.content[0].text.includes("סופר ליד הבית") && !d.content[0].text.includes("999"), "list_deliveries hides pickup codes");
 

@@ -18,6 +18,9 @@ import il.family.hub.data.CouponUse
 import il.family.hub.data.Delivery
 import il.family.hub.data.Member
 import il.family.hub.data.Session
+import il.family.hub.data.ALL_VIEWERS
+import il.family.hub.data.viewerList
+import il.family.hub.data.visibleTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +88,16 @@ object Sync {
         return (1..10).map { alphabet[r.nextInt(alphabet.length)] }.joinToString("")
     }
 
+    /** Parents (and everyone in a family without accounts) see every voucher; see [il.family.hub.data.visibleTo]. */
+    fun seesAllCoupons(ctx: Context): Boolean = !Access.secure(ctx) || Role.of(prefs(ctx).getString("role", null)).canEdit()
+
+    /** The vouchers this person may see, from the phone's copy. */
+    fun visibleCoupons(ctx: Context, list: List<Coupon>): List<Coupon> {
+        val all = seesAllCoupons(ctx)
+        val me = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        return list.filter { it.visibleTo(all, me) }
+    }
+
     /** Vouchers and deliveries are not for viewers in a secure family. */
     private fun money(ctx: Context): Boolean =
         !Access.secure(ctx) || Role.of(prefs(ctx).getString("role", null)).canSeeMoney()
@@ -134,6 +147,9 @@ object Sync {
                 "barcode" to c.barcode, "barcodeFormat" to c.barcodeFormat, "note" to c.note, "log" to c.log,
                 "uses" to uses.map { mapOf("amount" to it.amount, "usedAt" to it.usedAt, "who" to it.who) }
             )
+            // Only when set: a whole-document write must not add empty fields a child may not change.
+            if (c.viewerList().isNotEmpty()) data["viewers"] = c.viewerList()
+            if (c.ownerUid.isNotBlank()) data["ownerUid"] = c.ownerUid
             fam.collection("coupons").document(c.hash).set(data)
                 .addOnFailureListener { setStatus(ctx, "שגיאת שליחה: ${it.message}") }
         } catch (e: CancellationException) {
@@ -273,8 +289,15 @@ object Sync {
             barcode = m.str("barcode"),
             barcodeFormat = m.str("barcodeFormat"),
             note = m.str("note") ?: "",
-            log = m.str("log") ?: ""
+            log = m.str("log") ?: "",
+            viewers = (m["viewers"] as? List<*>)?.mapNotNull { it as? String }?.joinToString(",") ?: "",
+            ownerUid = m.str("ownerUid") ?: ""
         )
+        // No longer shared with this person: the phone's copy goes too.
+        if (!c.visibleTo(seesAllCoupons(ctx), FirebaseAuth.getInstance().currentUser?.uid.orEmpty())) {
+            if (local != null) { dao.deleteUses(local.id); dao.delete(local) }
+            return
+        }
         val id: Long
         if (local == null) {
             id = dao.insert(c)
@@ -459,7 +482,7 @@ object Sync {
                 return
             }
             if (money(ctx)) {
-                for (d in fam.collection("coupons").get().await().documents) {
+                for (q in couponQueries(ctx, fam)) for (d in q.get().await().documents) {
                     applyCoupon(ctx, d.id, d.data ?: continue, notifyNew)
                 }
                 for (d in fam.collection("deliveries").get().await().documents) {
@@ -535,7 +558,7 @@ object Sync {
             listen("choreItems") { id, m -> applyChoreItem(appCtx, id, m) },
             listen("birthdays") { id, m -> applyBirthday(appCtx, id, m) },
             *(if (!money(appCtx)) emptyArray() else arrayOf(
-            fam.collection("coupons").addSnapshotListener { snap, err ->
+            *couponQueries(appCtx, fam).map { q -> q.addSnapshotListener { snap, err ->
                 if (err != null) {
                     setStatus(appCtx, "שגיאת האזנה: ${err.message}")
                     return@addSnapshotListener
@@ -545,12 +568,17 @@ object Sync {
                     snap.documentChanges.forEach { ch ->
                         if (ch.type != DocumentChange.Type.REMOVED) {
                             applyCoupon(appCtx, ch.document.id, ch.document.data, false)
+                        } else if (!seesAllCoupons(appCtx)) {
+                            // Left one of this person's lists: still shared another way, or gone from this phone.
+                            val d = try { ch.document.reference.get().await().data } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                            if (d != null) applyCoupon(appCtx, ch.document.id, d, false)
+                            else AppDb.get(appCtx).coupons().byHash(ch.document.id)?.let { AppDb.get(appCtx).coupons().deleteUses(it.id); AppDb.get(appCtx).coupons().delete(it) }
                         }
                     }
                     updateWidgets(appCtx)
                     setStatus(appCtx, "מסונכרן ${stamp()}")
                 }
-            },
+            } }.toTypedArray(),
             fam.collection("deliveries").addSnapshotListener { snap, err ->
                 if (err != null) {
                     setStatus(appCtx, "שגיאת האזנה: ${err.message}")
@@ -569,6 +597,17 @@ object Sync {
             }
             ))
         )
+    }
+
+    /**
+     * A parent reads all vouchers. Anyone else reads only theirs and the ones shared with them (the security rules
+     * allow nothing else, so a query for the whole list would be refused).
+     */
+    private fun couponQueries(ctx: Context, fam: DocumentReference): List<com.google.firebase.firestore.Query> {
+        val col = fam.collection("coupons")
+        if (seesAllCoupons(ctx)) return listOf(col)
+        val me = FirebaseAuth.getInstance().currentUser?.uid ?: return emptyList()
+        return listOf(col.whereEqualTo("ownerUid", me), col.whereArrayContains("viewers", me), col.whereArrayContains("viewers", ALL_VIEWERS))
     }
 
     fun stop() {

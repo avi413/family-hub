@@ -104,7 +104,7 @@ class FamilyWidget : GlanceAppWidget() {
         val role = Role.of(context.getSharedPreferences("hub", Context.MODE_PRIVATE).getString("role", null))
         val money = !Access.secure(context) || role.canSeeMoney()
         val deliveries = if (money) db.deliveries().waiting() else emptyList()
-        val coupons = if (money) db.coupons().active().filter { c -> c.expiry == null || c.expiry > now } else emptyList()
+        val coupons = if (money) Sync.visibleCoupons(context, db.coupons().active()).filter { c -> c.expiry == null || c.expiry > now } else emptyList()
         val openChores = choreOccurrences(db.chores().everything(), db.choreItems().everything(), today, today).count { !it.done }
         val extras = buildList {
             db.birthdays().everything().filter { nextBirthday(it.month, it.day, today) == today }.forEach { add("🎂 יום הולדת ל${it.name}") }

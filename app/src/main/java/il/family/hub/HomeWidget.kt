@@ -116,7 +116,7 @@ class HomeWidget : GlanceAppWidget() {
         val money = !Access.secure(context) || Role.of(prefs.getString("role", null)).canSeeMoney()
         val parcels = if (money) db.deliveries().waiting() else emptyList()
         val parcelsSoon = parcels.count { it.deadline != null && it.deadline - now < 2 * day }
-        val vouchers = if (money) db.coupons().active().filter { it.expiry == null || it.expiry > now } else emptyList()
+        val vouchers = if (money) Sync.visibleCoupons(context, db.coupons().active()).filter { it.expiry == null || it.expiry > now } else emptyList()
         val expiring = vouchers.count { it.expiry != null && it.expiry - now < 7 * day }
         // Always shown, also at zero, so "nothing waiting" is clear and not mistaken for something missing.
         val chips = buildList {
