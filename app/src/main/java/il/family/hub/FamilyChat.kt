@@ -120,15 +120,16 @@ object FamilyChat {
     }
 
     /** Background refresh of the open tasks (from the periodic sync and when a task arrives by push). */
-    suspend fun refreshTasks(ctx: Context) {
-        val fam = Sync.familyRef(ctx) ?: return
-        try {
+    suspend fun refreshTasks(ctx: Context): List<ChatMsg> {
+        val fam = Sync.familyRef(ctx) ?: return emptyList()
+        return try {
             val list = fam.collection("chat").whereEqualTo("kind", "task").limit(100).get().await()
                 .documents.mapNotNull { d -> d.data?.let { parse(d.id, it) } }
             cacheTasks(ctx, list)
+            list
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) { }
+        } catch (_: Exception) { emptyList() }
     }
 
     fun stop() {

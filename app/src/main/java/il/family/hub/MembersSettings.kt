@@ -188,7 +188,7 @@ fun AlertsCard() {
         }
         if (parent) SwitchRow("🚗 מתי לצאת, לנהג של ההסעה (לפי עומסי תנועה)", leaveOn) { leaveOn = it; Alerts.setLeaveOn(ctx, it) }
         if (parent) SwitchRow("🌤 מזג אוויר בבוקר, רק כשצריך משהו (מטרייה, מעיל, מים)", wxOn) { wxOn = it; Alerts.setWxOn(ctx, it) }
-        SwitchRow("תזכורת למטלות (למי ששויך)", choresOn) { choresOn = it; Alerts.setChoresOn(ctx, it) }
+        SwitchRow("תזכורות למשימות (שלי, שעבר זמנן, ושמחכות שמישהו ייקח)", choresOn) { choresOn = it; Alerts.setChoresOn(ctx, it) }
         SwitchRow("ימי הולדת", bdOn) { bdOn = it; Alerts.setBirthdaysOn(ctx, it) }
         if (bdOn) {
             Text("מתי להתריע? אפשר לבחור כמה (בשעה 9:00).", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

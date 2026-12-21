@@ -23,9 +23,9 @@ import java.util.Date
 /** What a person in the family may do. The same rules are enforced in the cloud (firestore.rules), not only here. */
 enum class Role(val key: String, val label: String, val blurb: String) {
     ADMIN("admin", "מנהל/ת", "מנהל/ת את המשפחה: מזמין/ה ומסיר/ה אנשים, רואה ועורך/ת הכול"),
-    PARENT("parent", "הורה", "רואה ועורך/ת שוברים, משלוחים, לוז ומטלות"),
-    CHILD("child", "ילד/ה", "רואה לוז, מטלות, שוברים ומשלוחים, ומסמן/ת מטלה, איסוף או שימוש בשובר"),
-    VIEWER("viewer", "צופה", "רואה את הלוז והמטלות בלבד");
+    PARENT("parent", "הורה", "רואה ועורך/ת שוברים, משלוחים, לוז ומשימות"),
+    CHILD("child", "ילד/ה", "רואה לוז, משימות, שוברים ומשלוחים, ומסמן/ת משימה, איסוף או שימוש בשובר"),
+    VIEWER("viewer", "צופה", "רואה את הלוז והמשימות בלבד");
 
     companion object {
         fun of(key: String?) = values().firstOrNull { it.key == key }

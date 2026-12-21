@@ -105,9 +105,9 @@ class HomeWidget : GlanceAppWidget() {
         val expiring = vouchers.count { it.expiry != null && it.expiry - now < 7 * day }
         // Always shown, also at zero, so "nothing waiting" is clear and not mistaken for something missing.
         val chips = buildList {
-            add(HChip(if (tasks.isEmpty()) "📌 אין משימות" else "📌 ${tasks.size} משימות" + if (mine > 0) " · $mine שלי" else "", 2, mine > 0))
+            add(HChip(if (tasks.isEmpty()) "📌 אין משימות" else "📌 ${tasks.size} משימות" + if (mine > 0) " · $mine שלי" else "", 12, mine > 0))
             if (money) {
-                add(HChip(if (parcels.isEmpty()) "📦 אין חבילות" else "📦 ${parcels.size} לאיסוף", 4, parcelsSoon > 0))
+                add(HChip(if (parcels.isEmpty()) "📦 אין חבילות" else "📦 ${parcels.size} לאיסוף", 12, parcelsSoon > 0))
                 add(HChip(if (expiring > 0) "🎟 $expiring פג השבוע" else "🎟 ${vouchers.size} שוברים", 3, expiring > 0))
             }
         }
@@ -123,6 +123,15 @@ class HomeWidget : GlanceAppWidget() {
                 time = if (going) "עכשיו" else hm(r.time), who = r.who, color = colorOf[r.who] ?: HSky
             )
         }
+        // My tasks (and ones anyone can take), with the time they are due: they are things to do, not just a number.
+        val myTasks = tasks.filter { t -> me.isNotBlank() && t.optString("owner").split(',').any { it.trim() == me } } + tasks.filter { it.optBoolean("open") }
+        for (t in myTasks.distinctBy { it.optString("text") }.take(3)) {
+            val due = t.optLong("due").takeIf { it > 0 }?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(it)) }.orEmpty()
+            lines += HLine((if (t.optBoolean("open")) "✋ " else "📌 ") + t.optString("text") + if (due.isNotBlank()) " · עד $due" else "")
+        }
+        val myChores = if (me.isBlank()) emptyList() else il.family.hub.sched.choreOccurrences(db.chores().everything(), db.choreItems().everything(), today, today)
+            .filter { !it.done && it.assignee.trim() == me }
+        for (c in myChores.take(2)) lines += HLine("🧹 " + c.chore.name + " · " + hm(c.chore.timeMin))
         val tip = w?.let { tips(board, it, nowMin) }?.firstOrNull { it.key !in WeatherRepo.hidden.value }
         val brief = if (prefs.getLong("brief_text_day", -1) == today) prefs.getString("brief_text", "").orEmpty() else ""
         val note = brief.ifBlank { tip?.let { "${it.icon} ${it.text}" }.orEmpty() }

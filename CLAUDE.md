@@ -30,7 +30,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`.
 - **Every release goes through a pull request (owner's rule, Dec 2026). Never push to `main` directly.**
   1. Work and commit on the `claude/...` branch.
   2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
@@ -274,6 +274,18 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Deploy: `.github/workflows/mcp.yml` (typecheck + `test/smoke.ts` against a fake Firestore on every change; deploys
   only when GitHub secrets CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID exist; creates KV `family-hub-mcp-oauth`;
   puts GOOGLE_CLIENT_ID/SECRET as Worker secrets; prints the URL in the job summary). No rules change was needed.
+
+## Tasks (owner, Dec 2026: "tasks are real activities, not reminders")
+- One idea, "משימות", in the schedule tab (`WeekScreen` mode 2, chip "📌 משימות", `ChoresScreen`; `Nav.tab = 12` opens it):
+  mine, open (✋ anyone takes), parcels to collect (`ParcelCard`, "✓ נאסף"; "כל החבילות" opens the hidden tab 4), with
+  others (not for a child), repeating ("משימות קבועות" = the old chores; the word "מטלות" is gone). "משימה חדשה" asks:
+  once (chat task via `TaskDialog`) or repeating (`ChoreDialog`). A parent may mark any task done.
+- The bottom bar has no deliveries tab any more (parcels are tasks; the schedule icon shows the waiting count).
+- Rota: a repeating task's `assignee` may hold several names ("a,b,c"); `turnOf` (sched/Chores.kt) picks whose turn it
+  is per occurrence from a fixed start, so every phone agrees. No schema change.
+- Home starts with "המשימות שלי" (mine + open). Home widget lists up to 3 of my/open tasks and 2 of my repeating ones.
+- Reminders (worker, phones, switch `Alerts.choresOn`): due → whoever has it; late → once in the evening (19-21);
+  open for 2 h → everyone else, once. Each once per task (prefs `td_`/`tl_<day>`/`to_`).
 
 ## Data model (Firestore `families/{code}/…`, mirrored to Room v8)
 - `access/{uid}` {role, name, joinedAt, device?}: roles `admin | parent | child | viewer` (`Role` in `Access.kt`).

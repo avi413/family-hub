@@ -169,11 +169,28 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 val k = "cr_${o.key}"
                 if (!mine || prefs.getBoolean(k, false)) continue
                 prefs.edit().putBoolean(k, true).apply()
-                say(60_000 + (o.key.hashCode() and 0xFFFF), "מטלה: ${o.chore.name}",
+                say(60_000 + (o.key.hashCode() and 0xFFFF), "משימה: ${o.chore.name}",
                     if (o.assignee.isBlank()) "⚠ אף אחד לא שויך" else "של ${o.assignee}"
                 )
             }
         }
+
+        // One-time tasks: when one is due (to whoever has it), once in the evening if it is late, and to everyone when
+        // nobody took an open one for two hours. Each at most once, so tasks never nag.
+        if (!tv && Alerts.choresOn(c)) try {
+            val myName = Sync.deviceName(c)
+            val hour = LocalTime.now(zone).hour
+            for (t in FamilyChat.refreshTasks(c).filter { it.kind == "task" && !it.done }) {
+                val id = 61_000 + (t.id.hashCode() and 0xFFFF)
+                fun once(k: String, block: () -> Unit) { if (!prefs.getBoolean(k, false)) { prefs.edit().putBoolean(k, true).apply(); block() } }
+                if (t.mine(myName) && t.dueAt in 1..now && now - t.dueAt < 3 * 3_600_000L)
+                    once("td_${t.id}") { Notifier.show(c, id, "📌 הגיע הזמן: ${t.text}", "מ${t.from}. לסמן בוצע במסך המשימות", openTab = 12) }
+                if (t.mine(myName) && t.dueAt in 1..now && hour in 19..21)
+                    once("tl_${t.id}_$today") { Notifier.show(c, id, "📌 עוד לא בוצע: ${t.text}", "היה צריך עד ${timeOf(t.dueAt)}", openTab = 12) }
+                if (t.open && now - t.at in 2 * 3_600_000L..24 * 3_600_000L && !t.from.trim().equals(myName.trim(), true))
+                    once("to_${t.id}") { Notifier.show(c, id, "✋ מישהו לוקח? ${t.text}", "מחכה כבר שעתיים. מ${t.from}", openTab = 12) }
+            }
+        } catch (_: Exception) { }
 
         if (Alerts.birthdaysOn(c)) {
             val nowMin = LocalTime.now(zone).let { it.hour * 60 + it.minute }
