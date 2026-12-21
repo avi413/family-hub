@@ -47,7 +47,9 @@ data class ChatMsg(
     /** "agent" when an AI agent wrote it for [from] through the family's connector. */
     val via: String = "",
     /** Reactions: person → emoji (one each, like WhatsApp). */
-    val reactions: Map<String, String> = emptyMap()
+    val reactions: Map<String, String> = emptyMap(),
+    /** A photo in voice/{id} (mime image/jpeg). */
+    val photoId: String = ""
 ) {
     /** A voice message (not a call). */
     val isVoice get() = voiceId.isNotBlank() && kind == "msg"
@@ -86,7 +88,8 @@ object FamilyChat {
             m["claimedBy"] as? String ?: "", m["doneBy"] as? String ?: "", (m["dueAt"] as? Number)?.toLong() ?: 0L,
             m["fromUid"] as? String ?: "", (m["editedAt"] as? Number)?.toLong() ?: 0L, m["sos"] as? Map<String, Any?>,
             m["voiceId"] as? String ?: "", (m["voiceSec"] as? Number)?.toInt() ?: 0, m["via"] as? String ?: "",
-            (m["reactions"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }?.toMap() ?: emptyMap()
+            (m["reactions"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }?.toMap() ?: emptyMap(),
+            m["photoId"] as? String ?: ""
         )
     }
 
@@ -191,7 +194,7 @@ object FamilyChat {
     /** Deletes a message this person wrote. */
     suspend fun delete(ctx: Context, id: String): Boolean {
         val fam = Sync.familyRef(ctx) ?: return false
-        val voice = messages.value.firstOrNull { it.id == id }?.voiceId.orEmpty()
+        val voice = messages.value.firstOrNull { it.id == id }?.let { it.voiceId.ifBlank { it.photoId } }.orEmpty()
         return try {
             fam.collection("chat").document(id).delete().await()
             // The recording goes too (the rules let a parent delete it; otherwise it just stays unused).
@@ -215,6 +218,23 @@ object FamilyChat {
             // Keep my own copy, so it plays at once and offline.
             audio.copyTo(Voice.cached(ctx, ref.id), overwrite = true)
             send(ctx, "🎤 הודעה קולית (${Voice.len(sec)})", extra = mapOf("voiceId" to ref.id, "voiceSec" to sec))
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    }
+
+    /** Sends a photo (made small first). [caption] is optional text under it. */
+    suspend fun sendPhoto(ctx: Context, jpeg: ByteArray, caption: String): Boolean {
+        val fam = Sync.familyRef(ctx) ?: return false
+        if (jpeg.size !in 1..Photos.MAX_BYTES) return false
+        return try {
+            val ref = fam.collection("voice").document()
+            ref.set(
+                mapOf(
+                    "data" to android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP), "mime" to "image/jpeg",
+                    "at" to System.currentTimeMillis(), "from" to Sync.deviceName(ctx)
+                )
+            ).await()
+            Photos.cached(ctx, ref.id).writeBytes(jpeg)
+            send(ctx, caption.trim().ifBlank { "📷 תמונה" }, extra = mapOf("photoId" to ref.id))
         } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     }
 
