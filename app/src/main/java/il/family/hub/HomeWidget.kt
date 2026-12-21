@@ -54,6 +54,20 @@ private val HSky = Color(0xFF7CCBFF)
 private val HCard = Color(0xFF1E2735)
 private val HButton = Color(0xFF3A4A63)
 
+/**
+ * Widget text grows with the phone's font size only a little (owner, Dec 2026: on phones with large text the clock
+ * broke into two lines and rows were cut). A widget has a fixed size, so large system text cannot fit in it anyway.
+ */
+object WidgetText {
+    @Volatile var k = 1f
+    fun update(ctx: Context) {
+        val fs = ctx.resources.configuration.fontScale.takeIf { it > 0f } ?: 1f
+        k = minOf(fs, 1.1f) / fs
+    }
+}
+
+fun wsp(v: Float): androidx.compose.ui.unit.TextUnit = (v * WidgetText.k).sp
+
 /** A row under the clock: a colored pill for the next plans, an amber one for something that needs attention. */
 private data class HLine(val text: String, val warn: Boolean = false, val time: String = "", val who: String = "", val color: Color = HCard)
 /** A counter under the clock (open tasks, parcels to collect, vouchers about to expire); a tap opens its tab. */
@@ -72,6 +86,7 @@ class HomeWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        WidgetText.update(context)
         val db = AppDb.get(context)
         val today = LocalDate.now().toEpochDay()
         val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
@@ -164,8 +179,8 @@ private fun HomeContent(d: HData) {
                 GlanceModifier.defaultWeight().background(HAmber).cornerRadius(22.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                AndroidRemoteViews(RemoteViews(ctx.packageName, R.layout.widget_clock))
-                Text(d.date, maxLines = 1, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = HDark))
+                AndroidRemoteViews(RemoteViews(ctx.packageName, R.layout.widget_clock), GlanceModifier.fillMaxWidth().height(52.dp))
+                Text(d.date, maxLines = 1, style = TextStyle(fontSize = wsp(13f), fontWeight = FontWeight.Medium, color = HDark))
             }
             Spacer(GlanceModifier.width(8.dp))
             // Sky card: the weather.
@@ -174,9 +189,9 @@ private fun HomeContent(d: HData) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (d.temp.isNotBlank()) {
-                    Text(d.icon + " " + d.temp, style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Bold, color = HDark))
-                    Text(listOf(d.range, d.place).filter { it.isNotBlank() }.joinToString(" · "), maxLines = 1, style = TextStyle(fontSize = 12.sp, color = HDark))
-                } else Text("אין מזג אוויר", style = TextStyle(fontSize = 14.sp, color = HDark))
+                    Text(d.icon + " " + d.temp, style = TextStyle(fontSize = wsp(30f), fontWeight = FontWeight.Bold, color = HDark))
+                    Text(listOf(d.range, d.place).filter { it.isNotBlank() }.joinToString(" · "), maxLines = 1, style = TextStyle(fontSize = wsp(12f), color = HDark))
+                } else Text("אין מזג אוויר", style = TextStyle(fontSize = wsp(14f), color = HDark))
             }
         }
         Spacer(GlanceModifier.height(8.dp))
@@ -193,9 +208,9 @@ private fun HomeContent(d: HData) {
                     ) {
                         Text(
                             c.text, maxLines = 1, modifier = GlanceModifier.defaultWeight(),
-                            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (c.warn) HDark else HInk)
+                            style = TextStyle(fontSize = wsp(12f), fontWeight = FontWeight.Bold, color = if (c.warn) HDark else HInk)
                         )
-                        Text("‹", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (c.warn) HDark else HInk))
+                        Text("‹", style = TextStyle(fontSize = wsp(16f), fontWeight = FontWeight.Bold, color = if (c.warn) HDark else HInk))
                     }
                 }
             }
@@ -208,19 +223,19 @@ private fun HomeContent(d: HData) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (l.time.isNotBlank()) {
-                    Text(l.time, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = HDark), modifier = GlanceModifier.width(46.dp))
-                    Text(l.who, maxLines = 1, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = HDark), modifier = GlanceModifier.width(54.dp))
-                    Text(l.text, maxLines = 1, style = TextStyle(fontSize = 13.sp, color = HDark), modifier = GlanceModifier.defaultWeight())
+                    Text(l.time, style = TextStyle(fontSize = wsp(14f), fontWeight = FontWeight.Bold, color = HDark), modifier = GlanceModifier.width(46.dp))
+                    Text(l.who, maxLines = 1, style = TextStyle(fontSize = wsp(13f), fontWeight = FontWeight.Bold, color = HDark), modifier = GlanceModifier.width(54.dp))
+                    Text(l.text, maxLines = 1, style = TextStyle(fontSize = wsp(13f), color = HDark), modifier = GlanceModifier.defaultWeight())
                 } else {
-                    Text(l.text, maxLines = 1, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (l.warn || l.color != HCard) HDark else HInk), modifier = GlanceModifier.defaultWeight())
+                    Text(l.text, maxLines = 1, style = TextStyle(fontSize = wsp(13f), fontWeight = FontWeight.Bold, color = if (l.warn || l.color != HCard) HDark else HInk), modifier = GlanceModifier.defaultWeight())
                 }
             }
             Spacer(GlanceModifier.height(4.dp))
         }
-        if (d.lines.size > fit) Text("+${d.lines.size - fit} עוד", style = TextStyle(fontSize = 12.sp, color = HInk2))
+        if (d.lines.size > fit) Text("+${d.lines.size - fit} עוד", style = TextStyle(fontSize = wsp(12f), color = HInk2))
         Spacer(GlanceModifier.defaultWeight())
-        if (noteRoom > 0) Text(d.note, maxLines = 3, style = TextStyle(fontSize = 12.sp, color = HInk), modifier = GlanceModifier.fillMaxWidth().background(HCard).cornerRadius(16.dp).padding(10.dp))
-        if (d.temp.isNotBlank()) Text(WeatherRepo.CREDIT, style = TextStyle(fontSize = 9.sp, color = HInk2), modifier = GlanceModifier.padding(top = 3.dp))
+        if (noteRoom > 0) Text(d.note, maxLines = 3, style = TextStyle(fontSize = wsp(12f), color = HInk), modifier = GlanceModifier.fillMaxWidth().background(HCard).cornerRadius(16.dp).padding(10.dp))
+        if (d.temp.isNotBlank()) Text(WeatherRepo.CREDIT, style = TextStyle(fontSize = wsp(9f), color = HInk2), modifier = GlanceModifier.padding(top = 3.dp))
     }
 }
 

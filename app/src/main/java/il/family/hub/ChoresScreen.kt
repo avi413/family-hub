@@ -237,29 +237,6 @@ private fun TaskCard(t: ChatMsg, me: String, parent: Boolean) {
     }
 }
 
-/** A parcel waiting at a pickup point is a task too: where, until when, the code, and "collected". */
-@Composable
-private fun ParcelCard(d: il.family.hub.data.Delivery, onCollect: () -> Unit) {
-    Card(
-        Modifier.fillMaxWidth().clickable { Nav.tab = 4 }, shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("לאסוף חבילה · ${d.carrier}", fontWeight = FontWeight.Bold)
-                val left = d.deadline?.let { ((it - System.currentTimeMillis()) / 86_400_000L).toInt() }
-                Text(
-                    listOfNotNull(d.pickupPoint, d.pickupCode?.let { "קוד $it" }, left?.let { if (it <= 0) "היום אחרון!" else "עוד $it ימים" }).joinToString(" · "),
-                    fontSize = 12.sp, maxLines = 2,
-                    color = if (left != null && left <= 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            TextButton(onClick = onCollect) { Text("✓ נאסף") }
-        }
-    }
-}
-
 @Composable
 fun ChoresScreen(
     chores: List<Chore>, items: List<ChoreItem>, names: List<String>, members: List<Member>,
@@ -267,7 +244,7 @@ fun ChoresScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    // One place for everything to do: one-time tasks (sent in the chat), parcels to collect, and repeating chores.
+    // One place for everything to do: one-time tasks (sent in the chat) and repeating chores. Parcels have their own tab (owner, Dec 2026: not twice).
     val msgs by FamilyChat.messages.collectAsState()
     val me = Sync.deviceName(ctx)
     val role by Access.role.collectAsState()
@@ -277,8 +254,6 @@ fun ChoresScreen(
     // A child sees their own and what anyone can take; what sits with others is for the parents.
     val kid = Access.secure(ctx) && role == Role.CHILD
     val othersT = if (kid) emptyList() else tasks.filter { !it.mine(me) && !it.open }
-    val parcels by AppDb.get(ctx).deliveries().all().collectAsState(initial = emptyList())
-    val waiting = if (!Access.secure(ctx) || role.canSeeMoney()) parcels.filter { !it.collected } else emptyList()
     var newKind by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(showAdd) { if (showAdd) newKind = "ask" }
     var editOcc by remember { mutableStateOf<ChoreOcc?>(null) }
@@ -303,13 +278,6 @@ fun ChoresScreen(
         }
         section("📌 שלי", mineT)
         section("✋ מחכות שמישהו ייקח", openT)
-        if (waiting.isNotEmpty()) {
-            item(key = "hparcels") { Text("📦 חבילות לאסוף", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
-            items(waiting, key = { "p" + it.id }) { d -> ParcelCard(d) { scope.launch(Dispatchers.IO) { Actions.collect(ctx, d) } } }
-        }
-        if (!Access.secure(ctx) || role.canSeeMoney()) item(key = "allparcels") {
-            TextButton(onClick = { Nav.tab = 4 }) { Text("📦 כל החבילות (גם שנאספו) ←") }
-        }
         section("👀 אצל אחרים", othersT)
         item(key = "hrepeat") { Text("🔁 משימות קבועות", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp)) }
         if (chores.isEmpty()) {

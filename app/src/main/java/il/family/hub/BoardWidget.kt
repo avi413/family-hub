@@ -68,6 +68,7 @@ class BoardWidget : GlanceAppWidget() {
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        WidgetText.update(context)
         val db = AppDb.get(context)
         val today = LocalDate.now().toEpochDay()
         val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
@@ -124,29 +125,29 @@ private fun BoardContent(d: BData) {
             .clickable(actionStartActivity(Intent(ctx, MainActivity::class.java).putExtra("tab", 0)))
     ) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(d.title, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = BInk))
+            Text(d.title, style = TextStyle(fontSize = wsp(16f), fontWeight = FontWeight.Bold, color = BInk))
             Spacer(GlanceModifier.width(8.dp))
-            Text(d.sub, maxLines = 1, style = TextStyle(fontSize = 12.sp, color = BInk2))
+            Text(d.sub, maxLines = 1, style = TextStyle(fontSize = wsp(12f), color = BInk2))
         }
         Spacer(GlanceModifier.height(6.dp))
-        if (d.lines.isEmpty()) Text("אין לוז היום ומחר", style = TextStyle(fontSize = 14.sp, color = BInk2))
+        if (d.lines.isEmpty()) Text("אין לוז היום ומחר", style = TextStyle(fontSize = wsp(14f), color = BInk2))
         for (l in d.lines.take(fit)) {
             Row(GlanceModifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(l.time, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BInk), modifier = GlanceModifier.width(44.dp))
-                Text(l.who, maxLines = 1, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ColorProvider(l.color)), modifier = GlanceModifier.width(if (wide) 58.dp else 50.dp))
+                Text(l.time, style = TextStyle(fontSize = wsp(14f), fontWeight = FontWeight.Bold, color = BInk), modifier = GlanceModifier.width(44.dp))
+                Text(l.who, maxLines = 1, style = TextStyle(fontSize = wsp(13f), fontWeight = FontWeight.Bold, color = ColorProvider(l.color)), modifier = GlanceModifier.width(if (wide) 58.dp else 50.dp))
                 Column(GlanceModifier.defaultWeight()) {
-                    Text(l.what, maxLines = 1, style = TextStyle(fontSize = 13.sp, color = BInk))
+                    Text(l.what, maxLines = 1, style = TextStyle(fontSize = wsp(13f), color = BInk))
                     if (wide && l.ride.isNotBlank()) Text(
                         (if (l.warn) "⚠ " else "") + l.ride, maxLines = 1,
-                        style = TextStyle(fontSize = 11.sp, color = if (l.warn) BWarn else BInk2, fontWeight = if (l.warn) FontWeight.Bold else FontWeight.Normal)
+                        style = TextStyle(fontSize = wsp(11f), color = if (l.warn) BWarn else BInk2, fontWeight = if (l.warn) FontWeight.Bold else FontWeight.Normal)
                     )
                 }
             }
         }
-        if (d.lines.size > fit) Text("+${d.lines.size - fit} עוד", style = TextStyle(fontSize = 12.sp, color = BInk2))
+        if (d.lines.size > fit) Text("+${d.lines.size - fit} עוד", style = TextStyle(fontSize = wsp(12f), color = BInk2))
         Spacer(GlanceModifier.defaultWeight())
-        if (d.tip.isNotBlank()) Text(d.tip, maxLines = 2, style = TextStyle(fontSize = 12.sp, color = BInk))
-        Text(d.footer, maxLines = 1, style = TextStyle(fontSize = 12.sp, color = if (d.warnFooter) BWarn else BInk2))
+        if (d.tip.isNotBlank()) Text(d.tip, maxLines = 2, style = TextStyle(fontSize = wsp(12f), color = BInk))
+        Text(d.footer, maxLines = 1, style = TextStyle(fontSize = wsp(12f), color = if (d.warnFooter) BWarn else BInk2))
     }
 }
 

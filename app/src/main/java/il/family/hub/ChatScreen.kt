@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +71,8 @@ fun ChatScreen(members: List<Member>) {
     var recording by remember { mutableStateOf(false) }
     var attach by remember { mutableStateOf(false) }
     var sendingPhoto by remember { mutableStateOf(false) }
+    var replyTo by remember { mutableStateOf<ChatMsg?>(null) }
+    val scope = rememberCoroutineScope()
     // A photo: made small on this phone, then sent with whatever is typed as its caption.
     fun sendPhoto(uri: android.net.Uri?) {
         if (uri == null) return
@@ -101,23 +104,29 @@ fun ChatScreen(members: List<Member>) {
     }
     // The list is drawn from the bottom (newest first, reversed), so it always opens on the last message.
     val shown = remember(msgs) { msgs.filter { !it.hidden }.asReversed() }
-    LaunchedEffect(msgs.size) {
+    // A new last message (mine or anyone's) is shown whole, not left half under the input row.
+    LaunchedEffect(shown.firstOrNull()?.id) {
         if (shown.isNotEmpty()) list.scrollToItem(0)
         FamilyChat.markRead(ctx)
     }
+    // Opening the keyboard keeps the last message in view.
+    val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    LaunchedEffect(imeOpen) { if (imeOpen && shown.isNotEmpty() && list.firstVisibleItemIndex <= 1) list.scrollToItem(0) }
 
     fun send(t: String) {
         val clean = t.trim()
         if (clean.isEmpty()) return
         text = ""
+        val extra = replyTo?.let { replyFields(it) } ?: emptyMap()
+        replyTo = null
         bgScope.launch {
-            val ok = FamilyChat.send(ctx, clean)
+            val ok = FamilyChat.send(ctx, clean, extra = extra)
             if (!ok) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { toast(ctx, "ההודעה לא נשלחה. בדקו חיבור") }
         }
     }
 
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp)) { ScreenTitle("צ'אט משפחה", "לחיצה ארוכה על הודעה: עריכה, מחיקה או משימה") }
+        Column(Modifier.padding(horizontal = 16.dp)) { ScreenTitle("צ'אט משפחה", "לחיצה ארוכה על הודעה: תגובה, עריכה או משימה · @ לתיוג") }
         OfflineBar(onFamily = { Nav.tab = 99 })
         if (!inFamily) {
             EmptyState("💬", "קודם מחברים את המשפחה", "הגדרות ← החשבון שלי")
@@ -129,7 +138,12 @@ fun ChatScreen(members: List<Member>) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (msgs.isEmpty()) item { EmptyState("👋", "עוד אין הודעות", "כתבו משהו, או צרו משימה בכפתור 📌") }
-            items(shown, key = { it.id }) { m -> Bubble(m, me) { menuFor = m } }
+            items(shown, key = { it.id }) { m ->
+                Bubble(m, me, onQuote = { id ->
+                    val i = shown.indexOfFirst { it.id == id }
+                    if (i >= 0) scope.launch { list.animateScrollToItem(i) } else toast(ctx, "ההודעה המקורית כבר לא בצ'אט")
+                }) { menuFor = m }
+            }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -137,13 +151,37 @@ fun ChatScreen(members: List<Member>) {
         ) {
             for (q in QUICK) AssistChip(onClick = { send(q) }, label = { Text(q) })
         }
+        replyTo?.let { r ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    Text("↩️ תגובה ל${r.from}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(r.text, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { replyTo = null }) { Text("✖", fontSize = 14.sp) }
+            }
+        }
+        // Typing @ suggests the family's names; a tap completes the name (tagging: the person gets a notification).
+        val tag = Regex("(^|\\s)@([^\\s@]*)$").find(text)?.groupValues?.get(2)
+        if (tag != null) {
+            val names = members.map { it.name }.filter { it.isNotBlank() && !it.trim().equals(me.trim(), true) && it.startsWith(tag, true) }
+            if (names.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (n in names) SuggestionChip(onClick = { text = text.dropLast(tag.length) + n + " " }, label = { Text("@$n") })
+            }
+        }
         if (sendingPhoto) Text("📷 שולח תמונה…", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp))
         if (recording) VoiceRecordBar { recording = false } else Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedTextField(
-                value = text, onValueChange = { text = it }, placeholder = { Text("הודעה למשפחה") },
+                value = text, onValueChange = { text = it }, placeholder = { Text(if (replyTo != null) "התגובה שלך" else "הודעה · @ לתיוג") },
                 modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 4,
                 trailingIcon = { IconButton(onClick = { attach = true }) { Text("📷", fontSize = 18.sp) } }
             )
@@ -195,6 +233,7 @@ fun ChatScreen(members: List<Member>) {
                                 .clickable { menuFor = null; bgScope.launch { FamilyChat.react(ctx, m, e) } }.padding(6.dp)
                         )
                     }
+                    if (m.kind == "msg" || m.kind == "task") TextButton(onClick = { replyTo = m; menuFor = null }) { Text("↩️ תגובה") }
                     if (mine && !m.isVoice && (m.kind == "msg" || m.kind == "task")) TextButton(onClick = { editing = m; menuFor = null }) { Text("✏️ עריכה") }
                     if (!m.isTask && !m.isVoice) TextButton(onClick = { taskFrom = m.text; menuFor = null }) { Text("📌 להפוך למשימה") }
                     if (!m.isVoice) TextButton(onClick = {
@@ -262,9 +301,22 @@ fun ChatScreen(members: List<Member>) {
     }
 }
 
+/** The text with every @name in bold and color. */
+private fun withMentions(text: String, color: Color): androidx.compose.ui.text.AnnotatedString =
+    androidx.compose.ui.text.buildAnnotatedString {
+        var at = 0
+        for (r in Regex("(^|\\s)(@[^\\s@.,!?:;]+)").findAll(text)) {
+            val g = r.groups[2] ?: continue
+            append(text.substring(at, g.range.first))
+            withStyle(androidx.compose.ui.text.SpanStyle(color = color, fontWeight = FontWeight.Bold)) { append(g.value) }
+            at = g.range.last + 1
+        }
+        append(text.substring(at))
+    }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
+private fun Bubble(m: ChatMsg, me: String, onQuote: (String) -> Unit = {}, onMakeTask: () -> Unit) {
     val ctx = LocalContext.current
     if (m.kind == "call") {
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -312,6 +364,17 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                     else -> ""
                 }
                 if (head.isNotBlank()) Text(head, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (task) fg else MaterialTheme.colorScheme.primary)
+                // A reply: the answered message as a small quote; a tap jumps to it.
+                if (m.replyTo.isNotBlank()) Row(
+                    Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)).clickable { onQuote(m.replyTo) }
+                ) {
+                    Box(Modifier.width(3.dp).height(36.dp).background(MaterialTheme.colorScheme.primary))
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
+                        Text(m.replyFrom, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                        Text(m.replyText, fontSize = 12.sp, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
                 if (m.photoId.isNotBlank()) {
                     PhotoView(m.photoId)
                     if (m.text != "📷 תמונה") Text(m.text, color = fg, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
@@ -321,7 +384,7 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                     if (m.sos != null) Text(m.text, fontSize = 12.sp, color = fg)
                     VoiceRow(m.voiceId, m.voiceSec, MaterialTheme.colorScheme.primary)
                 }
-                else Text(m.text, color = fg, fontSize = if (task) 16.sp else 15.sp, fontWeight = if (task) FontWeight.SemiBold else FontWeight.Normal)
+                else Text(withMentions(m.text, MaterialTheme.colorScheme.primary), color = fg, fontSize = if (task) 16.sp else 15.sp, fontWeight = if (task) FontWeight.SemiBold else FontWeight.Normal)
                 if (task) {
                     if (m.kind == "remind") {
                         val who = m.to.ifEmpty { m.acks.keys.toList() }

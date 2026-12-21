@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One line always: the size shrinks to fit (phones with large text broke "21:01" into two lines). -->
 <TextClock xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
+    android:layout_width="match_parent"
+    android:layout_height="52dp"
     android:format12Hour="HH:mm"
     android:format24Hour="HH:mm"
+    android:gravity="center"
     android:includeFontPadding="false"
+    android:maxLines="1"
+    android:autoSizeTextType="uniform"
+    android:autoSizeMinTextSize="18sp"
+    android:autoSizeMaxTextSize="46sp"
+    android:autoSizeStepGranularity="2sp"
+    android:textDirection="ltr"
     android:textColor="#1B1B1B"
     android:textSize="46sp"
     android:textStyle="bold" />

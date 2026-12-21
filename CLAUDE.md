@@ -169,7 +169,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   In full mode or an outing, phones scan in the background (`Tags.background`) and report a sighting as a hidden "loc"
   message about the child (every 4 min per tag, `Sos.relayOwn`), so the child shows in the family list.
   AirTag/Find Hub/SmartTag rotate their address and cannot be used. `BLUETOOTH_SCAN` has no neverForLocation (it
-  would filter beacons). "loc" chat docs are hidden in the chat, the unread count, the TV and notifications.
+  would filter beacons). "loc" and "ask" chat docs (and the text `Sos.ASK_TEXT`) are hidden in the chat, the unread count, the TV, the
+  computer app and notifications. "Where is everyone?" is answered by every family phone that sees it (chat listener,
+  or the push via `Sos.answer`), not only with the listener on; no position = no answer.
 - Walkie-talkie (`WalkieTalkieButton` in `Voice.kt`, on the 🆘 screen): hold and talk, up to 15 s AAC at 16 kb/s
   (≈30 KB; Nearby BYTES payloads allow ~1 MB). Kind "voice" with `SosMsg.audio` (base64) hops like any message
   (relay, receipts, store-and-forward via `Sos.withAudio`); `record` keeps the audio as `voice_<id>.m4a`, not in the
@@ -284,15 +286,19 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 
 ## Tasks (owner, Dec 2026: "tasks are real activities, not reminders")
 - One idea, "משימות", in the schedule tab (`WeekScreen` mode 2, chip "📌 משימות", `ChoresScreen`; `Nav.tab = 12` opens it):
-  mine, open (✋ anyone takes), parcels to collect (`ParcelCard`, "✓ נאסף"; "כל החבילות" opens the hidden tab 4), with
-  others (not for a child), repeating ("משימות קבועות" = the old chores; the word "מטלות" is gone). "משימה חדשה" asks:
+  mine, open (✋ anyone takes), with others (not for a child), repeating ("משימות קבועות" = the old chores; the word "מטלות" is gone). "משימה חדשה" asks:
   once (chat task via `TaskDialog`) or repeating (`ChoreDialog`). A parent may mark any task done.
-- The deliveries tab stays in the bottom bar (owner went back on removing it); parcels to collect also show among the tasks.
+- The deliveries tab stays in the bottom bar (owner went back on removing it); parcels are NOT listed among the tasks
+  (owner, Dec 2026: it showed twice).
 - Rota: a repeating task's `assignee` may hold several names ("a,b,c"); `turnOf` (sched/Chores.kt) picks whose turn it
   is per occurrence from a fixed start, so every phone agrees. No schema change.
 - Home starts with "המשימות שלי" (mine + open). Home widget lists up to 3 of my/open tasks and 2 of my repeating ones.
 - Reminders (worker, phones, switch `Alerts.choresOn`): due → whoever has it; late → once in the evening (19-21);
   open for 2 h → everyone else, once. Each once per task (prefs `td_`/`tl_<day>`/`to_`).
+
+## Widgets and large text
+- `WidgetText.k` (HomeWidget.kt): widget text grows with the system font at most 10% (`wsp(n)` instead of `n.sp` in
+  HomeWidget and BoardWidget); the clock (`widget_clock.xml`) is one line with autosize (it wrapped "21:0 / 1").
 
 ## Admin dashboard (owner, Dec 2026)
 - Firebase console does crashes (Crashlytics) and usage (Analytics; tabs logged as `screen_view` from `Ui.kt`, no
@@ -328,6 +334,12 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   `REACTIONS` at the top of the long-press menu, `ReactionsLine` under the bubble (tap = who). Rules: `reactions` added
   to the fields any member may update. No push for a reaction. Shown as a small pill on the bubble's lower edge
   (`ReactionsBadge`, like WhatsApp), not as a line inside it.
+- Replies: long-press → "↩️ תגובה" → a quote bar over the input; the doc gets `replyTo`, `replyFrom`, `replyText`
+  (≤80 chars), shown as a quote in the bubble (tap = scroll to it). Tagging: typing "@" suggests member names;
+  `mentionNames(text)` (one-word names) → the tagged person's notification says "🔔 X תייג/ה אותך"; @names are bold.
+  No schema/rules change (create allows any fields).
+- Chat layout: MainActivity is `adjustResize` and the tab Box has `consumeWindowInsets(pad).imePadding()`; the list
+  scrolls to the newest message when its id changes and when the keyboard opens.
 - Voice messages (`Voice.kt`): with an empty text box the send button is 🎤; tap to record (`VoiceRecordBar`, up to
   2 min at 24 kb/s ≈ 480 KB base64, under the 1 MB document limit; no Cloud Storage on Spark), ➤ sends, ✖ discards.
   `FamilyChat.sendVoice` writes `voice/{id}` then a `msg` with `voiceId`, `voiceSec` and text "🎤 הודעה קולית (m:ss)"

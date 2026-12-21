@@ -23,6 +23,14 @@ import kotlinx.coroutines.tasks.await
  * kind: "msg"; "task" (something to do: for named people [to], or open for whoever takes it); "remind" (older
  * reminders with seen/done); "system" (automatic notes such as "Dad takes Noa to football").
  */
+/** The names tagged in a text with @ (a name is one word, as family first names are). */
+fun mentionNames(text: String): List<String> =
+    Regex("(^|\\s)@([^\\s@.,!?:;]+)").findAll(text).map { it.groupValues[2] }.toList()
+
+/** A reply's quote: who wrote the answered message and the start of it. */
+fun replyFields(m: ChatMsg): Map<String, Any> =
+    mapOf("replyTo" to m.id, "replyFrom" to m.from, "replyText" to m.text.replace('\n', ' ').take(80))
+
 data class ChatMsg(
     val id: String,
     val text: String,
@@ -49,14 +57,20 @@ data class ChatMsg(
     /** Reactions: person → emoji (one each, like WhatsApp). */
     val reactions: Map<String, String> = emptyMap(),
     /** A photo in voice/{id} (mime image/jpeg). */
-    val photoId: String = ""
+    val photoId: String = "",
+    /** A reply: the message it answers (id), its writer and the start of its text, shown as a quote. */
+    val replyTo: String = "",
+    val replyFrom: String = "",
+    val replyText: String = ""
 ) {
+    /** True when the text tags this person with @name. */
+    fun mentions(name: String) = name.isNotBlank() && mentionNames(text).any { same(it, name) }
     /** A voice message (not a call). */
     val isVoice get() = voiceId.isNotBlank() && kind == "msg"
     private fun same(a: String, b: String) = a.trim().equals(b.trim(), true)
     val isTask get() = kind == "task" || kind == "remind"
-    /** Emergency position updates are data for the emergency screen, not chat lines. */
-    val hidden get() = sos?.get("kind") == "loc" || text.startsWith(Sos.STOP_PREFIX)
+    /** Positions and "where is everyone?" are data for the 📡 screen, not chat lines. */
+    val hidden get() = sos?.get("kind") == "loc" || sos?.get("kind") == "ask" || text == Sos.ASK_TEXT || text.startsWith(Sos.STOP_PREFIX)
     val open get() = kind == "task" && to.isEmpty() && claimedBy.isBlank()
     val done get() = doneBy.isNotBlank() || (kind == "remind" && to.isNotEmpty() && to.all { acks[it] == "done" })
     /** Who is responsible right now ("" = nobody yet). */
@@ -89,7 +103,8 @@ object FamilyChat {
             m["fromUid"] as? String ?: "", (m["editedAt"] as? Number)?.toLong() ?: 0L, m["sos"] as? Map<String, Any?>,
             m["voiceId"] as? String ?: "", (m["voiceSec"] as? Number)?.toInt() ?: 0, m["via"] as? String ?: "",
             (m["reactions"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }?.toMap() ?: emptyMap(),
-            m["photoId"] as? String ?: ""
+            m["photoId"] as? String ?: "",
+            m["replyTo"] as? String ?: "", m["replyFrom"] as? String ?: "", m["replyText"] as? String ?: ""
         )
     }
 
@@ -324,6 +339,8 @@ object FamilyChat {
             Notifier.show(ctx, nid, title, m.text + due, actions, openTab = 2)
         } else if (m.sos != null) {
             Notifier.show(ctx, 97_000 + (m.id.hashCode() and 0xFFF), m.text.substringBefore(":").ifBlank { "🆘" }, m.text.substringAfter(": "), openTab = 99)
+        } else if (m.mentions(me)) {
+            Notifier.show(ctx, 62_000 + (m.id.hashCode() and 0xFFF), "🔔 ${m.from} תייג/ה אותך", m.text, openTab = 2)
         } else {
             Notifier.show(ctx, NOTIF_CHAT, "💬 ${m.from.ifBlank { "משפחה" }}", m.text, openTab = 2)
         }
