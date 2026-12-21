@@ -47,7 +47,19 @@ const val SOS_TTL = 7
 /** "seen" = a family phone got the message whose id is in [SosMsg.text] (a delivery receipt, never shown as a status). */
 /** "meet" = a meeting point (its name in text, its position in lat/lon), set by a parent; it travels like any message. */
 /** "voice" = walkie-talkie: a short recording that hops from phone to phone like any message. */
-val SOS_KINDS = setOf("ok", "help", "ask", "msg", "loc", "start", "seen", "meet", "voice")
+val SOS_KINDS = setOf("ok", "help", "ask", "msg", "loc", "start", "seen", "meet", "voice", "chat")
+
+/** A chat message carried to a phone without internet: its text holds the chat doc id first (see [chatOut]). */
+fun chatOut(docId: String, text: String): String = docId + "|" + text
+fun chatIn(text: String): Pair<String, String>? {
+    val i = text.indexOf('|')
+    if (i < 10 || i > 40) return null
+    return text.substring(0, i) to text.substring(i + 1)
+}
+
+/** The 14-hex id a chat doc travels under (the same on every phone, so repeats are dropped). */
+fun chatMeshId(docId: String): String =
+    java.security.MessageDigest.getInstance("SHA-1").digest(("chat:" + docId).toByteArray()).joinToString("") { "%02x".format(it) }.take(14)
 
 fun sosFromJson(s: String): SosMsg? = try {
     val o = JSONObject(s)

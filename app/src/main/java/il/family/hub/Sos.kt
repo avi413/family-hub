@@ -402,9 +402,50 @@ object Sos {
         acks.value = acks.value + (id to (acks.value[id].orEmpty() + who))
     }
 
+    /**
+     * A phone with internet passes new chat messages to a nearby family phone without internet (owner, Dec 2026:
+     * "replies must reach the phone without internet too"). Only while this phone is helping (listener on) and a
+     * family phone was heard or connected in the last 3 minutes; each message once, at most 10 minutes old.
+     */
+    fun bridgeOut(ctx: Context, c: ChatMsg) {
+        if (!active.value || !online(ctx)) return
+        if (c.kind != "msg" && c.kind != "task") return
+        // Messages that came from phones without internet travel on their own (their ids are 14 hex digits).
+        if (c.hidden || c.sos != null || c.via == "mesh" || c.via == "relay" || c.text.isBlank() || HEX14.matches(c.id)) return
+        if (System.currentTimeMillis() - c.at > 10 * 60_000L) return
+        val now = System.currentTimeMillis()
+        val someone = Shout.heard.value.values.any { now - it < 3 * 60_000L } || Mesh.peers.value.isNotEmpty()
+        if (!someone) return
+        load(ctx)
+        val id = il.family.hub.sched.chatMeshId(c.id)
+        if (!router.first(id)) return
+        val text = (if (c.isTask) "📌 " else "") + c.text.replace('\n', ' ')
+        Mesh.broadcast(SosMsg(id, c.from, "chat", il.family.hub.sched.chatOut(c.id, text), at = c.at, ttl = SOS_TTL))
+    }
+
+    private val HEX14 = Regex("^[0-9a-f]{14}$")
+
+    /** A chat message that came over Bluetooth to this phone without internet: shown in the chat, passed on. */
+    private fun chatFromMesh(ctx: Context, m: SosMsg, endpoint: String) {
+        if (m.ttl > 1) Mesh.broadcast(m.copy(ttl = m.ttl - 1), except = endpoint)
+        if (online(ctx)) return // this phone has the chat itself
+        val (docId, text) = il.family.hub.sched.chatIn(m.text) ?: return
+        val fam = Sync.familyRef(ctx) ?: return
+        // Written to this phone's own copy under the same id: once the internet is back the real message takes its
+        // place (the cloud refuses this copy, which only restores the original).
+        if (FamilyChat.messages.value.none { it.id == docId }) try {
+            fam.collection("chat").document(docId).set(
+                mapOf("text" to text, "from" to m.who, "at" to m.at, "kind" to "msg", "to" to emptyList<String>(),
+                    "acks" to emptyMap<String, String>(), "claimedBy" to "", "doneBy" to "", "dueAt" to 0L, "fromUid" to "", "via" to "relay")
+            )
+        } catch (_: Exception) { }
+        FamilyChat.parse(docId, mapOf("text" to text, "from" to m.who, "at" to m.at, "kind" to "msg"))?.let { FamilyChat.notify(ctx, it) }
+    }
+
     /** A message from a nearby family phone. */
     fun fromMesh(ctx: Context, m: SosMsg, endpoint: String) {
         if (!router.first(m.id)) return
+        if (m.kind == "chat") { chatFromMesh(ctx, m, endpoint); return }
         if (m.kind == "seen") {
             // A receipt: pass it on so it reaches the sender, never shown as a status.
             ack(m.text, m.who)
@@ -437,6 +478,7 @@ object Sos {
             if (c.text.startsWith(STOP_PREFIX) && !c.from.trim().equals(me(ctx), true) && System.currentTimeMillis() - c.at < 10 * 60_000L &&
                 router.first("stop" + c.id) && stopIsForMe(ctx, c.text) && mode.value == "full") end(ctx)
         }
+        for (c in list.takeLast(30)) bridgeOut(ctx, c)
         for (c in list) {
             val m = c.sos?.let { sosFromMap(it) } ?: continue
             if (!router.first(m.id)) continue
