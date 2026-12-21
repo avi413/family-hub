@@ -76,6 +76,10 @@ object GCal {
 
     private fun p(ctx: Context) = ctx.getSharedPreferences("gcal", Context.MODE_PRIVATE)
 
+    /** Marks of the calendars this phone brings in: Google already reminds this person of those events. */
+    fun ownTags(ctx: Context): Set<String> =
+        if (!p(ctx).getBoolean("on", false)) emptySet() else p(ctx).getStringSet("imports", emptySet()).orEmpty().map { il.family.hub.sched.calTag(it) }.toSet()
+
     fun load(ctx: Context) {
         val pr = p(ctx)
         connected.value = pr.getBoolean("on", false)
@@ -555,13 +559,15 @@ object GCal {
         var firstError = ""
         for ((id, o) in want) {
             val ex = have[id]
-            if (ex != null && ex.optString("status") != "cancelled" && mark(ex, "h") == o.hash) continue
+            // "r"=0: written without Google's own reminders (the app already reminds; two alerts per event annoyed).
+            if (ex != null && ex.optString("status") != "cancelled" && mark(ex, "h") == o.hash && mark(ex, "r") == "0") continue
             val by = ex?.let { mark(it, "by") }?.takeIf { it.isNotBlank() } ?: byMe
             val body = JSONObject().put("id", id).put("summary", o.title).put("location", o.place).put("description", o.text)
                 .put("status", "confirmed")
                 .put("start", JSONObject().put("dateTime", localTime(o.day, o.startMin)).put("timeZone", ZONE.id))
                 .put("end", JSONObject().put("dateTime", localTime(o.day, o.endMin)).put("timeZone", ZONE.id))
-                .put("extendedProperties", JSONObject().put("private", JSONObject().put("fh", "1").put("h", o.hash).put("by", by)))
+                .put("reminders", JSONObject().put("useDefault", false).put("overrides", org.json.JSONArray()))
+                .put("extendedProperties", JSONObject().put("private", JSONObject().put("fh", "1").put("h", o.hash).put("by", by).put("r", "0")))
             var h = if (ex == null) call(token, "POST", API + "calendars/${enc(cal)}/events", body) else null
             if (h == null || h.code == 409) h = call(token, "PUT", API + "calendars/${enc(cal)}/events/${enc(id)}", body)
             if (h.code !in 200..299) { errors++; if (firstError.isEmpty()) firstError = errorOf(h) }
