@@ -51,8 +51,11 @@ class ActivityReminderWorker(ctx: Context, params: WorkerParameters) : Coroutine
 
         val offsets = Alerts.offsets(c)
         if (Alerts.activityOn(c) && offsets.isNotEmpty()) {
+            // Events from this phone's own Google calendars: Google reminds of them already, so no second alert.
+            val fromMyCalendar = if (tv) emptySet() else GCal.ownTags(c)
             for (o in occurrences(acts, sess, today, today + 1)) {
                 if (o.cancelled || !involves(o, me?.name, me?.role)) continue
+                if (il.family.hub.sched.calTagOf(o.activity.key) in fromMyCalendar) continue
                 val startMs = LocalDate.ofEpochDay(o.date).atStartOfDay(zone).toInstant().toEpochMilli() + o.startMin * 60_000L
                 if (now > startMs + 5 * 60_000L) continue
                 val due = offsets.filter { now >= startMs - it * 60_000L && !prefs.getBoolean("rm_${o.key}_$it", false) }

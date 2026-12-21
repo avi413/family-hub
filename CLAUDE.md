@@ -235,6 +235,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   Chat copies an older version made of dated tasks are deleted once (prefs `gt_cleaned`).
   Done syncs both ways. The app's open tasks for this person (to/claimedBy, last 7 days) go to their default list with
   notes `fh:<chat id>` (map in prefs `tasks_out`); import skips notes starting "fh:".
+- No double alerts (owner, Dec 2026): exported events are written with `reminders {useDefault:false}` (private prop
+  r=0 forces a one-time rewrite of older ones), so only the app reminds; and the worker skips its own reminder for
+  activities imported from this phone's own calendars (`GCal.ownTags`), since Google reminds of those.
 - Runs from `ActivityReminderWorker` (15 min) and `MainActivity.onStart`, at most every 10 minutes (`GCal.sync`).
 
 ## Computer app (`desktop/`)
