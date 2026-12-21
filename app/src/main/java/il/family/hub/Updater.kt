@@ -171,10 +171,33 @@ class UpdateReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                if (confirm != null) c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // Android may quietly block opening the install window from the background (the person saw the
+                    // download finish and then nothing): a notification to tap always works.
+                    try {
+                        val tap = PendingIntent.getActivity(c, 99_002, confirm, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                        Notifier.ensureChannel(c)
+                        if (Build.VERSION.SDK_INT < 33 || c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                            androidx.core.app.NotificationManagerCompat.from(c).notify(99_002,
+                                androidx.core.app.NotificationCompat.Builder(c, "hub").setSmallIcon(android.R.drawable.stat_sys_download_done)
+                                    .setContentTitle("⬆️ העדכון ירד: לחצו להתקנה").setContentText("לחיצה פותחת את מסך ההתקנה של אנדרואיד")
+                                    .setContentIntent(tap).setAutoCancel(true).build())
+                    } catch (_: Exception) { }
+                    try { c.startActivity(confirm) } catch (_: Exception) { }
+                }
             }
             PackageInstaller.STATUS_SUCCESS -> {}
-            else -> Notifier.show(c, 99_001, "העדכון לא הושלם", i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "אפשר להוריד ידנית מהקישור שנשלח")
+            else -> {
+                val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
+                val why = when (st) {
+                    PackageInstaller.STATUS_FAILURE_BLOCKED -> "הטלפון חסם את ההתקנה. בסמסונג: הגדרות ← אבטחה ← חוסם אוטומטי (Auto Blocker) לכבות, ולנסות שוב."
+                    PackageInstaller.STATUS_FAILURE_ABORTED -> "ההתקנה בוטלה. לחצו עדכון שוב ואשרו."
+                    PackageInstaller.STATUS_FAILURE_STORAGE -> "אין מספיק מקום פנוי בטלפון."
+                    else -> i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "אפשר להוריד ידנית מהקישור"
+                }
+                Notifier.show(c, 99_001, "העדכון לא הושלם (קוד $st)", why)
+            }
         }
     }
 }
@@ -209,7 +232,7 @@ fun UpdateCard(full: Boolean) {
                 fontSize = 17.sp, fontWeight = FontWeight.Bold
             )
             Text(
-                if (avail != null) "הגרסה שלכם ${Updater.current}, החדשה ${avail}. העדכון לוקח כמה שניות ושומר את כל המידע."
+                if (avail != null) "הגרסה שלכם ${Updater.current}, החדשה ${avail}. " + msg.ifBlank { "העדכון לוקח כמה שניות ושומר את כל המידע." }
                 else "הגרסה שלכם ${Updater.current}." + if (msg.isNotBlank()) " $msg" else "",
                 fontSize = 14.sp
             )
@@ -226,6 +249,7 @@ fun UpdateCard(full: Boolean) {
                         val problem = Updater.updateNow(ctx) { progress = it }
                         progress = -1
                         if (problem != null) toast(ctx, problem)
+                        else msg = "ירד. אם לא נפתח מסך התקנה, לחצו על ההתראה \"העדכון ירד\" למעלה."
                     }
                 }) { Text("עדכון עכשיו") }
             }
