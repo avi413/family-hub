@@ -187,7 +187,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   with no connection. Runs inside `SosService` next to `Mesh` (`Mesh.broadcast` also shouts); heard family messages
   go to `Sos.fromMesh` (dedupe, relay on both transports, upload when online = bridge). Other families' shouts are
   relayed unread. Own messages shouted 30 min, relays 10 min, receipts 3 min, one per second round-robin; silent when
-  the queue is empty. A family member newly heard → the last hour re-shouted (store and forward). Two scans: filtered
+  the queue is empty. New items (≤90 s old, not backlog) get every other turn, so a new message is on the air at
+  once however long the queue (owner: 3 minutes between phones side by side). A family member newly heard → the last
+  5 messages of 30 minutes re-shouted for 2 minutes (store and forward; it used to be 15 of the last hour). Two scans: filtered
   (survives screen off) and open (some phones' filters drop these). Phones without extended advertising use Mesh only.
 - Quiet ear (owner: one phone without internet must reach the family through any nearby phone): every phone keeps a
   Bluetooth PendingIntent scan (`Shout.watch`, filter = "FS" + family tag, SCAN_MODE_LOW_POWER, set from App, `autoCheck`,
