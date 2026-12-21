@@ -253,6 +253,11 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   (voice clips play), a full-screen ring for a call to me ("אני בא/ה", "עוד 5 דקות"). Notifications via the service
   worker while the window is open or minimized (no web push yet: closing the window stops them); a reminder 15 min
   before my own activities and rides; unread count on the app badge.
+- Design (Dec 2026, Hallmark skill, theme "Dose", app scope): warm paper, white panes, one green for actions and
+  state; Rubik (has Hebrew) + DM Mono for times; `tokens.css` (all colours/fonts) and `base.css` come from Hallmark's
+  scaffold; `style.css` starts with the Hallmark stamp. Day = timetable (time column, "now" row tinted), tasks =
+  labels with a dashed stub for the buttons and a green stamp when done, line SVG icons (`ICON` in app.js; no emoji
+  as page icons). Responsive: 3 panes, 2 under 75rem, one column under 60rem. Keep ids/data-* (the script uses them).
 - Published by `.github/workflows/desktop.yml` to the gh-pages branch of `family-hub-releases` (RELEASES_TOKEN) →
   `https://<owner>.github.io/family-hub-releases/`. The owner enables Pages there once (branch gh-pages, root).
 
