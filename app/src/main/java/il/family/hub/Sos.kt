@@ -456,6 +456,10 @@ object Sos {
     /** A chat message that came over Bluetooth to this phone without internet: shown in the chat, passed on. */
     private fun chatFromMesh(ctx: Context, m: SosMsg, endpoint: String) {
         if (m.ttl > 1) Mesh.broadcast(m.copy(ttl = m.ttl - 1), except = endpoint)
+        bgScope.launch { chatSave(ctx, m) }
+    }
+
+    private suspend fun chatSave(ctx: Context, m: SosMsg) {
         val (docId, text) = il.family.hub.sched.chatIn(m.text) ?: return
         val fam = Sync.familyRef(ctx) ?: return
         if (text.startsWith(il.family.hub.sched.REACT_MARK)) {
