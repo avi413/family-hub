@@ -68,6 +68,30 @@ fun ChatScreen(members: List<Member>) {
     var editing by remember { mutableStateOf<ChatMsg?>(null) }
     var deleting by remember { mutableStateOf<ChatMsg?>(null) }
     var recording by remember { mutableStateOf(false) }
+    var attach by remember { mutableStateOf(false) }
+    var sendingPhoto by remember { mutableStateOf(false) }
+    // A photo: made small on this phone, then sent with whatever is typed as its caption.
+    fun sendPhoto(uri: android.net.Uri?) {
+        if (uri == null) return
+        val caption = text
+        text = ""
+        sendingPhoto = true
+        bgScope.launch {
+            val jpeg = Photos.shrink(ctx, uri)
+            val ok = jpeg != null && FamilyChat.sendPhoto(ctx, jpeg, caption)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                sendingPhoto = false
+                if (!ok) toast(ctx, if (jpeg == null) "לא הצלחתי לקרוא את התמונה" else "התמונה לא נשלחה. צריך אינטרנט")
+            }
+        }
+    }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { sendPhoto(it) }
+    var camUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val takePhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicture()
+    ) { ok -> if (ok) sendPhoto(camUri) }
     val list = rememberLazyListState()
     val inFamily = Sync.familyCode(ctx) != null
 
@@ -113,13 +137,15 @@ fun ChatScreen(members: List<Member>) {
         ) {
             for (q in QUICK) AssistChip(onClick = { send(q) }, label = { Text(q) })
         }
+        if (sendingPhoto) Text("📷 שולח תמונה…", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp))
         if (recording) VoiceRecordBar { recording = false } else Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedTextField(
                 value = text, onValueChange = { text = it }, placeholder = { Text("הודעה למשפחה") },
-                modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 4
+                modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 4,
+                trailingIcon = { IconButton(onClick = { attach = true }) { Text("📷", fontSize = 18.sp) } }
             )
             IconButton(onClick = { calling = true }) { Text("📣", fontSize = 20.sp) }
             IconButton(onClick = { taskFrom = text }) { Icon(Icons.Rounded.AddTask, contentDescription = "משימה חדשה") }
@@ -131,6 +157,26 @@ fun ChatScreen(members: List<Member>) {
         }
     }
 
+    if (attach) AlertDialog(
+        onDismissRequest = { attach = false },
+        title = { Text("לשלוח תמונה") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                    attach = false
+                    val dir = java.io.File(ctx.cacheDir, "scan").also { it.mkdirs() }
+                    camUri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", java.io.File(dir, "chat_${System.currentTimeMillis()}.jpg"))
+                    takePhoto.launch(camUri!!)
+                }) { Text("📷 לצלם עכשיו") }
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                    attach = false
+                    pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text("🖼 מהגלריה") }
+                if (text.isNotBlank()) Text("מה שכתבת יישלח מתחת לתמונה.", fontSize = 12.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { attach = false }) { Text("ביטול") } }
+    )
     if (calling) IntercomDialog(members) { calling = false }
     menuFor?.let { m ->
         val mine = FamilyChat.isMine(ctx, m)
@@ -264,7 +310,11 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                     else -> ""
                 }
                 if (head.isNotBlank()) Text(head, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (task) fg else MaterialTheme.colorScheme.primary)
-                if (m.isVoice) {
+                if (m.photoId.isNotBlank()) {
+                    PhotoView(m.photoId)
+                    if (m.text != "📷 תמונה") Text(m.text, color = fg, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+                else if (m.isVoice) {
                     // An emergency recording: who said it (it may have been uploaded by another phone).
                     if (m.sos != null) Text(m.text, fontSize = 12.sp, color = fg)
                     VoiceRow(m.voiceId, m.voiceSec, MaterialTheme.colorScheme.primary)

@@ -313,6 +313,11 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   (older apps, push, TV show the text). `VoiceRow` plays one clip at a time (cached as `voice_<id>.m4a`); call bubbles
   with a `voiceId` get the same player. Voice messages cannot be edited; deleting also tries to delete the clip.
   Phone calls cannot be recorded by an app (Android 10+ blocks call audio; Play bans the Accessibility workaround).
+- Photos (`Photos.kt`): 📷 in the chat input → take a photo (TakePicture, FileProvider `scan/`) or the photo picker.
+  `Photos.shrink` (upright by EXIF, ≤1600 px, JPEG quality stepped down to ≤600 KB) → `FamilyChat.sendPhoto` writes
+  `voice/{id}` with mime image/jpeg (same collection and rule as voice: no rules change) + a `msg` with `photoId`
+  (text = caption or "📷 תמונה"). `PhotoView` in the bubble (cached `photo_<id>.jpg`), tap = full screen. Online only;
+  no video (no file storage on the free plan; a 1 MB document can't hold one).
 - `voice/{id}`: base64 AAC clip of a call (≤15 s) or a voice message (≤2 min). `devices/{uid}`: FCM token. `config/push`: script URL.
 - `families/_pairing/codes/{6 digits}`: TV pairing (TV writes {uid, createdAt}; an admin's phone adds
   {family, secure, by} and creates `access/{tvUid}` as a viewer named "📺 מסך משפחתי").
