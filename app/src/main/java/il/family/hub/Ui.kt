@@ -88,7 +88,7 @@ fun HubApp() {
     if (sosOpen) EmergencyScreen { sosOpen = false }
     // A viewer has no vouchers or deliveries: send them back to the today tab if one was selected.
     if (!money && (tab == 3 || tab == 4)) tab = 0
-    BackHandler(enabled = tab != 0) { if (tab == 4) { tab = 1; weekMode = 2 } else tab = 0 }
+    BackHandler(enabled = tab != 0) { tab = 0 }
     val chatMsgs by FamilyChat.messages.collectAsState()
     LaunchedEffect(chatMsgs) { Sos.fromChat(ctx, chatMsgs) }
     val chatRead by FamilyChat.readAt.collectAsState()
@@ -133,12 +133,8 @@ fun HubApp() {
                     icon = { Icon(Icons.Rounded.Home, contentDescription = null) }, label = { Text("היום") }
                 )
                 NavigationBarItem(
-                    selected = tab == 1 || tab == 4, onClick = { tab = 1 }, colors = navColors,
-                    icon = {
-                        BadgedBox(badge = { if (waitingCount > 0 && money) Badge { Text("$waitingCount") } }) {
-                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
-                        }
-                    }, label = { Text("לוז") }
+                    selected = tab == 1, onClick = { tab = 1 }, colors = navColors,
+                    icon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null) }, label = { Text("לוז") }
                 )
                 NavigationBarItem(
                     selected = tab == 2, onClick = { tab = 2 }, colors = navColors,
@@ -153,7 +149,16 @@ fun HubApp() {
                     selected = tab == 3, onClick = { tab = 3 }, colors = navColors,
                     icon = { Icon(Icons.Rounded.ConfirmationNumber, contentDescription = null) }, label = { Text("שוברים") }
                 )
-                // Parcels to collect are tasks now (schedule → משימות); the full list opens from there.
+                // Parcels have their own tab again (owner); the ones to collect also show among the tasks.
+                if (money) NavigationBarItem(
+                    selected = tab == 4, onClick = { tab = 4 }, colors = navColors,
+                    icon = {
+                        BadgedBox(badge = { if (waitingCount > 0) Badge { Text("$waitingCount") } }) {
+                            Icon(Icons.Rounded.LocalShipping, contentDescription = null)
+                        }
+                    },
+                    label = { Text("משלוחים") }
+                )
             }
         },
         floatingActionButton = {

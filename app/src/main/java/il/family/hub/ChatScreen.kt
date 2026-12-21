@@ -287,6 +287,8 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
     val mine = m.from.trim().equals(me.trim(), true)
     val task = m.isTask
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+      // Reactions sit on the bubble's lower edge, as in WhatsApp (room is left under the bubble for them).
+      Box(Modifier.padding(bottom = if (m.reactions.isNotEmpty()) 16.dp else 0.dp)) {
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = when {
@@ -332,28 +334,32 @@ private fun Bubble(m: ChatMsg, me: String, onMakeTask: () -> Unit) {
                     }
                 }
                 val acks by Sos.acks.collectAsState()
-                ReactionsLine(m)
                 Text((if (m.via == "agent") "🤖 דרך סוכן AI · " else if (m.via == "mesh") (if (mine) "📡 בלי קליטה · " + deliveryLine(acks[m.id].orEmpty()) + " · " else "📡 נשלח בלי קליטה · ") else "") + timeOf(m.at) + if (m.editedAt > 0) " · נערך" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        ReactionsBadge(m, Modifier.align(Alignment.BottomStart).offset(x = 10.dp, y = 12.dp))
+      }
     }
 }
 
 val REACTIONS = listOf("❤️", "👍", "😂", "😮", "🙏", "✅")
 
-/** "❤️ 2 · 👍" under a message; a tap says who reacted. */
+/** "❤️ 2 👍" in a small pill on the bubble's edge; a tap says who reacted. */
 @Composable
-private fun ReactionsLine(m: ChatMsg) {
+private fun ReactionsBadge(m: ChatMsg, modifier: Modifier) {
     if (m.reactions.isEmpty()) return
     val ctx = LocalContext.current
     val groups = m.reactions.entries.groupBy({ it.value }, { it.key }).entries.sortedByDescending { it.value.size }
-    Text(
-        groups.joinToString("  ") { (e, who) -> if (who.size > 1) "$e ${who.size}" else e },
-        fontSize = 15.sp,
-        modifier = Modifier.padding(top = 2.dp).clickable {
-            toast(ctx, groups.joinToString(" · ") { (e, who) -> e + " " + who.joinToString(", ") })
-        }
-    )
+    Surface(
+        shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.background),
+        modifier = modifier.clickable { toast(ctx, groups.joinToString(" · ") { (e, who) -> e + " " + who.joinToString(", ") }) }
+    ) {
+        Text(
+            groups.joinToString(" ") { (e, who) -> if (who.size > 1) "$e${who.size}" else e },
+            fontSize = 14.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+        )
+    }
 }
 
 /** Create a task: what, for whom (specific people, or whoever takes it first), and by when. */

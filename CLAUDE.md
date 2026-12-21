@@ -283,7 +283,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   mine, open (✋ anyone takes), parcels to collect (`ParcelCard`, "✓ נאסף"; "כל החבילות" opens the hidden tab 4), with
   others (not for a child), repeating ("משימות קבועות" = the old chores; the word "מטלות" is gone). "משימה חדשה" asks:
   once (chat task via `TaskDialog`) or repeating (`ChoreDialog`). A parent may mark any task done.
-- The bottom bar has no deliveries tab any more (parcels are tasks; the schedule icon shows the waiting count).
+- The deliveries tab stays in the bottom bar (owner went back on removing it); parcels to collect also show among the tasks.
 - Rota: a repeating task's `assignee` may hold several names ("a,b,c"); `turnOf` (sched/Chores.kt) picks whose turn it
   is per occurrence from a fixed start, so every phone agrees. No schema change.
 - Home starts with "המשימות שלי" (mine + open). Home widget lists up to 3 of my/open tasks and 2 of my repeating ones.
@@ -309,7 +309,8 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   `text` + `editedAt` ("נערך"); the rules allow only the writer to change exactly those two fields.
 - Reactions: `reactions {person: emoji}` on a chat doc (one per person; the same emoji again removes it), row of
   `REACTIONS` at the top of the long-press menu, `ReactionsLine` under the bubble (tap = who). Rules: `reactions` added
-  to the fields any member may update. No push for a reaction.
+  to the fields any member may update. No push for a reaction. Shown as a small pill on the bubble's lower edge
+  (`ReactionsBadge`, like WhatsApp), not as a line inside it.
 - Voice messages (`Voice.kt`): with an empty text box the send button is 🎤; tap to record (`VoiceRecordBar`, up to
   2 min at 24 kb/s ≈ 480 KB base64, under the 1 MB document limit; no Cloud Storage on Spark), ➤ sends, ✖ discards.
   `FamilyChat.sendVoice` writes `voice/{id}` then a `msg` with `voiceId`, `voiceSec` and text "🎤 הודעה קולית (m:ss)"
