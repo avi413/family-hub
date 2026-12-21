@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -173,6 +175,8 @@ class UpdateReceiver : BroadcastReceiver() {
                 val confirm = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // The open screen launches it (an activity may always start one; a receiver often may not).
+                    UpdateState.confirm = confirm
                     // Android may quietly block opening the install window from the background (the person saw the
                     // download finish and then nothing): a notification to tap always works.
                     try {
@@ -187,8 +191,9 @@ class UpdateReceiver : BroadcastReceiver() {
                     try { c.startActivity(confirm) } catch (_: Exception) { }
                 }
             }
-            PackageInstaller.STATUS_SUCCESS -> {}
+            PackageInstaller.STATUS_SUCCESS -> UpdateState.confirm = null
             else -> {
+                UpdateState.confirm = null
                 val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
                 val why = when (st) {
                     PackageInstaller.STATUS_FAILURE_BLOCKED -> "הטלפון חסם את ההתקנה. בסמסונג: הגדרות ← אבטחה ← חוסם אוטומטי (Auto Blocker) לכבות, ולנסות שוב."
@@ -205,10 +210,33 @@ class UpdateReceiver : BroadcastReceiver() {
 /** Newest build seen on GitHub when it is newer than this install (Compose state, so the cards update by themselves). */
 object UpdateState {
     var available by mutableStateOf<Int?>(null)
+    /** Android's "install?" screen for a downloaded update, waiting to be opened by a visible screen. */
+    var confirm by mutableStateOf<Intent?>(null)
 
     suspend fun refresh() {
         val l = Updater.latestBuild() ?: return
         available = if (l > Updater.current) l else null
+    }
+}
+
+/**
+ * Opens Android's install screen once the update has downloaded, from the open screen of the app (owner, Dec 2026:
+ * "the download finishes and nothing happens": Android blocks it when it comes from the background receiver).
+ * Waits until the screen is in front, so coming back to the app opens it too. Put once at the root of each activity.
+ */
+@Composable
+fun PendingInstall() {
+    val ctx = LocalContext.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            androidx.compose.runtime.snapshotFlow { UpdateState.confirm }.collect { i ->
+                if (i != null) {
+                    UpdateState.confirm = null
+                    try { ctx.startActivity(i) } catch (e: Exception) { toast(ctx, "לא נפתח מסך ההתקנה. לחצו על ההתראה \"העדכון ירד\" למעלה.") }
+                }
+            }
+        }
     }
 }
 

@@ -62,6 +62,7 @@ fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LON
 @Composable
 fun HubApp() {
     val ctx = LocalContext.current
+    PendingInstall()
     val db = remember { AppDb.get(ctx) }
     val deliveries by db.deliveries().all().collectAsState(initial = emptyList())
     val coupons by db.coupons().all().collectAsState(initial = emptyList())
