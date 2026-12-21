@@ -89,11 +89,22 @@ service cloud.firestore {
       }
 
       // Shared items: parents manage them; a child may only tick a pickup or record a use.
+      // Vouchers: parents see all; a child sees only what they added (ownerUid) or what a parent shared with them
+      // (viewers holds account ids, or '*' for the whole family). Only a parent changes who sees a voucher.
       match /coupons/{id} {
-        allow read: if seesMoney(f);
-        allow create, delete: if isParent(f);
+        allow read: if isParent(f) || (seesMoney(f) && (
+          resource.data.get('ownerUid', '') == request.auth.uid
+          || request.auth.uid in resource.data.get('viewers', [])
+          || '*' in resource.data.get('viewers', [])));
+        allow create: if isParent(f)
+          || (seesMoney(f) && request.resource.data.get('ownerUid', '') == request.auth.uid
+              && request.resource.data.get('viewers', []).size() == 0);
+        allow delete: if isParent(f) || (seesMoney(f) && resource.data.get('ownerUid', '') == request.auth.uid);
         allow update: if isParent(f)
+          || (seesMoney(f) && resource.data.get('ownerUid', '') == request.auth.uid
+              && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['viewers', 'ownerUid']))
           || (isMember(f) && myRole(f) == 'child'
+              && (request.auth.uid in resource.data.get('viewers', []) || '*' in resource.data.get('viewers', []))
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['remaining', 'used', 'uses', 'log', 'updatedAt']));
       }
       match /deliveries/{id} {

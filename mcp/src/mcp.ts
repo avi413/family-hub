@@ -375,7 +375,19 @@ const TOOLS: Tool[] = [
       additionalProperties: false,
     },
     run: async (c, a) => {
-      const docs = await c.store.list("coupons");
+      // A parent sees every voucher; anyone else only their own and the ones a parent shared with them
+      // (the security rules refuse a child's query for the whole list).
+      let docs;
+      if (canEdit(c.props.role)) docs = await c.store.list("coupons");
+      else {
+        const lists = await Promise.all([
+          c.store.where("coupons", "ownerUid", "EQUAL", c.props.uid),
+          c.store.where("coupons", "viewers", "ARRAY_CONTAINS", c.props.uid),
+          c.store.where("coupons", "viewers", "ARRAY_CONTAINS", "*"),
+        ]);
+        const seen = new Set<string>();
+        docs = lists.flat().filter((d) => !seen.has(d.id) && !!seen.add(d.id));
+      }
       const q = str(a.store).trim().toLowerCase();
       const now = Date.now();
       const open = docs.filter((d) => !d.data.deleted && !d.data.used)

@@ -154,6 +154,15 @@ export class Store {
     return out;
   }
 
+  /** Documents of a collection where one field equals a value, or an array field contains it. */
+  async where(col: string, field: string, op: "EQUAL" | "ARRAY_CONTAINS", value: string): Promise<Doc[]> {
+    const j = await this.call(`${this.base}:runQuery`, {
+      method: "POST",
+      body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], where: { fieldFilter: { field: { fieldPath: field }, op, value: { stringValue: value } } } } }),
+    });
+    return (Array.isArray(j) ? j : []).filter((x: any) => x.document).map((x: any) => toDoc(x.document));
+  }
+
   /** The newest [limit] documents of a collection by a numeric field (single-field index, no composite needed). */
   async newest(col: string, field: string, limit: number): Promise<Doc[]> {
     const j = await this.call(`${this.base}:runQuery`, {

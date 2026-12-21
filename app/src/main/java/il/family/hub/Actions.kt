@@ -67,6 +67,14 @@ object Actions {
         updateWidgets(ctx)
     }
 
+    /** A parent chooses who else sees a voucher (account ids, or [il.family.hub.data.ALL_VIEWERS]). */
+    suspend fun setViewers(ctx: Context, c: Coupon, ids: List<String>, label: String) {
+        val updated = c.copy(viewers = ids.joinToString(","), updatedAt = System.currentTimeMillis())
+            .logged(Sync.deviceName(ctx), "מי רואה: $label")
+        AppDb.get(ctx).coupons().update(updated)
+        Sync.pushCoupon(ctx, updated)
+    }
+
     suspend fun setBarcode(ctx: Context, c: Coupon, text: String, format: String) {
         val updated = c.copy(barcode = text, barcodeFormat = format, updatedAt = System.currentTimeMillis())
             .logged(Sync.deviceName(ctx), "נוסף ברקוד")
@@ -82,7 +90,8 @@ object Actions {
         val c = Coupon(
             store = store, code = code, initialAmount = amount, remaining = amount, expiry = expiry, rawText = raw,
             hash = il.family.hub.parse.SmsParser.hash("voucher|" + (code?.takeIf { it.isNotBlank() } ?: raw)),
-            createdAt = now, updatedAt = now, owner = Sync.deviceName(ctx), barcode = barcode, barcodeFormat = format, note = note
+            createdAt = now, updatedAt = now, owner = Sync.deviceName(ctx), barcode = barcode, barcodeFormat = format, note = note,
+            ownerUid = (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: "")
         ).logged(Sync.deviceName(ctx), "נוסף מתמונה" + (amount?.let { " (${fmtMoney(it)})" } ?: ""), now)
         val id = AppDb.get(ctx).coupons().insert(c)
         if (id == -1L) return false
@@ -152,7 +161,7 @@ object Actions {
         return base.copy(
             id = 0, code = code, hash = il.family.hub.parse.SmsParser.hash(base.rawText + "#" + code),
             remaining = base.initialAmount, used = false, barcode = null, barcodeFormat = null, log = "",
-            createdAt = now, updatedAt = now, lastNotified = 0, owner = Sync.deviceName(ctx)
+            createdAt = now, updatedAt = now, lastNotified = 0, owner = Sync.deviceName(ctx), ownerUid = (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: ""), viewers = ""
         ).logged(Sync.deviceName(ctx), how)
     }
 

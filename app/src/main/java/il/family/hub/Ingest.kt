@@ -131,7 +131,8 @@ object Ingest {
                 expiry = p.expiry, rawText = text,
                 // One message with several codes becomes several vouchers, each with its own identity.
                 hash = if (codes.size > 1) SmsParser.hash(body + "#" + code) else hash,
-                createdAt = at, updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx), note = p.note
+                createdAt = at, updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx), note = p.note,
+                ownerUid = (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: "")
             ).logged(Sync.deviceName(ctx), how + (p.amount?.let { " (${fmtMoney(it)})" } ?: ""))
             // The same voucher number is the same voucher, however the message around it was worded.
             val existing = code?.takeIf { it.isNotBlank() }?.let { c -> db.coupons().everything().firstOrNull { it.code == c } }

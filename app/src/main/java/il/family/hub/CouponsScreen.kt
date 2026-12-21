@@ -32,6 +32,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import il.family.hub.data.ALL_VIEWERS
+import il.family.hub.data.viewerList
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -305,6 +310,7 @@ fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit, onUndo:
                     Spacer(Modifier.height(8.dp))
                     Text("התקבל אצל ${c.owner}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
+                ViewersRow(c)
                 val entries = remember(c.log) { c.logEntries() }
                 var showLog by remember { mutableStateOf(false) }
                 if (entries.isNotEmpty() || onEdit != null) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -320,6 +326,62 @@ fun CouponCard(c: Coupon, uses: List<CouponUse>, onUseClick: () -> Unit, onUndo:
                 }
             }
         }
+    }
+}
+
+/**
+ * Who sees this voucher (owner, Dec 2026): parents always, and whoever added it; a parent may share it with more
+ * people (children) or with the whole family. Shown to parents in a family with accounts.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ViewersRow(c: Coupon) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val role by Access.role.collectAsState()
+    if (!Access.secure(ctx) || !role.canEdit()) return
+    var people by remember { mutableStateOf<List<Person>>(emptyList()) }
+    LaunchedEffect(Unit) { people = Access.people(ctx).filter { !it.role.canEdit() && it.role.canSeeMoney() } }
+    var open by remember { mutableStateOf(false) }
+    val ids = c.viewerList()
+    val label = when {
+        ALL_VIEWERS in ids -> "כל המשפחה"
+        else -> (listOf("הורים") + listOfNotNull(c.owner.takeIf { it.isNotBlank() && c.ownerUid.isNotBlank() && people.any { p -> p.uid == c.ownerUid } }) +
+            ids.mapNotNull { id -> people.firstOrNull { it.uid == id }?.name }).distinct().joinToString(", ")
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("👁 רואים: $label", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        TextButton(onClick = { open = true }) { Text("מי רואה?") }
+    }
+    if (open) {
+        var all by remember { mutableStateOf(ALL_VIEWERS in ids) }
+        var chosen by remember { mutableStateOf(ids.filter { it != ALL_VIEWERS }.toSet()) }
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text("מי רואה את השובר?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("הורים תמיד רואים. מי שהוסיף את השובר רואה אותו גם כן.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FilterChip(selected = all, onClick = { all = !all }, label = { Text("כל המשפחה") })
+                    if (!all) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (p in people) FilterChip(
+                            selected = p.uid in chosen || p.uid == c.ownerUid, enabled = p.uid != c.ownerUid,
+                            onClick = { chosen = if (p.uid in chosen) chosen - p.uid else chosen + p.uid },
+                            label = { Text(p.name) }
+                        )
+                    }
+                    if (people.isEmpty()) Text("אין עדיין ילדים עם חשבון במשפחה.", fontSize = 13.sp)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    open = false
+                    val list = if (all) listOf(ALL_VIEWERS) else chosen.toList()
+                    val names = if (all) "כל המשפחה" else (listOf("הורים") + people.filter { it.uid in chosen }.map { it.name }).joinToString(", ")
+                    bgScope.launch { Actions.setViewers(ctx, c, list, names) }
+                }) { Text("שמירה") }
+            },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("ביטול") } }
+        )
     }
 }
 

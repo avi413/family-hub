@@ -36,8 +36,23 @@ data class Coupon(
     /** Extra details printed with the code, for example the card's expiry and CVV. */
     val note: String = "",
     /** History of the voucher, one line per event: time, who, what (tab separated). Shared with the family. */
-    val log: String = ""
+    val log: String = "",
+    /**
+     * Who else sees it besides the parents and whoever added it (owner, Dec 2026): account ids separated by commas,
+     * or [ALL_VIEWERS] for the whole family. Empty = parents and the adder only. Only a parent changes it.
+     */
+    val viewers: String = "",
+    /** The account that added it (it always sees it). "" for vouchers from before. */
+    val ownerUid: String = ""
 )
+
+const val ALL_VIEWERS = "*"
+
+fun Coupon.viewerList(): List<String> = viewers.split(',').map { it.trim() }.filter { it.isNotBlank() }
+
+/** Parents see every voucher; anyone else only what they added or what a parent shared with them (by account id). */
+fun Coupon.visibleTo(parent: Boolean, myUid: String): Boolean =
+    parent || (myUid.isNotBlank() && (ownerUid == myUid || viewerList().any { it == ALL_VIEWERS || it == myUid }))
 
 fun Coupon.logged(who: String, text: String, at: Long = System.currentTimeMillis()): Coupon =
     copy(log = (if (log.isBlank()) "" else log + "\n") + "$at\t${who.replace('\t', ' ')}\t${text.replace('\n', ' ').replace('\t', ' ')}")
@@ -361,7 +376,7 @@ interface BirthdayDao {
     suspend fun delete(b: Birthday)
 }
 
-@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class, Chore::class, ChoreItem::class, Birthday::class], version = 8, exportSchema = false)
+@Database(entities = [Coupon::class, CouponUse::class, Delivery::class, Activity::class, Session::class, Member::class, Chore::class, ChoreItem::class, Birthday::class], version = 9, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun coupons(): CouponDao
     abstract fun deliveries(): DeliveryDao

@@ -30,7 +30,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`.
 - **Every release goes through a pull request (owner's rule, Dec 2026). Never push to `main` directly.**
   1. Work and commit on the `claude/...` branch.
   2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
@@ -323,11 +323,20 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   `sched/Stats.kt` `weekStats` (classes per child, rides per driver, rides without a driver, clashes) + places
   without an address.
 
-## Data model (Firestore `families/{code}/…`, mirrored to Room v8)
+## Data model (Firestore `families/{code}/…`, mirrored to Room v9)
 - `access/{uid}` {role, name, joinedAt, device?}: roles `admin | parent | child | viewer` (`Role` in `Access.kt`).
   canEdit = admin|parent; canSeeMoney = admin|parent|child. `invites/{code}`: one-time, 7 days.
 - `coupons`, `deliveries`: from `SmsParser`/AI; coupon `log` = tab-separated `time\twho\twhat` lines (history).
-  Children can see vouchers/deliveries and mark use/pickup only.
+  Children see deliveries and mark pickup/use only.
+- Who sees a voucher (owner, Dec 2026): parents see all; anyone else only what they added (`ownerUid`, set where a
+  voucher is created: `Actions.addVoucher`, `newFromMessage`, `Ingest`) and what a parent shared (`viewers` = account
+  ids or `ALL_VIEWERS` "*"; `Coupon.visibleTo`). A parent picks it on the voucher card ("👁 רואים … · מי רואה?",
+  `ViewersRow`, people from `Access.people`, log line). A child's phone listens with three queries (`couponQueries`:
+  ownerUid ==, viewers contains uid, contains "*"; a removed result is re-read, else deleted locally); every list is
+  also filtered on the phone (`Sync.visibleCoupons`: Ui, widgets, expiry reminders) for families without the rules.
+  `pushCoupon` writes `viewers`/`ownerUid` only when set. Rules: read/create/delete/update by these fields (a child
+  may create its own voucher with no viewers). MCP `list_vouchers` does the same three queries for a non-parent.
+  Room v9.
 - `activities` (kinds FIXED=0, FLEX=1, SCHOOL=2, VACATION=3), `sessions` (one-day overrides: driver, no rides),
   `members`, `chores`, `choreItems`, `birthdays`. Activity keys starting `g_` come from Google Calendar.
   - VACATION: `startMin/endMin` hold epoch days; `who` "" = everyone or comma-separated names; `note` flags
@@ -371,7 +380,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   people). Publishing earlier locks out phones still on the legacy family code.
 - Whenever the rules change, remind him to publish the new file again.
 - Open: the repo is public with `app/google-services.json` and `app/debug.keystore`. Proposed (not done): move to a
-  private repo + new signing key. Per-item "private" vouchers: not built.
+  private repo + new signing key. Per-voucher visibility: built (Dec 2026, see the data model).
 
 ## Code map (`app/src/main/java/il/family/hub/`)
 - Entry: `MainActivity` (phone UI; on a TV it redirects to `TvActivity`), `App.kt`, `Ui.kt` (tabs: 0 היום,
@@ -423,7 +432,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Calls: `CallRingService` rings (sound only when not silent/vibrate/DND). A parent's call (`fromRole` "parent" in
   the chat doc) plays its recording at once at ringer volume; any other call waits for "▶ להשמיע".
   `CallReplyReceiver` sends "אני בא/ה" / "עוד 5 דקות" from the notification.
-- `data/Db.kt`: Room entities/DAOs (version 8, destructive migration: Firestore is the source of truth).
+- `data/Db.kt`: Room entities/DAOs (version 9, destructive migration: Firestore is the source of truth).
 
 ## Known issues / next steps
 - TV pairing works (the code was shown with its halves swapped in RTL; fixed, and the phone also accepts a swapped code).

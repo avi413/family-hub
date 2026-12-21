@@ -67,7 +67,9 @@ fun HubApp() {
     PendingInstall()
     val db = remember { AppDb.get(ctx) }
     val deliveries by db.deliveries().all().collectAsState(initial = emptyList())
-    val coupons by db.coupons().all().collectAsState(initial = emptyList())
+    val allCoupons by db.coupons().all().collectAsState(initial = emptyList())
+    // Only the vouchers this person may see (a child: theirs and what a parent shared with them).
+    val coupons = remember(allCoupons) { Sync.visibleCoupons(ctx, allCoupons) }
     val uses by db.coupons().allUses().collectAsState(initial = emptyList())
     val activities by db.activities().all().collectAsState(initial = emptyList())
     val sessions by db.sessions().all().collectAsState(initial = emptyList())
