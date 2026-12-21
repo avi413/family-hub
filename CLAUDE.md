@@ -30,7 +30,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`, `InviteTest`.
 - **Every release goes through a pull request (owner's rule, Dec 2026). Never push to `main` directly.**
   1. Work and commit on the `claude/...` branch.
   2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
@@ -50,7 +50,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Do **not** move to Blaze: linking billing ends the free Gemini tier. `functions/` (Cloud Function `chatPush`) is
   an unused Blaze alternative.
 - **Instant push without Blaze**: a Google Apps Script web app (`push-script/Code.gs`, deployed by the owner from
-  his Google account). The app POSTs `{idToken, fam, id}` after writing a chat doc; the script reads
+  his Google account). The app POSTs `{fam, id}` after writing a chat doc; the script reads
   `chat/{id}` via the Firestore REST API, delivers only fresh messages (≤10 min) to all tokens in
   `families/{fam}/devices`, via FCM v1, and answers `devices N, to send N, sent N | first error …`.
   The script URL is stored in Firestore `families/{code}/config/push {url}` (Settings → push card), not in code.
@@ -322,6 +322,23 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   version vs `Updater.latestBuild`, notifications off, battery limits, errors), and the next 7 days from
   `sched/Stats.kt` `weekStats` (classes per child, rides per driver, rides without a driver, clashes) + places
   without an address.
+
+## Opening a family (owner, Dec 2026: friends open their own; generic and simple)
+- `WelcomeScreen.kt` (`Welcome.open/step`): shown by `HubApp` when the phone has no family (or from "החשבון שלי").
+  Google sign-in → new family (my name + who is at home → `createFamily`, members, "me") → invitations + town; or
+  "קיבלתי הזמנה" (paste the whole message, `inviteCode` in `sched/Invite.kt`) → linked to the member by the invited
+  name, else "מי משתמש בטלפון הזה?". "אחר כך" = use without a family (`welcome_skipped`).
+- `InviteDialog` adds the invited person to `members` and opens the share sheet at once.
+- `people/{uid} {family}` (own only): a new phone returns to its family after sign-in (`Access.restore`).
+- `Access.leave` wipes the family's data from the phone (Room, prefs), then `restartApp`: one family's data must never
+  be pushed into another. `Live.begin` starts all listeners after creating/joining.
+- Push for everyone: `app/push {url, ownerUid}` (first writer owns it; the app's owner taps "להפעיל גם למשפחות חדשות" in
+  the push card). A family with no `config/push` copies it there with `shared: true` (`Push.loadUrl`, a parent's phone).
+  No ID token is sent to the script any more (it never used it).
+- The shared-code (legacy) mode can no longer be started; `FamilyCard` shows only for a family still in it.
+- Technical cards (push script, agents, AI brief, App Check) are behind "הגדרות מתקדמות" in family management.
+- Limits for other families: free Firebase quotas are shared; Gemini needs each phone's App Check token added in the
+  console by the owner; TomTom key per family. The owner can see all data in the console (the welcome screen says so).
 
 ## Data model (Firestore `families/{code}/…`, mirrored to Room v9)
 - `access/{uid}` {role, name, joinedAt, device?}: roles `admin | parent | child | viewer` (`Role` in `Access.kt`).
