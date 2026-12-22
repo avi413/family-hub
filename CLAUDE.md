@@ -30,7 +30,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`, `InviteTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `TaskInfoTest`, `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`, `InviteTest`.
 - **Every release goes through a pull request (owner's rule, Dec 2026). Never push to `main` directly.**
   1. Work and commit on the `claude/...` branch.
   2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
@@ -300,6 +300,11 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   once (chat task via `TaskDialog`) or repeating (`ChoreDialog`). A parent may mark any task done.
 - The deliveries tab stays in the bottom bar (owner went back on removing it); parcels are NOT listed among the tasks
   (owner, Dec 2026: it showed twice).
+- Task details (Dec 2026): tapping a task card (tasks tab and Home) opens `TaskDetailDialog` (TaskDetail.kt): full text, notes,
+  who/when, 📍 place with a navigate button (`navigateTo`), a button per link found in the text/notes (`sched/TaskInfo.kt`
+  `taskLinks`: zoom/Meet/Teams get their own label), take/done, delete (writer or parent). The create dialog has an
+  optional "➕ מיקום, הערות וקישורים" part: chat doc fields `place` (≤200) and `notes` (≤1500), set at creation only
+  (the rules let the writer change just text/editedAt; no rules change). MCP `add_task` takes `place`/`notes`.
 - Rota: a repeating task's `assignee` may hold several names ("a,b,c"); `turnOf` (sched/Chores.kt) picks whose turn it
   is per occurrence from a fixed start, so every phone agrees. No schema change.
 - Home starts with "המשימות שלי" (mine + open). Home widget lists up to 3 of my/open tasks and 2 of my repeating ones.

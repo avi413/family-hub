@@ -210,19 +210,19 @@ private fun ChoreDialog(
 
 /** A one-time task: what, who has it, by when, and the one button that matters now. */
 @Composable
-private fun TaskCard(t: ChatMsg, me: String, parent: Boolean) {
+private fun TaskCard(t: ChatMsg, me: String, parent: Boolean, onOpen: () -> Unit) {
     val ctx = LocalContext.current
     Card(
-        Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        Modifier.fillMaxWidth().clickable(onClick = onOpen), shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(t.text, fontWeight = FontWeight.Bold, maxLines = 3)
+                Text(t.text, fontWeight = FontWeight.Bold, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 val late = t.dueAt in 1 until System.currentTimeMillis()
                 Text(
-                    taskState(t) + " · מ${t.from}", fontSize = 12.sp,
+                    taskState(t) + " · מ${t.from}" + taskMarks(t) + if (taskHasMore(t)) " · לפרטים ←" else "", fontSize = 12.sp,
                     color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -255,6 +255,7 @@ fun ChoresScreen(
     val kid = Access.secure(ctx) && role == Role.CHILD
     val othersT = if (kid) emptyList() else tasks.filter { !it.mine(me) && !it.open }
     var newKind by remember { mutableStateOf<String?>(null) }
+    var detailId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(showAdd) { if (showAdd) newKind = "ask" }
     var editOcc by remember { mutableStateOf<ChoreOcc?>(null) }
     var editChore by remember { mutableStateOf<Chore?>(null) }
@@ -274,7 +275,7 @@ fun ChoresScreen(
         fun section(title: String, list: List<ChatMsg>) {
             if (list.isEmpty()) return
             item(key = "h$title") { Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
-            items(list, key = { "t" + it.id }) { t -> TaskCard(t, me, role.canEdit()) }
+            items(list, key = { "t" + it.id }) { t -> TaskCard(t, me, role.canEdit()) { detailId = t.id } }
         }
         section("📌 שלי", mineT)
         section("✋ מחכות שמישהו ייקח", openT)
@@ -331,10 +332,14 @@ fun ChoresScreen(
         },
         confirmButton = { TextButton(onClick = { newKind = null; onAddDone() }) { Text("ביטול") } }
     )
-    if (newKind == "once") TaskDialog(members, me, "", onDismiss = { newKind = null; onAddDone() }) { body, to, due ->
+    detailId?.let { id ->
+        val t = msgs.firstOrNull { it.id == id }
+        if (t == null || t.done) detailId = null else TaskDetailDialog(t, me, role.canEdit()) { detailId = null }
+    }
+    if (newKind == "once") TaskDialog(members, me, "", onDismiss = { newKind = null; onAddDone() }) { body, to, due, place, notes ->
         newKind = null; onAddDone()
         bgScope.launch {
-            val ok = FamilyChat.send(ctx, body, kind = "task", to = to, dueAt = due)
+            val ok = FamilyChat.send(ctx, body, kind = "task", to = to, dueAt = due, extra = taskExtra(place, notes))
             kotlinx.coroutines.withContext(Dispatchers.Main) { toast(ctx, if (ok) "המשימה נשלחה לכולם" else "המשימה לא נשלחה. בדקו חיבור") }
         }
     }
