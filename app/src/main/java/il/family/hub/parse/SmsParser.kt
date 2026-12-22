@@ -41,7 +41,7 @@ object SmsParser {
         "זארה", "zara", "h&m", "איקאה", "ikea", "buyme", "ביי מי", "דרים קארד", "תו הזהב", "נופשונית",
         "דואר ישראל", "צ'יטה", "cheetah", "hfd", "בוקסיט", "boxit", "dhl", "fedex", "aliexpress",
         "amazon", "iherb", "temu", "shein", "שיין", "wolt", "וולט", "מקדונלדס", "ארומה", "קפה גרג", "גולברי",
-        "עזריאלי", "הום סנטר", "טרמינל x", "terminal x", "אושי אושי", "Love Card", "good pharm", "גוד פארם", "אופיס דיפו", "סטימצקי", "צומת ספרים", "Swish", "סוויש"
+        "עזריאלי", "הום סנטר", "טרמינל x", "terminal x", "אושי אושי", "Love Card", "good pharm", "גוד פארם", "אופיס דיפו", "פאפא ג'ונס", "papa john", "סטימצקי", "צומת ספרים", "Swish", "סוויש"
     )
 
     private val amountAfter = Regex("""(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:₪|ש"ח|ש״ח|שח|שקלים|שקל|NIS)""", RegexOption.IGNORE_CASE)
@@ -57,6 +57,8 @@ object SmsParser {
     private val trackingRe = Regex("""\b[A-Z]{2}\d{9}[A-Z]{2}\b""")
     private val brandRe = Regex("""(?:[לב]רשת(?:\s+ה?חנויות)?|[בל]אתר(?:\s+הסחר)?)\s+(.{2,40}?)\s+(?:הינו|הינם|הוא|בשווי|בסך)""")
     private val brandDashRe = Regex("""(?:בשווי|בסך)\s*\d[\d,.]*\s*(?:₪|ש"ח|ש״ח|שח)?\s*-\s*([^\n:]{2,40}?)\s+(?:הינו|הינם|הוא)""")
+    /** "הקוד למימוש ההטבה פאפא ג'ונס - 2 פיצות הינו": the business is the words before the dash. */
+    private val benefitRe = Regex("""למימוש ההטבה\s+([^\n\d₪:]{2,30}?)\s+-\s+\S""")
     private val longNumberRe = Regex("""\b(?!0)\d{8,20}(?:-\d{2,8})?\b""")
 
     /**
@@ -90,6 +92,14 @@ object SmsParser {
             c > d -> "coupon"
             else -> if (t.contains("איסוף")) "delivery" else "coupon"
         }
+    }
+
+    private val messageStart = Regex("""(?=תודה על רכישתך|איזה כיף שרכשת)""")
+
+    /** Several messages pasted together become one text each (a purchase confirmation starts a new message). */
+    fun splitMessages(raw: String): List<String> {
+        val parts = norm(raw).split(messageStart).map { it.trim() }.filter { it.length > 30 }
+        return if (parts.size > 1) parts else listOf(raw)
     }
 
     /** True when a voucher message was only partly understood: no code, no store, or a validity that was not read. */
@@ -140,6 +150,7 @@ object SmsParser {
         brandDashRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         val t = text.lowercase()
         knownNames.firstOrNull { t.contains(it.lowercase()) }?.let { return it }
+        benefitRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         giftRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         if (sender.any { it.isLetter() } && sender.trim() !in setOf("ידני", "שיתוף")) return sender.trim()
         val prefix = text.substringBefore(':', "").trim()
@@ -175,7 +186,7 @@ object SmsParser {
         // A list after one marker: "...is: A, B" or one code per line.
         listMarker.find(text)?.let { m ->
             for (line in text.substring(m.range.last + 1).lines().take(20)) {
-                val tokens = line.split(',', ' ', '\t').map { it.trim() }.filter { it.isNotEmpty() }
+                val tokens = line.split(',', ' ', '\t').map { it.trim().trimEnd('.', ';') }.filter { it.isNotEmpty() }
                 if (tokens.isEmpty()) continue
                 if (tokens.all { codeToken.matches(it) && it.any(Char::isDigit) }) out += tokens else break
             }

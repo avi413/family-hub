@@ -247,3 +247,25 @@ class SmsParserTest {
         assertTrue(p.note.contains("2860"))
     }
 }
+
+class PaisPlusPasteTest {
+    private val now = 1_800_000_000_000L
+    private val papa = "תודה על רכישתך באתר ההטבות פיס פלוס.\nהקוד למימוש ההטבה פאפא ג'ונס - 2 פיצות משפחתיות + 2 תוספות + מנה נלוות הינו: \n111111111-2222,\n333333333-4444.\nעל מנת לממש את ההטבה יש להזין את הקוד באתר.\nתוקף למימוש ההטבה: 22-12-2028.\nבכפוף לתקנון האתר ולתנאי ההטבה."
+    private val minene = "תודה על רכישתך באתר ההטבות פיס פלוס. הקודים למימוש ההטבה תו קנייה בשווי 100 ₪ לרשת חנויות מיננה MINENE הינם: \n5550000000001\n5550000000002\nעל מנת לממש את ההטבה יש להציג את הקוד בבית העסק.תוקף למימוש ההטבה: 22-12-2031 בכפוף לתנאי הרכישה."
+
+    @org.junit.Test fun codeEndingWithAPeriodIsKept() {
+        val p = SmsParser.parseCoupon("פיס פלוס", papa, now)
+        org.junit.Assert.assertEquals(listOf("111111111-2222", "333333333-4444"), p.codes)
+    }
+    @org.junit.Test fun businessBeforeTheDashIsTheStore() {
+        org.junit.Assert.assertEquals("פאפא ג'ונס", SmsParser.parseCoupon("פיס פלוס", papa, now).store)
+    }
+    @org.junit.Test fun twoMessagesPastedTogetherAreSplit() {
+        val parts = SmsParser.splitMessages(papa + "\n\nוגם " + minene)
+        org.junit.Assert.assertEquals(2, parts.size)
+        val m = SmsParser.parseCoupon("ידני", parts[1], now)
+        org.junit.Assert.assertEquals(listOf("5550000000001", "5550000000002"), m.codes)
+        org.junit.Assert.assertEquals(100.0, m.amount!!, 0.0)
+    }
+    @org.junit.Test fun oneMessageIsNotSplit() = org.junit.Assert.assertEquals(1, SmsParser.splitMessages(papa).size)
+}

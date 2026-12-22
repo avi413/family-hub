@@ -80,6 +80,14 @@ object Ingest {
         force: String? = null,
         allowAi: Boolean = false
     ): Result {
+        // Two or more messages pasted or shared together are read one by one.
+        if (force != "delivery") {
+            val parts = SmsParser.splitMessages(body)
+            if (parts.size > 1) {
+                val all = parts.map { handle(ctx, sender, it, at, notify, force, allowAi) }
+                return listOf(Result.COUPON, Result.UPDATED, Result.DELIVERY, Result.DUPLICATE, Result.IGNORED).first { it in all }
+            }
+        }
         // An emergency SMS is believed only from a family phone (or a text shared by hand): anyone can fake the format.
         il.family.hub.sched.sosFromSms(body, at)?.let {
             Sos.load(ctx)
