@@ -293,11 +293,11 @@ fun ChatScreen(members: List<Member>) {
         )
     }
     taskFrom?.let { initial ->
-        TaskDialog(members, me, initial, onDismiss = { taskFrom = null }) { body, to, due ->
+        TaskDialog(members, me, initial, onDismiss = { taskFrom = null }) { body, to, due, place, notes ->
             taskFrom = null
             text = ""
             bgScope.launch {
-                val ok = FamilyChat.send(ctx, body, kind = "task", to = to, dueAt = due)
+                val ok = FamilyChat.send(ctx, body, kind = "task", to = to, dueAt = due, extra = taskExtra(place, notes))
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { toast(ctx, if (ok) "המשימה נשלחה" else "המשימה לא נשלחה. בדקו חיבור") }
             }
         }
@@ -428,11 +428,18 @@ private fun ReactionsBadge(m: ChatMsg, modifier: Modifier) {
     }
 }
 
+/** The optional place and notes of a new task, as extra fields of its chat doc. */
+fun taskExtra(place: String, notes: String): Map<String, Any> =
+    buildMap { if (place.isNotBlank()) put("place", place.trim().take(200)); if (notes.isNotBlank()) put("notes", notes.trim().take(1500)) }
+
 /** Create a task: what, for whom (specific people, or whoever takes it first), and by when. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TaskDialog(members: List<Member>, me: String, initial: String, onDismiss: () -> Unit, onSend: (String, List<String>, Long) -> Unit) {
+fun TaskDialog(members: List<Member>, me: String, initial: String, onDismiss: () -> Unit, onSend: (String, List<String>, Long, String, String) -> Unit) {
     val ctx = LocalContext.current
+    var place by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var more by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf(initial) }
     var chosen by remember { mutableStateOf(setOf<String>()) }
     var dueMin by remember { mutableStateOf<Int?>(null) }
@@ -469,6 +476,17 @@ fun TaskDialog(members: List<Member>, me: String, initial: String, onDismiss: ()
                         label = { Text(dueMin?.takeIf { it !in listOf(13 * 60, 16 * 60, 19 * 60) }?.let { "בשעה ${hm(it)}" } ?: "שעה אחרת…") }
                     )
                 }
+                if (!more) TextButton(onClick = { more = true }, contentPadding = PaddingValues(0.dp)) { Text("➕ מיקום, הערות וקישורים") }
+                else {
+                    OutlinedTextField(
+                        value = place, onValueChange = { place = it.take(200) }, label = { Text("📍 מיקום (כתובת, לניווט)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                    )
+                    OutlinedTextField(
+                        value = notes, onValueChange = { notes = it.take(1500) }, label = { Text("📝 הערות, קישור לזום או לאתר") },
+                        modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, minLines = 2, maxLines = 6
+                    )
+                }
                 Text(
                     if (chosen.isEmpty()) "כולם יקבלו התראה, ומי שלוחץ \"אני לוקח\" מקבל את המשימה." else "רק מי שבחרתם יקבל התראה. כולם יראו בצ'אט מתי זה בוצע.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -482,7 +500,7 @@ fun TaskDialog(members: List<Member>, me: String, initial: String, onDismiss: ()
                     val day = LocalDate.now().plusDays(if (m <= nowMin) 1 else 0)
                     day.atTime(m / 60, m % 60).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                 } ?: 0L
-                onSend(body.trim(), chosen.toList(), due)
+                onSend(body.trim(), chosen.toList(), due, place.trim(), notes.trim())
             }) { Text("שליחה") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }

@@ -139,6 +139,11 @@ fun HomeScreen(
     val wx by WeatherRepo.wx.collectAsState()
     val leaves by Routes.leaves.collectAsState()
     LaunchedEffect(day, board.rides, nowMin / 10) { if (canEdit) Routes.refresh(ctx, day, board.rides, if (offset == 0) nowMin else -1) }
+    var taskOpen by remember { mutableStateOf<String?>(null) }
+    taskOpen?.let { id ->
+        val t = chat.firstOrNull { it.id == id }
+        if (t == null || t.done) taskOpen = null else TaskDetailDialog(t, myName, canEdit) { taskOpen = null }
+    }
     val allTasks = chat.filter { it.kind == "task" && !it.done }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }
     // A child sees only their own day: where they are, their rides, their tasks (and tasks anyone can take).
     // If this phone is not linked to a family member, everything shows as before.
@@ -238,14 +243,14 @@ fun HomeScreen(
             }
             items(myTasks, key = { "t" + it.id }) { t ->
                 Card(
-                    Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                    Modifier.fillMaxWidth().clickable { taskOpen = t.id }, shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(t.text, fontWeight = FontWeight.Bold, maxLines = 2)
-                            Text(taskState(t) + " · מ${t.from}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(t.text, fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(taskState(t) + " · מ${t.from}" + taskMarks(t) + if (taskHasMore(t)) " · לפרטים ←" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (t.open) FilledTonalButton(
                             onClick = { bgScope.launch { FamilyChat.claim(ctx, t.id) } },

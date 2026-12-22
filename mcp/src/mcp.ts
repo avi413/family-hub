@@ -197,6 +197,8 @@ const TOOLS: Tool[] = [
           str(d.data.claimedBy) ? `אצל: ${str(d.data.claimedBy)}` : "",
           num(d.data.dueAt) > 0 ? `עד: ${showTime(num(d.data.dueAt))}` : "",
           str(d.data.doneBy) ? `✓ בוצע ע"י ${str(d.data.doneBy)}` : "",
+          str(d.data.place) ? `מיקום: ${str(d.data.place)}` : "",
+          str(d.data.notes) ? `הערות: ${str(d.data.notes)}` : "",
           `מאת: ${str(d.data.from)}`,
         ];
         return "- " + parts.filter(Boolean).join(" · ");
@@ -212,6 +214,8 @@ const TOOLS: Tool[] = [
         text: { type: "string", description: "What to do, in Hebrew, short" },
         assignees: { type: "array", items: { type: "string" }, description: "Exact first names (from get_family); empty = whoever takes it" },
         due: { type: "string", description: "Optional deadline, Israel time: YYYY-MM-DD HH:MM" },
+        place: { type: "string", description: "Optional address or place name; the app shows a navigate button" },
+        notes: { type: "string", description: "Optional longer details, links (Zoom, sites). Shown when the task is opened; keep the title in text short" },
       },
       required: ["text"],
       additionalProperties: false,
@@ -231,6 +235,8 @@ const TOOLS: Tool[] = [
       await c.store.create("chat", id, {
         text, from: c.props.name, at: Date.now(), kind: "task", to, acks: {}, claimedBy: "", doneBy: "", dueAt,
         fromUid: c.props.uid, via: "agent",
+        ...(str(a.place).trim() ? { place: str(a.place).trim().slice(0, 200) } : {}),
+        ...(str(a.notes).trim() ? { notes: str(a.notes).trim().slice(0, 1500) } : {}),
       });
       c.wait(push(c, id));
       return `✓ נוספה משימה: "${text}"${to.length ? ` ל${to.join(", ")}` : " (פתוחה לכולם)"}${dueAt ? ` עד ${showTime(dueAt)}` : ""}. מזהה: ${id}`;

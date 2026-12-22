@@ -61,7 +61,10 @@ data class ChatMsg(
     /** A reply: the message it answers (id), its writer and the start of its text, shown as a quote. */
     val replyTo: String = "",
     val replyFrom: String = "",
-    val replyText: String = ""
+    val replyText: String = "",
+    /** A task's place (an address to navigate to) and longer notes; set when it is created. */
+    val place: String = "",
+    val notes: String = ""
 ) {
     /** True when the text tags this person with @name. */
     fun mentions(name: String) = name.isNotBlank() && mentionNames(text).any { same(it, name) }
@@ -104,7 +107,8 @@ object FamilyChat {
             m["voiceId"] as? String ?: "", (m["voiceSec"] as? Number)?.toInt() ?: 0, m["via"] as? String ?: "",
             (m["reactions"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }?.toMap() ?: emptyMap(),
             m["photoId"] as? String ?: "",
-            m["replyTo"] as? String ?: "", m["replyFrom"] as? String ?: "", m["replyText"] as? String ?: ""
+            m["replyTo"] as? String ?: "", m["replyFrom"] as? String ?: "", m["replyText"] as? String ?: "",
+            m["place"] as? String ?: "", m["notes"] as? String ?: ""
         )
     }
 
