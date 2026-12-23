@@ -98,6 +98,10 @@ object Photos {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
+    /** The raw bytes of an attachment in voice/{id}. */
+    suspend fun blob(fam: com.google.firebase.firestore.DocumentReference, id: String): ByteArray? =
+        fam.collection("voice").document(id).get().await().getString("data")?.let { Base64.decode(it, Base64.DEFAULT) }
+
     fun bitmap(f: File, maxSide: Int): ImageBitmap? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, bounds)

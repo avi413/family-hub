@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     /** Text shared to the app ("Share" menu, or an automation app sending ACTION_SEND text/plain). */
     private fun handleShare(intent: Intent?) {
         intent?.getIntExtra("tab", -1)?.takeIf { it >= 0 }?.let { Nav.tab = it }
+        intent?.getStringExtra("task")?.takeIf { it.isNotBlank() }?.let { Nav.task = it }
         if (intent?.action == "il.family.hub.SOS") Nav.tab = 99
         if (intent?.action != Intent.ACTION_SEND) return
         val ctx = applicationContext

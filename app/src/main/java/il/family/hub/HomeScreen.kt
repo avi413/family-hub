@@ -155,9 +155,21 @@ fun HomeScreen(
 
     val waiting = deliveries.filter { !it.collected }
     val active = coupons.filter { !it.used && !couponExpired(it) }
-    val urgentDeliveries = waiting.filter { d -> (d.deadline != null && d.deadline - nowMs < 3 * DAY_MS) || nowMs - d.createdAt > 2 * DAY_MS }
-    val expiring = active.filter { it.expiry != null && it.expiry - nowMs < 14 * DAY_MS }.sortedBy { it.expiry }
+    val urgentDeliveries = if (!FamilyConfig.shows(Feature.DELIVERIES)) emptyList() else waiting.filter { d -> (d.deadline != null && d.deadline - nowMs < 3 * DAY_MS) || nowMs - d.createdAt > 2 * DAY_MS }
+    val expiring = if (!FamilyConfig.shows(Feature.VOUCHERS)) emptyList() else active.filter { it.expiry != null && it.expiry - nowMs < 14 * DAY_MS }.sortedBy { it.expiry }
     val dayChores = remember(day, chores, choreItems) { choreOccurrences(chores, choreItems, day, day) }
+
+    // My habits and how much of my day is done.
+    LaunchedEffect(Unit) { FamilyConfig.load(ctx); MyDay.load(ctx) }
+    val off by FamilyConfig.off.collectAsState()
+    val habits by FamilyConfig.habits.collectAsState()
+    val finished by MyDay.doneIds.collectAsState()
+    val myself = me ?: myName
+    val itemByKey = remember(choreItems) { choreItems.associateBy { it.key } }
+    val habitRows = remember(habits, members, off, today) {
+        if (Feature.HABITS.id in off) emptyList() else habits.filter { it.on(today) }.flatMap { h -> h.people(members.map { it.name.trim() }.ifEmpty { listOf(myself) }).map { h to it } }
+    }
+    val progress = myProgress(allTasks, chat, if (offset == 0) dayChores else emptyList(), habitRows, itemByKey, myName, myself, finished, today, true)
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 110.dp),
@@ -170,7 +182,7 @@ fun HomeScreen(
                     Text("${greeting()}${me?.let { ", $it" } ?: ""}", style = MaterialTheme.typography.headlineSmall)
                     Text(dayLabel(day), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 }
-                IconButton(onClick = { goTo(99) }) { Text("🆘", fontSize = 20.sp) }
+                if (Feature.OFFLINE.id !in off) IconButton(onClick = { goTo(99) }) { Text("🆘", fontSize = 20.sp) }
                 IconButton(onClick = { calling = true }) { Text("📣", fontSize = 22.sp) }
                 IconButton(onClick = onBoard) { Icon(Icons.Rounded.Fullscreen, contentDescription = "תצוגת מסך מלא") }
                 IconButton(onClick = { goTo(5) }) { Icon(Icons.Rounded.Settings, contentDescription = "הגדרות") }
@@ -234,32 +246,20 @@ fun HomeScreen(
                 )
             }
         }
+        if (offset == 0 && progress.total > 0) item { ProgressCard(progress) }
         // My tasks first: things to do now, before the plans (everything else is in the schedule tab → משימות).
         val myTasks = openTasks.filter { it.open || it.mine(myName) }
         if (offset == 0 && openTasks.isNotEmpty()) {
-            item { SectionLabel(if (myTasks.isEmpty()) "📌 משימות" else "📌 המשימות שלי") }
+            item { SectionLabel(if (myTasks.isEmpty()) "משימות" else "המשימות שלי") }
             if (openTasks.size > myTasks.size) item {
                 TextButton(onClick = { Nav.tab = 12 }) { Text("כל המשימות (${openTasks.size}) ←") }
             }
-            items(myTasks, key = { "t" + it.id }) { t ->
-                Card(
-                    Modifier.fillMaxWidth().clickable { taskOpen = t.id }, shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t.text, fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            Text(taskState(t) + " · מ${t.from}" + taskMarks(t) + if (taskHasMore(t)) " · לפרטים ←" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (t.open) FilledTonalButton(
-                            onClick = { bgScope.launch { FamilyChat.claim(ctx, t.id) } },
-                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Palette.SoonBg, contentColor = Palette.SoonFg)
-                        ) { Text("אני לוקח") }
-                        else if (t.kind == "task" && t.mine(myName)) TextButton(onClick = { bgScope.launch { FamilyChat.done(ctx, t.id) } }) { Text("✓ בוצע") }
-                    }
-                }
-            }
+            items(myTasks, key = { "t" + it.id }) { t -> TaskCard(t, myName, canEdit) { taskOpen = t.id } }
+        }
+        val myHabits = habitRows.filter { (_, p) -> p.trim().equals(myself.trim(), true) }
+        if (offset == 0 && myHabits.isNotEmpty()) {
+            item { SectionLabel("ההרגלים שלי") }
+            items(myHabits, key = { (h, _) -> "hb" + h.id }) { (h, p) -> HabitRow(h, p, habitCount(itemByKey[habitKey(h.id, today, p)]), false, null) }
         }
 
         // Who is where
@@ -373,7 +373,7 @@ fun HomeScreen(
         if (dayChores.isNotEmpty()) item {
             val done = dayChores.count { it.done }
             Card(
-                Modifier.fillMaxWidth().clickable { goTo(1) },
+                Modifier.fillMaxWidth().clickable { Nav.tab = 12 },
                 shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)

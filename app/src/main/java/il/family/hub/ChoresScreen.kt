@@ -1,6 +1,12 @@
 package il.family.hub
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,9 +33,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import il.family.hub.data.AppDb
 import il.family.hub.data.Member
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,6 +52,15 @@ import il.family.hub.data.Chore
 import il.family.hub.data.ChoreItem
 import il.family.hub.sched.ChoreOcc
 import il.family.hub.sched.DAY_NAMES
+import il.family.hub.sched.DayProgress
+import il.family.hub.sched.Habit
+import il.family.hub.sched.TaskCat
+import il.family.hub.sched.TaskGroup
+import il.family.hub.sched.dayProgress
+import il.family.hub.sched.habitCount
+import il.family.hub.sched.habitKey
+import il.family.hub.sched.taskCat
+import il.family.hub.sched.taskGroup
 import il.family.hub.sched.choreOccurrences
 import il.family.hub.sched.dayLabel
 import il.family.hub.sched.hm
@@ -70,29 +82,22 @@ private fun AssigneePicker(title: String, value: String, names: List<String>, on
 
 @Composable
 private fun ChoreRow(o: ChoreOcc, onToggle: () -> Unit, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = o.done, onCheckedChange = { onToggle() })
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlatCard(onClick) {
+        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CatTile(taskCat("", o.chore.name).let { if (it == TaskCat.OTHER) TaskCat.HOME else it })
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    o.chore.name, fontWeight = FontWeight.Bold,
-                    textDecoration = if (o.done) TextDecoration.LineThrough else null
+                    o.chore.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+                    textDecoration = if (o.done) TextDecoration.LineThrough else null,
+                    color = if (o.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                 )
-                when {
-                    o.done -> Pill(
-                        "בוצע" + (o.item?.doneBy?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                        Palette.OkBg, Palette.OkFg
-                    )
-                    o.assignee.isBlank() -> Pill("⚠ לא שויך", Palette.UrgentBg, Palette.UrgentFg)
-                    else -> Pill("של ${o.assignee}", Palette.SoonBg, Palette.SoonFg)
-                }
+                val by = o.item?.doneBy?.takeIf { it.isNotBlank() }
+                Text(
+                    if (o.done) "בוצע" + (by?.let { " · $it" } ?: "") else hm(o.chore.timeMin) + " · " + o.assignee.ifBlank { "לא שויך" },
+                    fontSize = 13.sp, color = if (!o.done && o.assignee.isBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Text(hm(o.chore.timeMin), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+            RoundCheck(o.done, o.chore.name, onToggle)
         }
     }
 }
@@ -208,34 +213,10 @@ private fun ChoreDialog(
     )
 }
 
-/** A one-time task: what, who has it, by when, and the one button that matters now. */
-@Composable
-private fun TaskCard(t: ChatMsg, me: String, parent: Boolean, onOpen: () -> Unit) {
-    val ctx = LocalContext.current
-    Card(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen), shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(t.text, fontWeight = FontWeight.Bold, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                val late = t.dueAt in 1 until System.currentTimeMillis()
-                Text(
-                    taskState(t) + " · מ${t.from}" + taskMarks(t) + if (taskHasMore(t)) " · לפרטים ←" else "", fontSize = 12.sp,
-                    color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            when {
-                t.open -> FilledTonalButton(
-                    onClick = { bgScope.launch { FamilyChat.claim(ctx, t.id) } },
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Palette.SoonBg, contentColor = Palette.SoonFg)
-                ) { Text("אני לוקח") }
-                parent || t.mine(me) || t.from.trim().equals(me.trim(), true) -> TextButton(onClick = { bgScope.launch { FamilyChat.done(ctx, t.id) } }) { Text("✓ בוצע") }
-            }
-        }
-    }
-}
+/** What the tasks screen shows: one-time tasks, repeating ones, or habits. */
+private const val VIEW_TODO = 0
+private const val VIEW_REPEAT = 1
+private const val VIEW_HABITS = 2
 
 @Composable
 fun ChoresScreen(
@@ -244,61 +225,100 @@ fun ChoresScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    // One place for everything to do: one-time tasks (sent in the chat) and repeating chores. Parcels have their own tab (owner, Dec 2026: not twice).
+    // One place for everything to do: one-time tasks (sent in the chat), repeating ones and habits.
     val msgs by FamilyChat.messages.collectAsState()
     val me = Sync.deviceName(ctx)
     val role by Access.role.collectAsState()
-    val tasks = remember(msgs) { msgs.filter { it.kind == "task" && !it.done }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE } }
-    val mineT = tasks.filter { it.mine(me) }
-    val openT = tasks.filter { it.open }
+    val myself = remember(members) { Alerts.meKey(ctx)?.let { k -> members.firstOrNull { it.key == k }?.name } ?: me }
+    LaunchedEffect(Unit) { FamilyConfig.load(ctx); MyDay.load(ctx) }
+    val off by FamilyConfig.off.collectAsState()
+    val allHabits by FamilyConfig.habits.collectAsState()
+    val showHabits = Feature.HABITS.id !in off
+    val finished by MyDay.doneIds.collectAsState()
     // A child sees their own and what anyone can take; what sits with others is for the parents.
     val kid = Access.secure(ctx) && role == Role.CHILD
-    val othersT = if (kid) emptyList() else tasks.filter { !it.mine(me) && !it.open }
+    val tasks = remember(msgs, kid) {
+        msgs.filter { it.kind == "task" && !it.done && (!kid || it.open || it.mine(me)) }.sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }
+    }
+    var view by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(VIEW_TODO) }
+    if (view == VIEW_HABITS && !showHabits) view = VIEW_TODO
+    var onlyMine by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var catId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var newKind by remember { mutableStateOf<String?>(null) }
     var detailId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(showAdd) { if (showAdd) newKind = "ask" }
+    // From the widget: open this task once the list has it.
+    LaunchedEffect(Nav.task, tasks) { Nav.task?.let { id -> if (tasks.any { it.id == id }) { view = VIEW_TODO; detailId = id; Nav.task = null } } }
     var editOcc by remember { mutableStateOf<ChoreOcc?>(null) }
     var editChore by remember { mutableStateOf<Chore?>(null) }
+    var editHabit by remember { mutableStateOf<Habit?>(null) }
     val today = LocalDate.now().toEpochDay()
     val occs = remember(chores, items, today) { choreOccurrences(chores, items, today, today + 6) }
-    val open = occs.count { it.date == today && !it.done }
+    val byKey = remember(items) { items.associateBy { it.key } }
+    val family = remember(members) { members.map { it.name.trim() }.filter { it.isNotBlank() } }
+    val rows = remember(allHabits, family, today, kid, myself) {
+        allHabits.filter { it.on(today) }.flatMap { h -> h.people(family.ifEmpty { listOf(myself) }).map { h to it } }
+            .filter { (_, p) -> !kid || p.equals(myself.trim(), true) }
+            .sortedBy { (_, p) -> if (p.equals(myself.trim(), true)) 0 else 1 }
+    }
+    val progress = myProgress(tasks, msgs, occs, rows, byKey, me, myself, finished, today, showHabits)
 
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item { ScreenTitle("משימות", listOfNotNull(
-            "${mineT.size} שלי".takeIf { mineT.isNotEmpty() }, "${openT.size} מחכות שמישהו ייקח".takeIf { openT.isNotEmpty() },
-            "$open קבועות להיום".takeIf { open > 0 }
-        ).joinToString(" · ").ifBlank { "אין משימות פתוחות" }) }
-        fun section(title: String, list: List<ChatMsg>) {
-            if (list.isEmpty()) return
-            item(key = "h$title") { Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
-            items(list, key = { "t" + it.id }) { t -> TaskCard(t, me, role.canEdit()) { detailId = t.id } }
-        }
-        section("📌 שלי", mineT)
-        section("✋ מחכות שמישהו ייקח", openT)
-        section("👀 אצל אחרים", othersT)
-        item(key = "hrepeat") { Text("🔁 משימות קבועות", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp)) }
-        if (chores.isEmpty()) {
-            item { EmptyState("🧹", "עוד אין משימות קבועות", "לחצו על \"משימה חדשה\" ובחרו \"חוזרת\": כמו הכלב, כלים או זבל") }
-        }
-        for (i in 0..6) {
-            val day = today + i
-            val list = occs.filter { it.date == day }
-            if (list.isEmpty() && i != 0) continue
-            item(key = "ch$day") {
-                Text(
-                    dayLabel(day) + if (i == 0) " · היום" else "",
-                    fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                    color = if (i == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-                if (list.isEmpty()) Text("—", color = MaterialTheme.colorScheme.outline)
+        item { ScreenTitle("משימות", dayLabel(today)) }
+        if (progress.total > 0) item { ProgressCard(progress) }
+        item { Segments(if (showHabits) listOf("לעשות", "קבועות", "הרגלים") else listOf("לעשות", "קבועות"), view) { view = it } }
+        when (view) {
+            VIEW_TODO -> {
+                val mine = tasks.filter { !onlyMine || it.open || it.mine(me) }
+                val cats = mine.map { it.category() }.distinct().sortedBy { it.ordinal }
+                val pick = cats.firstOrNull { it.id == catId }
+                if (tasks.size > 3) item {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!kid) FilterChip(selected = onlyMine, onClick = { onlyMine = !onlyMine }, label = { Text("שלי ופנויות") })
+                        if (cats.size > 1) for (c in cats) FilterChip(selected = pick == c, onClick = { catId = if (pick == c) "" else c.id }, label = { Text(c.label) }, leadingIcon = { CatTile(c, 22.dp) })
+                    }
+                }
+                val now = System.currentTimeMillis()
+                val end = endOfToday()
+                val groups = mine.filter { pick == null || it.category() == pick }.groupBy { taskGroup(it.dueAt, now, end) }
+                if (groups.isEmpty()) item { EmptyState("✨", "אין משימות פתוחות", "משימה חדשה מוסיפים בכפתור למטה") }
+                for (g in TaskGroup.entries) {
+                    val list = groups[g] ?: continue
+                    item(key = "g${g.name}") { GroupLabel(g.title, warn = g == TaskGroup.LATE) }
+                    items(list, key = { "t" + it.id }) { t -> TaskCard(t, me, role.canEdit()) { detailId = t.id } }
+                }
             }
-            items(list, key = { "c${it.key}" }) { o ->
-                ChoreRow(o, onToggle = { scope.launch(Dispatchers.IO) { HomeActions.toggleDone(ctx, o) } }, onClick = { editOcc = o })
+            VIEW_REPEAT -> {
+                if (chores.isEmpty()) item { EmptyState("🔁", "עוד אין משימות קבועות", "כמו הכלב, כלים או זבל. אפשר גם בתורנות") }
+                else for (i in 0..6) {
+                    val day = today + i
+                    val list = occs.filter { it.date == day }
+                    if (list.isEmpty() && i != 0) continue
+                    item(key = "ch$day") { GroupLabel(if (i == 0) "היום" else if (i == 1) "מחר" else dayLabel(day)) }
+                    if (list.isEmpty()) item(key = "none") { Text("אין משימות קבועות להיום", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
+                    items(list, key = { "c${it.key}" }) { o ->
+                        ChoreRow(o, onToggle = {
+                            if (!o.done && o.date == today) Celebrate.now(ctx, "כל הכבוד!")
+                            scope.launch(Dispatchers.IO) { HomeActions.toggleDone(ctx, o) }
+                        }, onClick = { editOcc = o })
+                    }
+                }
+            }
+            else -> {
+                if (rows.isEmpty()) item { EmptyState("🌱", if (allHabits.isEmpty()) "עוד אין הרגלים" else "אין הרגלים להיום", "כמו 20 דקות קריאה או 8 כוסות מים ביום") }
+                items(rows, key = { (h, p) -> "h" + h.id + p }) { (h, p) ->
+                    HabitRow(h, p, habitCount(byKey[habitKey(h.id, today, p)]), !p.equals(myself.trim(), true), if (role.canEdit()) ({ editHabit = h }) else null)
+                }
+                // Habits of other weekdays stay reachable for a change.
+                val rest = allHabits.filter { !it.on(today) }
+                if (role.canEdit() && rest.isNotEmpty()) {
+                    item(key = "hrest") { GroupLabel("בימים אחרים") }
+                    items(rest, key = { "hr" + it.id }) { h -> FlatCard(onClick = { editHabit = h }) { Text(h.name, Modifier.padding(16.dp), fontWeight = FontWeight.Medium) } }
+                }
             }
         }
     }
@@ -323,11 +343,12 @@ fun ChoresScreen(
     }
     if (newKind == "ask") AlertDialog(
         onDismissRequest = { newKind = null; onAddDone() },
-        title = { Text("משימה חדשה") },
+        title = { Text("מה מוסיפים?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { newKind = "once" }, modifier = Modifier.fillMaxWidth()) { Text("📌 פעם אחת (תביא חלב, תתקשר לסבתא)") }
-                OutlinedButton(onClick = { newKind = "repeat" }, modifier = Modifier.fillMaxWidth()) { Text("🔁 חוזרת (כלים כל ערב, זבל בראשון)") }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                KindRow(Icons.Rounded.TaskAlt, androidx.compose.ui.graphics.Color(0xFF3B82F6), "משימה", "פעם אחת, עם מיקום, קבצים ותזכורת") { newKind = "once" }
+                KindRow(Icons.Rounded.Repeat, androidx.compose.ui.graphics.Color(0xFF14B8A6), "משימה קבועה", "כלים כל ערב, זבל בראשון, גם בתורנות") { newKind = "repeat" }
+                if (showHabits) KindRow(Icons.Rounded.AutoStories, androidx.compose.ui.graphics.Color(0xFFF59E0B), "הרגל", "קריאה, מים, אימון, עם מונה יומי") { newKind = "habit" }
             }
         },
         confirmButton = { TextButton(onClick = { newKind = null; onAddDone() }) { Text("ביטול") } }
@@ -336,20 +357,15 @@ fun ChoresScreen(
         val t = msgs.firstOrNull { it.id == id }
         if (t == null || t.done) detailId = null else TaskDetailDialog(t, me, role.canEdit()) { detailId = null }
     }
-    if (newKind == "once") TaskDialog(members, me, "", onDismiss = { newKind = null; onAddDone() }) { body, to, due, place, notes ->
-        newKind = null; onAddDone()
-        bgScope.launch {
-            val ok = FamilyChat.send(ctx, body, kind = "task", to = to, dueAt = due, extra = taskExtra(place, notes))
-            kotlinx.coroutines.withContext(Dispatchers.Main) { toast(ctx, if (ok) "המשימה נשלחה לכולם" else "המשימה לא נשלחה. בדקו חיבור") }
-        }
-    }
+    if (newKind == "once") TaskForm(members, me, "", onDismiss = { newKind = null; onAddDone() }) { view = VIEW_TODO }
+    if (newKind == "habit" || editHabit != null) HabitDialog(editHabit, family) { if (newKind == "habit") view = VIEW_HABITS; editHabit = null; newKind = null; onAddDone() }
     if (newKind == "repeat" || editChore != null) {
         ChoreDialog(
             initial = editChore, names = names,
             onDismiss = { editChore = null; newKind = null; onAddDone() },
             onCreate = { name, days, time, who, date ->
                 scope.launch(Dispatchers.IO) { HomeActions.addChore(ctx, name, days, time, who, date) }
-                newKind = null; onAddDone()
+                view = VIEW_REPEAT; newKind = null; onAddDone()
             },
             onUpdate = { c ->
                 scope.launch(Dispatchers.IO) { HomeActions.saveChore(ctx, c) }
@@ -360,6 +376,34 @@ fun ChoresScreen(
                 editChore = null
             }
         )
+    }
+}
+
+/** My day so far, for the ring: my repeating tasks and habits of today, my tasks due by tonight, and what I finished today. */
+fun myProgress(
+    open: List<ChatMsg>, all: List<ChatMsg>, occs: List<ChoreOcc>, habits: List<Pair<Habit, String>>, items: Map<String, ChoreItem>,
+    me: String, myself: String, finished: Set<String>, today: Long, withHabits: Boolean
+): DayProgress {
+    val end = endOfToday()
+    return dayProgress(
+        occs.filter { it.date == today && it.assignee.trim().equals(myself.trim(), true) }.map { it.done },
+        if (!withHabits) emptyList() else habits.filter { it.second.trim().equals(myself.trim(), true) }.map { (h, p) -> habitCount(items[habitKey(h.id, today, p)]) >= h.target },
+        open.count { it.mine(me) && it.dueAt in 1..end && it.id !in finished },
+        all.count { it.id in finished }
+    )
+}
+
+@Composable
+private fun KindRow(icon: androidx.compose.ui.graphics.vector.ImageVector, color: androidx.compose.ui.graphics.Color, title: String, about: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        IconTile(icon, color)
+        Column {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            Text(about, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

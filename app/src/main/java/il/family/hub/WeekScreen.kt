@@ -510,17 +510,28 @@ fun WeekScreen(
     }
     LaunchedEffect(canEdit, mode) { if (!canEdit && (mode == 4 || mode == 5)) onMode(0) }
     Column(Modifier.fillMaxSize()) {
-    FlowRow(
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    // One quiet row: the views used every day, and the rest under "עוד".
+    val off by FamilyConfig.off.collectAsState()
+    var more by remember { mutableStateOf(false) }
+    val lessonsOn = Feature.LESSONS.id !in off
+    val rest = buildList {
+        if (canEdit && Feature.FRAMES.id !in off) add(4 to "גן וצהרון")
+        if (canEdit) add(5 to "חופשות")
+        if (Feature.BIRTHDAYS.id !in off) add(3 to "ימי הולדת")
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
     ) {
-        FilterChip(selected = mode == 0, onClick = { onMode(0) }, label = { Text("פעילויות ואירועים") })
-        FilterChip(selected = mode == 2, onClick = { onMode(2) }, label = { Text("📌 משימות") })
-        FilterChip(selected = mode == 1, onClick = { onMode(1) }, label = { Text("מערכת שעות") })
-        if (canEdit) FilterChip(selected = mode == 4, onClick = { onMode(4) }, label = { Text("גן וצהרון") })
-        if (canEdit) FilterChip(selected = mode == 5, onClick = { onMode(5) }, label = { Text("חופשות") })
-        FilterChip(selected = mode == 3, onClick = { onMode(3) }, label = { Text("ימי הולדת") })
-        if (canEdit) AssistChip(onClick = onScan, label = { Text("📷 סריקה מתמונה") })
+        val main = if (lessonsOn) listOf(0 to "לוח", 2 to "משימות", 1 to "מערכת") else listOf(0 to "לוח", 2 to "משימות")
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { Segments(main.map { it.second }, main.indexOfFirst { it.first == mode }) { onMode(main[it].first) } }
+        if (rest.isNotEmpty() || canEdit) androidx.compose.foundation.layout.Box {
+            FilterChip(selected = mode in 3..5, onClick = { more = true }, label = { Text((rest.firstOrNull { it.first == mode }?.second ?: "עוד") + " ▾") })
+            androidx.compose.material3.DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                for ((m, label) in rest) androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { more = false; onMode(m) })
+                if (canEdit) androidx.compose.material3.DropdownMenuItem(text = { Text("סריקה מתמונה") }, onClick = { more = false; onScan() })
+            }
+        }
     }
     when (mode) {
     2 -> ChoresScreen(chores, choreItems, allNames, members, showAdd, onAddDone, Modifier.weight(1f))

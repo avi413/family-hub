@@ -30,7 +30,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `TaskInfoTest`, `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`, `InviteTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `TaskInfoTest`, `TaskBoardTest`, `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`, `InviteTest`.
 - **Every release goes through a pull request (owner's rule, Dec 2026). Never push to `main` directly.**
   1. Work and commit on the `claude/...` branch.
   2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
@@ -300,11 +300,23 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   once (chat task via `TaskDialog`) or repeating (`ChoreDialog`). A parent may mark any task done.
 - The deliveries tab stays in the bottom bar (owner went back on removing it); parcels are NOT listed among the tasks
   (owner, Dec 2026: it showed twice).
-- Task details (Dec 2026): tapping a task card (tasks tab and Home) opens `TaskDetailDialog` (TaskDetail.kt): full text, notes,
-  who/when, 📍 place with a navigate button (`navigateTo`), a button per link found in the text/notes (`sched/TaskInfo.kt`
-  `taskLinks`: zoom/Meet/Teams get their own label), take/done, delete (writer or parent). The create dialog has an
-  optional "➕ מיקום, הערות וקישורים" part: chat doc fields `place` (≤200) and `notes` (≤1500), set at creation only
-  (the rules let the writer change just text/editedAt; no rules change). MCP `add_task` takes `place`/`notes`.
+- Clean look (owner, Dec 2026, inspired by Clearli): neutral grays in `Theme.kt`; `TaskUi.kt` has the shared pieces
+  (`FlatCard` = no shadow, `IconTile`/`CatTile` = one coloured icon per row, `Segments`, `GroupLabel`, `RoundCheck`). Use
+  them for new screens; no emoji in rows. The schedule tab has one row: לוח / משימות / מערכת + "עוד ▾".
+- Tasks screen: ring (`ProgressCard`, `myProgress`/`dayProgress`; tasks finished today are counted per phone in `MyDay`, since
+  the data keeps who finished but not when), then לעשות / קבועות / הרגלים. לעשות is grouped by `taskGroup` (late, today,
+  later, no date) and filtered by `TaskCat` (chat field `cat`, else guessed from the words by `taskCat`).
+- New task = `TaskForm` (full screen; schedule tab and chat): who, date and hour, place, notes, photo, recording, file. Extra chat
+  fields, set at creation only (no rules change): `place`, `near` ("in"/"out"), `notes`, `cat`, `photoId`, `voiceId`/`voiceSec`,
+  `fileId`/`fileName`/`fileMime`. Attachments live in `voice/{id}` (≤700 KB; `TaskFiles` allows documents only).
+  `TaskDetailDialog` shows all of it, with a button per link (`taskLinks`). MCP `add_task` takes `place`/`notes`.
+- Reminder by place for a task: `Nearby.sync` adds geofences from prefs `near_tasks` (`cacheTasks`) for tasks that are mine or
+  open; only saved places or "בית" (`Nearby.spot`), never a guessed address. Needs the per-phone opt-in (`NearbyCard`).
+- Habits: `config/habits {list}` (parents), `FamilyConfig.habits`. A day's count is a `choreItems` doc with choreKey
+  "habit:<id>" and the number in `doneBy` (the rules let a child write exactly that); chores code skips it.
+- `CelebrationLayer`: confetti on finishing; per-phone switch (`CelebrateCard`), respects the phone's animation setting.
+- Hidden parts: `config/features {off: [ids]}` (`Feature`, `FeaturesCard` in family management). Only hides from screens.
+- No in-app map for now (owner). If wanted: MapLibre + OpenFreeMap (no key), not Google Maps (needs billing).
 - Rota: a repeating task's `assignee` may hold several names ("a,b,c"); `turnOf` (sched/Chores.kt) picks whose turn it
   is per occurrence from a fixed start, so every phone agrees. No schema change.
 - Home starts with "המשימות שלי" (mine + open). Home widget lists up to 3 of my/open tasks and 2 of my repeating ones.

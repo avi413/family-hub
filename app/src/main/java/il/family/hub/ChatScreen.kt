@@ -40,6 +40,8 @@ import java.util.Locale
 /** Ask the app to switch to a tab (from a notification). */
 object Nav {
     var tab by mutableStateOf<Int?>(null)
+    /** A task to open on the tasks screen (from the home-screen widget). */
+    var task by mutableStateOf<String?>(null)
 }
 
 private val QUICK = listOf("אני בדרך", "הגעתי", "מי אוסף?", "תאספו אותי", "אאחר קצת")
@@ -293,14 +295,7 @@ fun ChatScreen(members: List<Member>) {
         )
     }
     taskFrom?.let { initial ->
-        TaskDialog(members, me, initial, onDismiss = { taskFrom = null }) { body, to, due, place, notes ->
-            taskFrom = null
-            text = ""
-            bgScope.launch {
-                val ok = FamilyChat.send(ctx, body, kind = "task", to = to, dueAt = due, extra = taskExtra(place, notes))
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { toast(ctx, if (ok) "המשימה נשלחה" else "המשימה לא נשלחה. בדקו חיבור") }
-            }
-        }
+        TaskForm(members, me, initial, onDismiss = { taskFrom = null }) { text = "" }
     }
 }
 
@@ -388,6 +383,8 @@ private fun Bubble(m: ChatMsg, me: String, onQuote: (String) -> Unit = {}, onMak
                     VoiceRow(m.voiceId, m.voiceSec, MaterialTheme.colorScheme.primary)
                 }
                 else Text(withMentions(m.text, MaterialTheme.colorScheme.primary), color = fg, fontSize = if (task) 16.sp else 15.sp, fontWeight = if (task) FontWeight.SemiBold else FontWeight.Normal)
+                if (task && m.voiceId.isNotBlank()) VoiceRow(m.voiceId, m.voiceSec, fg)
+                if (m.fileId.isNotBlank()) TextButton(onClick = { bgScope.launch(kotlinx.coroutines.Dispatchers.Main) { TaskFiles.open(ctx, m.fileId, m.fileName, m.fileMime)?.let { toast(ctx, it) } } }) { Text("📎 " + m.fileName, color = fg) }
                 if (task) {
                     if (m.kind == "remind") {
                         val who = m.to.ifEmpty { m.acks.keys.toList() }
@@ -395,7 +392,7 @@ private fun Bubble(m: ChatMsg, me: String, onQuote: (String) -> Unit = {}, onMak
                     } else Text(taskState(m), fontSize = 12.sp, color = fg)
                     if (!m.done) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (m.open) TextButton(onClick = { bgScope.launch { FamilyChat.claim(ctx, m.id) } }) { Text("✋ אני לוקח", color = fg, fontWeight = FontWeight.Bold) }
-                        if (m.kind == "task" && (m.mine(me) || m.open || mine)) TextButton(onClick = { bgScope.launch { FamilyChat.done(ctx, m.id) } }) { Text("✓ בוצע", color = fg) }
+                        if (m.kind == "task" && (m.mine(me) || m.open || mine)) TextButton(onClick = { completeTask(ctx, m) }) { Text("✓ בוצע", color = fg) }
                         if (m.kind == "remind" && m.forMe(me)) TextButton(onClick = { bgScope.launch { FamilyChat.ack(ctx, m.id, "done") } }) { Text("✓ בוצע", color = fg) }
                     }
                 }
@@ -426,83 +423,4 @@ private fun ReactionsBadge(m: ChatMsg, modifier: Modifier) {
             fontSize = 14.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
         )
     }
-}
-
-/** The optional place and notes of a new task, as extra fields of its chat doc. */
-fun taskExtra(place: String, notes: String): Map<String, Any> =
-    buildMap { if (place.isNotBlank()) put("place", place.trim().take(200)); if (notes.isNotBlank()) put("notes", notes.trim().take(1500)) }
-
-/** Create a task: what, for whom (specific people, or whoever takes it first), and by when. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun TaskDialog(members: List<Member>, me: String, initial: String, onDismiss: () -> Unit, onSend: (String, List<String>, Long, String, String) -> Unit) {
-    val ctx = LocalContext.current
-    var place by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var more by remember { mutableStateOf(false) }
-    var body by remember { mutableStateOf(initial) }
-    var chosen by remember { mutableStateOf(setOf<String>()) }
-    var dueMin by remember { mutableStateOf<Int?>(null) }
-    val names = members.map { it.name }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = MaterialTheme.shapes.extraLarge,
-        title = { Text("📌 משימה") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = body, onValueChange = { body = it }, label = { Text("מה צריך לעשות") },
-                    placeholder = { Text("להוציא את הכלב") },
-                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, minLines = 2
-                )
-                Text("מי", fontWeight = FontWeight.Bold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = chosen.isEmpty(), onClick = { chosen = emptySet() }, label = { Text("✋ מי שלוקח ראשון") })
-                    for (n in names) FilterChip(
-                        selected = n in chosen,
-                        onClick = { chosen = if (n in chosen) chosen - n else chosen + n },
-                        label = { Text(if (n.trim().equals(me.trim(), true)) "$n (אני)" else n) }
-                    )
-                }
-                Text("עד מתי", fontWeight = FontWeight.Bold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = dueMin == null, onClick = { dueMin = null }, label = { Text("בלי שעה") })
-                    for ((label, min) in listOf("בצהריים" to 13 * 60, "אחה\"צ" to 16 * 60, "בערב" to 19 * 60)) {
-                        FilterChip(selected = dueMin == min, onClick = { dueMin = min }, label = { Text(label) })
-                    }
-                    FilterChip(
-                        selected = dueMin != null && dueMin !in listOf(13 * 60, 16 * 60, 19 * 60),
-                        onClick = { pickTime(ctx, dueMin ?: (LocalTime.now().hour + 1) * 60) { dueMin = it } },
-                        label = { Text(dueMin?.takeIf { it !in listOf(13 * 60, 16 * 60, 19 * 60) }?.let { "בשעה ${hm(it)}" } ?: "שעה אחרת…") }
-                    )
-                }
-                if (!more) TextButton(onClick = { more = true }, contentPadding = PaddingValues(0.dp)) { Text("➕ מיקום, הערות וקישורים") }
-                else {
-                    OutlinedTextField(
-                        value = place, onValueChange = { place = it.take(200) }, label = { Text("📍 מיקום (כתובת, לניווט)") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
-                    )
-                    OutlinedTextField(
-                        value = notes, onValueChange = { notes = it.take(1500) }, label = { Text("📝 הערות, קישור לזום או לאתר") },
-                        modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, minLines = 2, maxLines = 6
-                    )
-                }
-                Text(
-                    if (chosen.isEmpty()) "כולם יקבלו התראה, ומי שלוחץ \"אני לוקח\" מקבל את המשימה." else "רק מי שבחרתם יקבל התראה. כולם יראו בצ'אט מתי זה בוצע.",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            Button(enabled = body.isNotBlank(), onClick = {
-                val due = dueMin?.let { m ->
-                    val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
-                    val day = LocalDate.now().plusDays(if (m <= nowMin) 1 else 0)
-                    day.atTime(m / 60, m % 60).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                } ?: 0L
-                onSend(body.trim(), chosen.toList(), due, place.trim(), notes.trim())
-            }) { Text("שליחה") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } }
-    )
 }

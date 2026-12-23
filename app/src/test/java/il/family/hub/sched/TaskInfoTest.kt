@@ -1,7 +1,6 @@
 package il.family.hub.sched
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,9 +29,5 @@ class TaskInfoTest {
 
     @Test fun text_without_links_has_none() {
         assertTrue(taskLinks("להביא חלב ולחם").isEmpty())
-        assertFalse(hasMore("להביא חלב", "", ""))
-        assertTrue(hasMore("להביא חלב", "הסופר", ""))
-        assertTrue(hasMore("הערות", "", "פרטים"))
-        assertTrue(hasMore("ראו https://example.com/x", "", ""))
     }
 }

@@ -98,6 +98,7 @@ fun SettingsScreen() {
         CalendarCard(role.canEdit())
         if (role.canSeeMoney()) NearbyCard()
         WakeCard()
+        CelebrateCard()
         EmergencyCard(role.canEdit()) { Nav.tab = 99 }
         AgentsCard()
         if (role.canEdit()) MessagesCard()
@@ -142,6 +143,7 @@ private fun ManageScreen(onBack: () -> Unit) {
         PeopleCard()
         if (!Access.secure(ctx) && Sync.familyCode(ctx) != null) FamilyCard()
         MembersCard()
+        FeaturesCard()
         SectionLabel("מקומות, דרכים ומזג אוויר")
         WeatherCard(true)
         RouteCard()

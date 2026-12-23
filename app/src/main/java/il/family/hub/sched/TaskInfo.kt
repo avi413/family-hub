@@ -34,7 +34,3 @@ fun taskLinks(vararg texts: String): List<TaskLink> {
     }
     return seen.values.toList()
 }
-
-/** True when a task carries more than its title: a place, notes or a link. */
-fun hasMore(text: String, place: String, notes: String): Boolean =
-    place.isNotBlank() || notes.isNotBlank() || taskLinks(text).isNotEmpty()

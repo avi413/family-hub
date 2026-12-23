@@ -64,7 +64,7 @@ object Live {
 
     /** Starts everything that depends on the family. Also called right after creating or joining one. */
     suspend fun begin(app: Context) {
-        Access.refresh(app); Sync.start(app); FamilyChat.start(app); Push.register(app); Push.loadUrl(app); Alerts.share(app)
+        Access.refresh(app); Sync.start(app); FamilyChat.start(app); Push.register(app); Push.loadUrl(app); Alerts.share(app); FamilyConfig.start(app)
         if (Access.display(app)) Alerts.pullShared(app)
     }
 
@@ -75,6 +75,7 @@ object Live {
             count = 0
             Sync.stop()
             FamilyChat.stop()
+            FamilyConfig.stop()
         }
     }
 }
