@@ -133,6 +133,8 @@ fun HubApp() {
         if (wanted.isNotEmpty()) permissionLauncher.launch(wanted.toTypedArray())
     }
 
+    val hiddenParts by FamilyConfig.off.collectAsState()
+    LaunchedEffect(Unit) { FamilyConfig.load(ctx) }
     val waitingCount = deliveries.count { !it.collected }
     val navColors = NavigationBarItemDefaults.colors(
         indicatorColor = MaterialTheme.colorScheme.primaryContainer,
@@ -161,12 +163,12 @@ fun HubApp() {
                     },
                     label = { Text("צ'אט") }
                 )
-                if (money) NavigationBarItem(
+                if (money && Feature.VOUCHERS.id !in hiddenParts) NavigationBarItem(
                     selected = tab == 3, onClick = { tab = 3 }, colors = navColors,
                     icon = { Icon(Icons.Rounded.ConfirmationNumber, contentDescription = null) }, label = { Text("שוברים") }
                 )
                 // Parcels have their own tab again (owner); the ones to collect also show among the tasks.
-                if (money) NavigationBarItem(
+                if (money && Feature.DELIVERIES.id !in hiddenParts) NavigationBarItem(
                     selected = tab == 4, onClick = { tab = 4 }, colors = navColors,
                     icon = {
                         BadgedBox(badge = { if (waitingCount > 0) Badge { Text("$waitingCount") } }) {
@@ -219,6 +221,7 @@ fun HubApp() {
                     else -> SettingsScreen()
                 }
             }
+            CelebrationLayer()
         }
     }
     if (showAdd) AddDialog(onDone = { showAdd = false })

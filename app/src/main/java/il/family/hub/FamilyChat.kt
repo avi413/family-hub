@@ -64,7 +64,15 @@ data class ChatMsg(
     val replyText: String = "",
     /** A task's place (an address to navigate to) and longer notes; set when it is created. */
     val place: String = "",
-    val notes: String = ""
+    val notes: String = "",
+    /** What the task is about ([il.family.hub.sched.TaskCat] id, "" = guessed from the text). */
+    val cat: String = "",
+    /** Remind near [place] (a saved place): "in" = when arriving, "out" = when leaving, "" = no. */
+    val near: String = "",
+    /** A file in voice/{id} (a PDF, a document), with its name and type. */
+    val fileId: String = "",
+    val fileName: String = "",
+    val fileMime: String = ""
 ) {
     /** True when the text tags this person with @name. */
     fun mentions(name: String) = name.isNotBlank() && mentionNames(text).any { same(it, name) }
@@ -108,7 +116,9 @@ object FamilyChat {
             (m["reactions"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }?.toMap() ?: emptyMap(),
             m["photoId"] as? String ?: "",
             m["replyTo"] as? String ?: "", m["replyFrom"] as? String ?: "", m["replyText"] as? String ?: "",
-            m["place"] as? String ?: "", m["notes"] as? String ?: ""
+            m["place"] as? String ?: "", m["notes"] as? String ?: "",
+            m["cat"] as? String ?: "", m["near"] as? String ?: "",
+            m["fileId"] as? String ?: "", m["fileName"] as? String ?: "", m["fileMime"] as? String ?: ""
         )
     }
 
@@ -131,10 +141,19 @@ object FamilyChat {
             .sortedBy { if (it.dueAt > 0) it.dueAt else Long.MAX_VALUE }.take(10)
         val arr = org.json.JSONArray()
         open.forEach {
-            arr.put(org.json.JSONObject().put("text", it.text).put("owner", it.owner).put("open", it.open).put("due", it.dueAt).put("from", it.from))
+            arr.put(org.json.JSONObject().put("id", it.id).put("text", it.text).put("owner", it.owner).put("open", it.open).put("due", it.dueAt).put("from", it.from))
         }
         val json = arr.toString()
         val p = prefs(ctx)
+        // Tasks that remind near a place: all of them (they may have no date), for the phone's geofences.
+        val near = org.json.JSONArray()
+        msgs.filter { it.kind == "task" && !it.done && it.near.isNotBlank() && it.place.isNotBlank() }.sortedByDescending { it.at }.take(30).forEach {
+            near.put(org.json.JSONObject().put("id", it.id).put("text", it.text).put("owner", it.owner).put("open", it.open).put("place", it.place).put("near", it.near))
+        }
+        if (p.getString("near_tasks", "[]") != near.toString()) {
+            p.edit().putString("near_tasks", near.toString()).apply()
+            bgScope.launch { try { Nearby.sync(ctx) } catch (_: Exception) { } }
+        }
         if (p.getString("open_tasks", "") != json) {
             p.edit().putString("open_tasks", json).apply()
             bgScope.launch { try { updateWidgets(ctx) } catch (_: Exception) { } }
@@ -213,13 +232,31 @@ object FamilyChat {
     /** Deletes a message this person wrote. */
     suspend fun delete(ctx: Context, id: String): Boolean {
         val fam = Sync.familyRef(ctx) ?: return false
-        val voice = messages.value.firstOrNull { it.id == id }?.let { it.voiceId.ifBlank { it.photoId } }.orEmpty()
+        val blobs = messages.value.firstOrNull { it.id == id }?.let { listOf(it.voiceId, it.photoId, it.fileId) }.orEmpty().filter { it.isNotBlank() }
         return try {
             fam.collection("chat").document(id).delete().await()
             // The recording goes too (the rules let a parent delete it; otherwise it just stays unused).
-            if (voice.isNotBlank()) try { fam.collection("voice").document(voice).delete().await() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            for (b in blobs) try { fam.collection("voice").document(b).delete().await() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             true
         } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    }
+
+    /** Puts an attachment in voice/{id} (≤ 700 KB: one document) and returns its id, or null when it did not go through. */
+    suspend fun upload(ctx: Context, bytes: ByteArray, mime: String): String? {
+        val fam = Sync.familyRef(ctx) ?: return null
+        if (bytes.size.toLong() !in 1..Voice.MAX_BYTES || !Sos.online(ctx)) return null
+        return try {
+            val ref = fam.collection("voice").document()
+            kotlinx.coroutines.withTimeoutOrNull(60_000) {
+                ref.set(
+                    mapOf(
+                        "data" to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP), "mime" to mime,
+                        "at" to System.currentTimeMillis(), "from" to Sync.deviceName(ctx)
+                    )
+                ).await()
+                ref.id
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
     /** Sends a voice message: the recording to voice/{id}, then a chat line that points to it. */

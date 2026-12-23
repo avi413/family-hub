@@ -333,6 +333,7 @@ object Access {
         val code = Sync.familyCode(ctx)
         Sync.stop()
         FamilyChat.stop()
+        FamilyConfig.stop()
         try { Sos.stop(ctx) } catch (_: Exception) { }
         if (u != null && code != null && secure(ctx)) {
             // The push registration first: without access it can no longer be deleted.
@@ -343,7 +344,7 @@ object Access {
             )) try { kotlinx.coroutines.withTimeoutOrNull(5_000) { ref.delete().await() } } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
         il.family.hub.data.AppDb.get(ctx).clearAllTables()
-        for (f in listOf(PREFS, "places", "route", "weather", "sos", "nearby"))
+        for (f in listOf(PREFS, "places", "route", "weather", "sos", "nearby", "famconf"))
             ctx.getSharedPreferences(f, Context.MODE_PRIVATE).edit().clear().commit()
         role.value = null
     }

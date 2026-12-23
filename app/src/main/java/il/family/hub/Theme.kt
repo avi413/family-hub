@@ -13,12 +13,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** Warm, family-friendly palette: coral + teal + sunshine on a cream background. */
+/** Coral, teal and sunshine for what matters, on calm neutral grays (owner, Dec 2026: a clean look, few colours). */
 object Palette {
     val Coral = Color(0xFFF25C3B)
     val Teal = Color(0xFF0B9A93)
     val Sun = Color(0xFFFFB020)
-    val Ink = Color(0xFF2B2118)
+    val Ink = Color(0xFF1B1C21)
 
     // Status pill colors (readable in light and dark)
     val UrgentBg = Color(0xFFFFE0DB)
@@ -42,13 +42,13 @@ private val LightColors = lightColorScheme(
     onTertiary = Color(0xFF3A2600),
     tertiaryContainer = Color(0xFFFFEFC7),
     onTertiaryContainer = Color(0xFF4D3300),
-    background = Color(0xFFFFF8F1),
+    background = Color(0xFFF5F5F8),
     onBackground = Palette.Ink,
     surface = Color.White,
     onSurface = Palette.Ink,
-    surfaceVariant = Color(0xFFFBEBDD),
-    onSurfaceVariant = Color(0xFF7A6A5B),
-    outline = Color(0xFFE6D5C5),
+    surfaceVariant = Color(0xFFE9EAEF),
+    onSurfaceVariant = Color(0xFF666A75),
+    outline = Color(0xFFD7D9E0),
     error = Color(0xFFD93F4B)
 )
 
@@ -65,13 +65,13 @@ private val DarkColors = darkColorScheme(
     onTertiary = Color(0xFF3A2600),
     tertiaryContainer = Color(0xFF5A4000),
     onTertiaryContainer = Color(0xFFFFEFC7),
-    background = Color(0xFF1C1612),
-    onBackground = Color(0xFFF6EBDD),
-    surface = Color(0xFF27201A),
-    onSurface = Color(0xFFF6EBDD),
-    surfaceVariant = Color(0xFF3A3027),
-    onSurfaceVariant = Color(0xFFCDBBA8),
-    outline = Color(0xFF52463B),
+    background = Color(0xFF111215),
+    onBackground = Color(0xFFF1F2F5),
+    surface = Color(0xFF1D1F24),
+    onSurface = Color(0xFFF1F2F5),
+    surfaceVariant = Color(0xFF2B2E35),
+    onSurfaceVariant = Color(0xFFA9AEBA),
+    outline = Color(0xFF454953),
     error = Color(0xFFFF8A93)
 )
 

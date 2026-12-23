@@ -13,6 +13,9 @@ import com.google.android.gms.location.GeofencingEvent
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import il.family.hub.data.AppDb
+import il.family.hub.sched.NEAR_OUT
+import il.family.hub.sched.nearId
+import il.family.hub.sched.nearTask
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -73,6 +76,13 @@ object Nearby {
             fences += Geofence.Builder().setRequestId("dl:" + d.hash).setCircularRegion(pt.lat, pt.lon, RADIUS)
                 .setExpirationDuration(until).setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER).build()
         }
+        for (t in tasks(ctx)) {
+            val pt = spot(ctx, t.optString("place")) ?: continue
+            val near = t.optString("near")
+            fences += Geofence.Builder().setRequestId(nearId(t.optString("id"), near)).setCircularRegion(pt.first, pt.second, RADIUS)
+                .setExpirationDuration(60 * 86_400_000L)
+                .setTransitionTypes(if (near == NEAR_OUT) Geofence.GEOFENCE_TRANSITION_EXIT else Geofence.GEOFENCE_TRANSITION_ENTER).build()
+        }
         val ids = fences.joinToString(",") { it.requestId }
         val pr = p(ctx)
         if (!force && ids == pr.getString("ids", null) && now - pr.getLong("synced", 0) < 4 * 3_600_000L) return
@@ -86,6 +96,22 @@ object Nearby {
         } catch (_: Exception) { }
     }
 
+    /** Open tasks that remind near a place and are mine, or anyone's to take. */
+    private fun tasks(ctx: Context): List<org.json.JSONObject> = try {
+        val me = Sync.deviceName(ctx).trim()
+        val a = org.json.JSONArray(ctx.getSharedPreferences("hub", Context.MODE_PRIVATE).getString("near_tasks", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }
+            .filter { t -> t.optBoolean("open") || t.optString("owner").split(',').any { it.trim().equals(me, true) } }
+    } catch (_: Exception) { emptyList() }
+
+    /** The saved place a task names ("בית" = the family's home address). A free-text address has none: never guessed. */
+    fun spot(ctx: Context, place: String): Pair<Double, Double>? {
+        Places.load(ctx); Routes.load(ctx)
+        Places.book.value.find(place)?.let { return it.lat to it.lon }
+        return if (place.trim() == HOME) Routes.home.value?.let { it.lat to it.lon } else null
+    }
+    const val HOME = "בית"
+
     /** How many places are watched now (for the settings). */
     fun watched(ctx: Context): Int = p(ctx).getString("ids", "").orEmpty().split(',').count { it.isNotBlank() }
 
@@ -94,6 +120,23 @@ object Nearby {
         val db = AppDb.get(ctx)
         val pr = p(ctx)
         val today = LocalDate.now().toEpochDay()
+        val near = ids.mapNotNull { nearTask(it) }
+        if (near.isNotEmpty()) {
+            // Someone may have done it a minute ago: look again before reminding (if there is internet).
+            kotlinx.coroutines.withTimeoutOrNull(4_000) { FamilyChat.refreshTasks(ctx) }
+            val open = tasks(ctx).associateBy { it.optString("id") }
+            for ((id, how) in near) {
+                val t = open[id] ?: continue
+                val k = "shown_${today}_$id"
+                if (pr.getBoolean(k, false)) continue
+                pr.edit().putBoolean(k, true).apply()
+                val place = t.optString("place")
+                Notifier.show(
+                    ctx, 200_000 + (id.hashCode() and 0xFFFF), "📍 " + t.optString("text").lineSequence().first(),
+                    if (how == NEAR_OUT) "יצאתם מ$place" else "הגעתם ל$place", openTab = 12
+                )
+            }
+        }
         for (id in ids.filter { it.startsWith("dl:") }) {
             val d = db.deliveries().byHash(id.removePrefix("dl:")) ?: continue
             if (d.collected) continue
@@ -112,7 +155,7 @@ object Nearby {
 class NearbyReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val e = GeofencingEvent.fromIntent(intent) ?: return
-        if (e.hasError() || e.geofenceTransition != Geofence.GEOFENCE_TRANSITION_ENTER) return
+        if (e.hasError() || e.geofenceTransition !in listOf(Geofence.GEOFENCE_TRANSITION_ENTER, Geofence.GEOFENCE_TRANSITION_EXIT)) return
         val ids = e.triggeringGeofences?.map { it.requestId }.orEmpty()
         if (ids.isEmpty()) return
         val done = goAsync()

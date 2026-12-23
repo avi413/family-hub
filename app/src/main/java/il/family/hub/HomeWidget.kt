@@ -69,7 +69,7 @@ object WidgetText {
 fun wsp(v: Float): androidx.compose.ui.unit.TextUnit = (v * WidgetText.k).sp
 
 /** A row under the clock: a colored pill for the next plans, an amber one for something that needs attention. */
-private data class HLine(val text: String, val warn: Boolean = false, val time: String = "", val who: String = "", val color: Color = HCard)
+private data class HLine(val text: String, val warn: Boolean = false, val time: String = "", val who: String = "", val color: Color = HCard, val task: String = "")
 /** A counter under the clock (open tasks, parcels to collect, vouchers about to expire); a tap opens its tab. */
 private data class HChip(val text: String, val tab: Int, val warn: Boolean = false)
 private data class HData(
@@ -94,6 +94,7 @@ class HomeWidget : GlanceAppWidget() {
         val acts = db.activities().everything()
         val sess = db.sessions().everything()
         Places.load(context)
+        FamilyConfig.load(context)
         val board = buildDay(today, acts, sess, members, Places.book.value.school)
         val prefs = context.getSharedPreferences("hub", Context.MODE_PRIVATE)
         WeatherRepo.load(context)
@@ -121,13 +122,13 @@ class HomeWidget : GlanceAppWidget() {
         // Always shown, also at zero, so "nothing waiting" is clear and not mistaken for something missing.
         val chips = buildList {
             add(HChip(if (tasks.isEmpty()) "📌 אין משימות" else "📌 ${tasks.size} משימות" + if (mine > 0) " · $mine שלי" else "", 12, mine > 0))
-            if (money) {
-                add(HChip(if (parcels.isEmpty()) "📦 אין חבילות" else "📦 ${parcels.size} לאיסוף", 12, parcelsSoon > 0))
+            if (money && FamilyConfig.shows(Feature.DELIVERIES))
+                add(HChip(if (parcels.isEmpty()) "📦 אין חבילות" else "📦 ${parcels.size} לאיסוף", 4, parcelsSoon > 0))
+            if (money && FamilyConfig.shows(Feature.VOUCHERS))
                 add(HChip(if (expiring > 0) "🎟 $expiring פג השבוע" else "🎟 ${vouchers.size} שוברים", 3, expiring > 0))
-            }
         }
         val birthdays = db.birthdays().everything().filter { il.family.hub.sched.nextBirthday(it.month, it.day, today) == today }
-        if (parcelsSoon > 0) lines += HLine("📦 $parcelsSoon חבילות לאיסוף עד מחר", true)
+        if (parcelsSoon > 0 && FamilyConfig.shows(Feature.DELIVERIES)) lines += HLine("📦 $parcelsSoon חבילות לאיסוף עד מחר", true)
         birthdays.forEach { lines += HLine("🎂 יום הולדת ל${it.name}", color = HAmber) }
         val colorOf = board.people.withIndex().associate { (i, p) -> p to Tv.people[i % Tv.people.size] }
         for (r in departures(board).filter { it.doneAt > nowMin }.take(12)) {
@@ -142,7 +143,7 @@ class HomeWidget : GlanceAppWidget() {
         val myTasks = tasks.filter { t -> me.isNotBlank() && t.optString("owner").split(',').any { it.trim() == me } } + tasks.filter { it.optBoolean("open") }
         for (t in myTasks.distinctBy { it.optString("text") }.take(3)) {
             val due = t.optLong("due").takeIf { it > 0 }?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(it)) }.orEmpty()
-            lines += HLine((if (t.optBoolean("open")) "✋ " else "📌 ") + t.optString("text") + if (due.isNotBlank()) " · עד $due" else "")
+            lines += HLine((if (t.optBoolean("open")) "✋ " else "📌 ") + t.optString("text") + if (due.isNotBlank()) " · עד $due" else "", task = t.optString("id"))
         }
         val myChores = if (me.isBlank()) emptyList() else il.family.hub.sched.choreOccurrences(db.chores().everything(), db.choreItems().everything(), today, today)
             .filter { !it.done && it.assignee.trim() == me }
@@ -219,7 +220,9 @@ private fun HomeContent(d: HData) {
         for (l in d.lines.take(fit)) {
             val bg = if (l.warn) Color(0xFFFFB74D) else l.color
             Row(
-                GlanceModifier.fillMaxWidth().height(30.dp).background(bg).cornerRadius(15.dp).padding(horizontal = 12.dp),
+                GlanceModifier.fillMaxWidth().height(30.dp).background(bg).cornerRadius(15.dp).padding(horizontal = 12.dp)
+                    // A task opens itself, with its details and buttons.
+                    .let { m -> if (l.task.isBlank()) m else m.clickable(actionStartActivity(Intent(ctx, MainActivity::class.java).putExtra("tab", 12).putExtra("task", l.task))) },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (l.time.isNotBlank()) {

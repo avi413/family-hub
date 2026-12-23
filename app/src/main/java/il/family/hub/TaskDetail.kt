@@ -27,22 +27,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
-import il.family.hub.sched.hasMore
+import il.family.hub.sched.NEAR_OUT
 import il.family.hub.sched.taskLinks
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
-/** Small marks for the task card: there is a place, notes or a link behind it. */
-fun taskMarks(t: ChatMsg): String = buildString {
-    if (t.place.isNotBlank()) append(" 📍")
-    if (t.notes.isNotBlank()) append(" 📝")
-    if (taskLinks(t.text, t.notes).isNotEmpty()) append(" 🔗")
-}
-
-/** True when the card has something more to show than its title. */
-fun taskHasMore(t: ChatMsg) = hasMore(t.text, t.place, t.notes) || t.text.length > 60
 
 private fun openUrl(ctx: Context, url: String) {
     try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { toast(ctx, "אין אפליקציה שפותחת את הקישור") }
@@ -62,10 +52,16 @@ fun TaskDetailDialog(t: ChatMsg, me: String, parent: Boolean, onDismiss: () -> U
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
-        title = { Text("📌 משימה") },
+        title = {
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CatTile(t.category()); Text(t.category().label, fontSize = 18.sp)
+            }
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SelectionContainer { Text(t.text, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+                if (t.photoId.isNotBlank()) PhotoView(t.photoId)
+                if (t.voiceId.isNotBlank()) VoiceRow(t.voiceId, t.voiceSec, MaterialTheme.colorScheme.primary)
                 if (t.notes.isNotBlank()) SelectionContainer { Text(t.notes, fontSize = 15.sp) }
                 Text(
                     listOfNotNull(
@@ -77,12 +73,16 @@ fun TaskDetailDialog(t: ChatMsg, me: String, parent: Boolean, onDismiss: () -> U
                 )
                 if (t.place.isNotBlank()) {
                     Text("📍 ${t.place}", fontSize = 15.sp)
-                    FilledTonalButton(onClick = { navigateTo(ctx, t.place) }, modifier = Modifier.fillMaxWidth()) { Text("🧭 ניווט") }
+                    if (t.near.isNotBlank()) Text(if (t.near == NEAR_OUT) "תזכורת כשיוצאים משם" else "תזכורת כשמגיעים לשם", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // A saved place opens by its checked address; anything else as it was typed.
+                    val to = Places.book.value.find(t.place)?.address?.ifBlank { null } ?: (if (t.place.trim() == Nearby.HOME) Routes.home.value?.address else null) ?: t.place
+                    FilledTonalButton(onClick = { navigateTo(ctx, to) }, modifier = Modifier.fillMaxWidth()) { Text("🧭 ניווט") }
                 }
                 for (l in links) OutlinedButton(onClick = { openUrl(ctx, l.url) }, modifier = Modifier.fillMaxWidth()) { Text(l.label) }
-                if (t.place.isBlank() && t.notes.isBlank() && links.isEmpty()) {
-                    Text("אין מיקום או הערות למשימה הזו.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
-                }
+                if (t.fileId.isNotBlank()) OutlinedButton(
+                    onClick = { bgScope.launch(kotlinx.coroutines.Dispatchers.Main) { TaskFiles.open(ctx, t.fileId, t.fileName, t.fileMime)?.let { toast(ctx, it) } } },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("📎 ${t.fileName}", maxLines = 1) }
                 if (confirmDelete) {
                     Text("למחוק את המשימה לכולם?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                     Button(onClick = {
@@ -101,7 +101,7 @@ fun TaskDetailDialog(t: ChatMsg, me: String, parent: Boolean, onDismiss: () -> U
         confirmButton = {
             when {
                 t.open -> Button(onClick = { bgScope.launch { FamilyChat.claim(ctx, t.id) }; onDismiss() }) { Text("אני לוקח") }
-                canDone -> Button(onClick = { bgScope.launch { FamilyChat.done(ctx, t.id) }; onDismiss() }) { Text("✓ בוצע") }
+                canDone -> Button(onClick = { completeTask(ctx, t); onDismiss() }) { Text("✓ בוצע") }
                 else -> TextButton(onClick = onDismiss) { Text("סגירה") }
             }
         },

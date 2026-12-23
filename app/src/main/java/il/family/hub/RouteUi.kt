@@ -187,12 +187,12 @@ fun NearbyCard() {
     }
     SectionCard("תזכורות כשעוברים ליד", "📍") {
         Text(
-            "כשעוברים ליד נקודת איסוף של משלוח שמחכה, הטלפון מזכיר עם הקוד. מופעל בכל טלפון בנפרד.",
+            "הטלפון מזכיר כשעוברים ליד נקודת איסוף של משלוח, וכשמגיעים למקום של משימה או יוצאים ממנו. מופעל בכל טלפון בנפרד.",
             fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         when {
             on && ready -> {
-                Text("✓ פועל בטלפון הזה · ${Nearby.watched(ctx)} נקודות איסוף במעקב", fontSize = 14.sp)
+                Text("✓ פועל בטלפון הזה · ${Nearby.watched(ctx)} מקומות במעקב", fontSize = 14.sp)
                 OutlinedButton(onClick = { scope.launch { Nearby.setOn(ctx, false) } }) { Text("כיבוי") }
             }
             on -> {
@@ -208,7 +208,7 @@ fun NearbyCard() {
         title = { Text("📍 מיקום, רק בשביל התזכורת") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("כדי להזכיר כשעוברים ליד נקודת איסוף, הטלפון צריך לדעת שמתקרבים אליה, גם כשהאפליקציה סגורה.", fontSize = 14.sp)
+                Text("כדי להזכיר ליד נקודת איסוף או ליד מקום של משימה, הטלפון צריך לדעת שמתקרבים או מתרחקים, גם כשהאפליקציה סגורה.", fontSize = 14.sp)
                 Text("• המיקום נשאר בטלפון. הוא לא נשמר ולא נשלח לאף אחד, גם לא לבני המשפחה.", fontSize = 14.sp)
                 Text("• הטלפון עצמו בודק את האזורים, בלי לרוקן את הסוללה.", fontSize = 14.sp)
                 Text("• אפשר לכבות כאן בכל רגע.", fontSize = 14.sp)
