@@ -82,6 +82,7 @@ fun CouponsScreen(
     val finished = list.filter { (it.used || couponExpired(it)) && matches(it) }
     val allActive = list.filter { !it.used && !couponExpired(it) }
     var showFinished by remember { mutableStateOf(false) }
+    var showDeleted by remember { mutableStateOf(false) }
     var using by remember { mutableStateOf<Coupon?>(null) }
     var showCode by remember { mutableStateOf<Coupon?>(null) }
     var attachFor by remember { mutableStateOf<Coupon?>(null) }
@@ -127,6 +128,7 @@ fun CouponsScreen(
                 if (expanded) items(items, key = { it.id }) { c ->
                     SwipeCard(
                         actionLabel = "השתמשתי", onAction = { using = c }, onDelete = { onDelete(c) },
+                deleteTitle = "למחוק את השובר של ${c.store}?", deleteText = "השובר יימחק אצל כל המשפחה. אפשר לשחזר אותו מ״שוברים שנמחקו״ בתחתית המסך.",
                         modifier = Modifier.animateItem().padding(start = 12.dp)
                     ) { CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = { using = c }, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c }, onEdit = if (canEdit) ({ editing = c }) else null) }
                 }
@@ -134,6 +136,7 @@ fun CouponsScreen(
         } else items(active, key = { it.id }) { c ->
             SwipeCard(
                 actionLabel = "השתמשתי", onAction = { using = c }, onDelete = { onDelete(c) },
+                deleteTitle = "למחוק את השובר של ${c.store}?", deleteText = "השובר יימחק אצל כל המשפחה. אפשר לשחזר אותו מ״שוברים שנמחקו״ בתחתית המסך.",
                 modifier = Modifier.animateItem()
             ) { CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = { using = c }, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c }, onEdit = if (canEdit) ({ editing = c }) else null) }
         }
@@ -145,14 +148,19 @@ fun CouponsScreen(
             }
             if (showFinished) {
                 items(finished, key = { it.id }) { c ->
-                    SwipeCard(actionLabel = null, onAction = null, onDelete = { onDelete(c) }, modifier = Modifier.animateItem()) {
+                    SwipeCard(
+                        actionLabel = null, onAction = null, onDelete = { onDelete(c) }, modifier = Modifier.animateItem(),
+                        deleteTitle = "למחוק את השובר של ${c.store}?", deleteText = "השובר יימחק אצל כל המשפחה. אפשר לשחזר אותו מ״שוברים שנמחקו״ בתחתית המסך."
+                    ) {
                         CouponCard(c, uses.filter { it.couponId == c.id }, onUseClick = {}, onUndo = if (c.used) ({ onUndo(c) }) else null, onBarcode = { if (c.barcode != null) showCode = c else attachFor = c }, onEdit = if (canEdit) ({ editing = c }) else null)
                     }
                 }
             }
         }
+        if (canEdit) item { TextButton(onClick = { showDeleted = true }) { Text("🗑 שוברים שנמחקו") } }
     }
 
+    if (showDeleted) DeletedCouponsDialog(list.mapNotNull { it.code?.trim() }.toSet()) { showDeleted = false }
     editing?.let { c ->
         EditCouponDialog(c, list.mapNotNull { it.code }.toSet()) { editing = null }
     }
@@ -516,3 +524,50 @@ fun EditCouponDialog(c: Coupon, knownCodes: Set<String>, onDismiss: () -> Unit) 
 @Composable
 private fun Modifier.androidx_verticalScroll(): Modifier =
     this.verticalScroll(androidx.compose.foundation.rememberScrollState())
+
+/** Vouchers deleted by mistake: the family's cloud keeps them, a parent brings them back. */
+@Composable
+private fun DeletedCouponsDialog(knownCodes: Set<String>, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<Sync.DeletedCoupon>?>(null) }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        // A copy merged into a voucher that is still here is not something to restore.
+        val r = Sync.deletedCoupons(ctx)
+        if (r == null) error = "לא הצלחתי לטעון. בדקו חיבור לאינטרנט ונסו שוב." else items = r.filter { it.code.isBlank() || it.code !in knownCodes }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text("שוברים שנמחקו") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val l = items
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+                else if (l == null) Text("טוען...")
+                else if (l.isEmpty()) Text("אין שוברים שנמחקו")
+                for (d in l.orEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(d.store + (d.remaining?.let { " · ${fmtMoney(it)}" } ?: ""), fontWeight = FontWeight.Bold)
+                        Text(
+                            "נמחק ${dueLabel(d.deletedAt)}" + (if (d.used) " · כבר נוצל" else "") + (if (d.code.isNotBlank()) " · קוד שמסתיים ב-${d.code.takeLast(4)}" else ""),
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(enabled = busy.isEmpty(), onClick = {
+                        busy = d.hash
+                        scope.launch {
+                            val ok = Sync.restoreCoupon(ctx, d.hash)
+                            busy = ""
+                            if (ok) { items = items?.filterNot { it.hash == d.hash }; toast(ctx, "השובר של ${d.store} חזר") }
+                            else toast(ctx, "השחזור נכשל. בדקו חיבור לאינטרנט ונסו שוב.")
+                        }
+                    }) { Text(if (busy == d.hash) "משחזר..." else "שחזור") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("סגירה") } }
+    )
+}

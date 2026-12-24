@@ -28,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -256,6 +257,44 @@ object Sync {
         db.chores().everything().forEach { pushChore(ctx, it) }
         db.choreItems().everything().forEach { pushChoreItem(ctx, it) }
         db.birthdays().everything().forEach { pushBirthday(ctx, it) }
+    }
+
+    // ------------------------------------------------------------------ deleted vouchers
+
+    data class DeletedCoupon(val hash: String, val store: String, val code: String, val remaining: Double?, val used: Boolean, val deletedAt: Long)
+
+    /** The last vouchers deleted in the family, newest first (a delete only marks the document). Null = could not read. */
+    suspend fun deletedCoupons(ctx: Context): List<DeletedCoupon>? = withContext(Dispatchers.IO) {
+        val fam = family(ctx) ?: return@withContext emptyList()
+        try {
+            if (!ensureAuth()) return@withContext null
+            val snap = withTimeoutOrNull(20_000) {
+                fam.collection("coupons").whereEqualTo("deleted", true).get(com.google.firebase.firestore.Source.SERVER).await()
+            } ?: return@withContext null
+            snap.documents.map { d ->
+                val m = d.data.orEmpty()
+                DeletedCoupon(d.id, m.str("store") ?: "לא זוהה", m.str("code").orEmpty().trim(), m.dbl("remaining"), m.flag("used"), m.lng("updatedAt") ?: 0L)
+            }.sortedByDescending { it.deletedAt }.take(30)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+    }
+
+    /** Brings a deleted voucher back for the whole family, with its balance and history. */
+    suspend fun restoreCoupon(ctx: Context, hash: String): Boolean = withContext(Dispatchers.IO) {
+        val fam = family(ctx) ?: return@withContext false
+        try {
+            if (!ensureAuth()) return@withContext false
+            withTimeoutOrNull(20_000) {
+                val ref = fam.collection("coupons").document(hash)
+                val m = ref.get(com.google.firebase.firestore.Source.SERVER).await().data ?: return@withTimeoutOrNull false
+                val now = System.currentTimeMillis()
+                val line = "$now\t${deviceName(ctx).replace('\t', ' ')}\tשוחזר"
+                val change = mapOf<String, Any>("deleted" to false, "updatedAt" to now, "log" to listOf(m.str("log").orEmpty(), line).filter { it.isNotBlank() }.joinToString("\n"))
+                ref.update(change).await()
+                applyCoupon(ctx, hash, m + change, notifyNew = false)
+                updateWidgets(ctx)
+                true
+            } ?: false
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
     }
 
     // ------------------------------------------------------------------ pull (cloud -> local)

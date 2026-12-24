@@ -18,7 +18,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -125,7 +131,7 @@ fun EmptyState(emoji: String, title: String, subtitle: String) {
 
 /**
  * A card that can be swiped: toward the start side runs [onAction] (card snaps back, the data change moves it away),
- * toward the end side deletes it.
+ * toward the end side deletes it, after a question (owner, Dec 2026: two vouchers were deleted by a slip of the finger).
  */
 @Composable
 fun SwipeCard(
@@ -133,9 +139,19 @@ fun SwipeCard(
     onAction: (() -> Unit)?,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    deleteTitle: String = "למחוק?",
+    deleteText: String = "הפריט יימחק אצל כל המשפחה.",
     content: @Composable () -> Unit
 ) {
     val canDelete = Access.role.collectAsState().value.canEdit()
+    var asking by remember { mutableStateOf(false) }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text(deleteTitle) },
+        text = { Text(deleteText) },
+        confirmButton = { TextButton(onClick = { asking = false; onDelete() }) { Text("מחיקה", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { Button(onClick = { asking = false }) { Text("להשאיר") } }
+    )
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = { v ->
             when (v) {
@@ -144,8 +160,8 @@ fun SwipeCard(
                     false
                 }
                 SwipeToDismissBoxValue.EndToStart -> {
-                    onDelete()
-                    true
+                    asking = true
+                    false
                 }
                 else -> false
             }
