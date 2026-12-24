@@ -138,7 +138,6 @@ fun HomeScreen(
     val myName = Sync.deviceName(ctx)
     val wx by WeatherRepo.wx.collectAsState()
     val leaves by Routes.leaves.collectAsState()
-    LaunchedEffect(day, board.rides, nowMin / 10) { if (canEdit) Routes.refresh(ctx, day, board.rides, if (offset == 0) nowMin else -1) }
     var taskOpen by remember { mutableStateOf<String?>(null) }
     taskOpen?.let { id ->
         val t = chat.firstOrNull { it.id == id }
@@ -158,6 +157,20 @@ fun HomeScreen(
     val urgentDeliveries = if (!FamilyConfig.shows(Feature.DELIVERIES)) emptyList() else waiting.filter { d -> (d.deadline != null && d.deadline - nowMs < 3 * DAY_MS) || nowMs - d.createdAt > 2 * DAY_MS }
     val expiring = if (!FamilyConfig.shows(Feature.VOUCHERS)) emptyList() else active.filter { it.expiry != null && it.expiry - nowMs < 14 * DAY_MS }.sortedBy { it.expiry }
     val dayChores = remember(day, chores, choreItems) { choreOccurrences(chores, choreItems, day, day) }
+
+    // My day as one list: what, when, where, when to leave and what to take. The family's day is one tap away.
+    val hubPrefs = remember { ctx.getSharedPreferences("hub", android.content.Context.MODE_PRIVATE) }
+    var familyView by remember { mutableStateOf(hubPrefs.getBoolean("home_family", false)) }
+    val linked = me != null && board.people.any { isMe(it) }
+    val mine = linked && (kidView || !familyView)
+    val plan = if (!linked) emptyList() else dayPlan(
+        board, me!!, canEdit, planTasks(allTasks, myName, day).filter { offset > 0 || it.dueMin >= nowMin },
+        schoolGear(day, activities)
+    ) { book.find(it) != null }
+    LaunchedEffect(day, board.rides, plan, nowMin / 10) { if (canEdit) Routes.refresh(ctx, day, board.rides, if (offset == 0) nowMin else -1, plan) }
+    var showPast by remember(day) { mutableStateOf(false) }
+    val hasHome by Routes.home.collectAsState()
+    val hasKey by Routes.hasKey.collectAsState()
 
     // My habits and how much of my day is done.
     LaunchedEffect(Unit) { FamilyConfig.load(ctx); MyDay.load(ctx) }
@@ -196,6 +209,12 @@ fun HomeScreen(
                 }
             }
         }
+        if (linked && !kidView) item {
+            Segments(listOf("היום שלי", "כל המשפחה"), if (mine) 0 else 1) { i ->
+                familyView = i == 1
+                hubPrefs.edit().putBoolean("home_family", familyView).apply()
+            }
+        }
         if (offset == 0) item {
             val until by Sos.outingUntil.collectAsState()
             LaunchedEffect(Unit) { Sos.load(ctx) }
@@ -213,8 +232,8 @@ fun HomeScreen(
                 }
             }
         }
-        if (offset == 0) item { BriefBlock() }
-        item { WeatherBlock(board, offset, nowMin, canEdit) }
+        if (offset == 0 && !mine) item { BriefBlock() }
+        item { WeatherBlock(board, offset, nowMin, canEdit, maxTips = if (mine) 0 else 3) }
         if (Sync.familyCode(ctx) == null) {
             item {
                 Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -246,7 +265,77 @@ fun HomeScreen(
                 )
             }
         }
-        if (offset == 0 && progress.total > 0) item { ProgressCard(progress) }
+        if (offset == 0 && progress.total > 0 && (!mine || kidView)) item { ProgressCard(progress) }
+        if (mine) {
+            val coming = if (offset == 0) plan.filter { !it.past(nowMin) } else plan
+            val over = plan.size - coming.size
+            val next = if (offset == 0) coming.firstOrNull { !it.now(nowMin) } else null
+            if (coming.isEmpty()) item {
+                val tomorrow = if (offset == 0) dayPlan(buildDay(today + 1, activities, sessions, peopleOf(members), book.school), me!!, canEdit).firstOrNull() else null
+                FlatCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (over > 0) "סיימת את מה שתוכנן להיום" else if (offset == 0) "אין לך שום דבר מתוכנן היום" else "אין לך שום דבר מתוכנן ביום הזה", fontWeight = FontWeight.Bold)
+                        if (tomorrow != null) Text("מחר מתחילים ב-${hm(tomorrow.start)}: ${tomorrow.title}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (over > 0) item { TextButton(onClick = { showPast = !showPast }) { Text(if (showPast) "להסתיר מה שעבר" else "מה שעבר היום ($over)") } }
+            items(if (showPast) plan else coming, key = { "p" + it.key + it.kind }) { s ->
+                val past = offset == 0 && s.past(nowMin)
+                Box(Modifier.alpha(if (past) 0.5f else 1f)) {
+                    PlanCard(
+                        s, next = s === next, label = if (past) "" else if (offset == 0 && s.now(nowMin)) "עכשיו" else if (s === next) "הבא בתור" else "",
+                        leave = if (s.goes && !past) leaves[Routes.id(day, s)] else null, nowMin = nowMin, today = offset == 0,
+                        rain = wx?.hourAt(day, s.start)?.rain?.takeIf { it >= 50 && !past }, canFix = canEdit && !past,
+                        onOpen = {
+                            when {
+                                s.taskId.isNotEmpty() -> taskOpen = s.taskId
+                                s.ride != null && canEdit -> editRide = s.ride
+                                else -> goTo(1)
+                            }
+                        },
+                        onFix = { s.occ?.let { o -> fixRide = s.ride ?: Ride(o, false, s.start, me!!, s.title, s.place, me) } },
+                        onDone = if (s.kind == StepKind.TASK) ({ chat.firstOrNull { it.id == s.taskId }?.let { completeTask(ctx, it) } }) else null
+                    )
+                }
+            }
+            if (plan.any { leaves[Routes.id(day, it)] != null && it.goes }) item {
+                Text(Routes.CREDIT, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (canEdit && plan.any { it.goes } && (hasHome == null || !hasKey)) item {
+                Text("כדי לראות מתי לצאת: הגדרות ← ניהול המשפחה ← מתי לצאת", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            // What waits for a decision: rides nobody took, and being needed in two places.
+            val open = if (canEdit) rides.filter { it.open && !(offset == 0 && it.time < nowMin) } else emptyList()
+            val myClashes = if (kidView) emptyList() else board.clashes.filter { it.startsWith(me!!.trim() + " ") }
+            if (open.isNotEmpty() || myClashes.isNotEmpty()) {
+                item { GroupLabel("צריך להחליט", warn = true) }
+                items(myClashes) { c -> Text(c, color = MaterialTheme.colorScheme.error, fontSize = 14.sp) }
+                items(open, key = { "o" + it.key }) { r -> OpenRideRow(r, { editRide = r }) { setDriver(ctx, r, me!!) } }
+            }
+
+            // To do today, without an hour: a few, and the rest in the tasks screen.
+            if (offset == 0) {
+                val inPlan = plan.map { it.taskId }.toSet()
+                val todo = openTasks.filter { (it.open || it.mine(myName)) && it.id !in inPlan && (it.dueAt <= endOfToday()) }
+                val myChores = dayChores.filter { !it.done && isMe(it.assignee) }
+                if (todo.isNotEmpty() || myChores.isNotEmpty()) item { GroupLabel("לעשות היום") }
+                items(todo.take(3), key = { "t" + it.id }) { t -> TaskCard(t, myName, canEdit) { taskOpen = t.id } }
+                items(myChores.take(3), key = { "ch" + it.key }) { MyChoreRow(it) }
+                val myHabits = habitRows.filter { (_, p) -> isMe(p) }
+                if (kidView) items(myHabits, key = { (h, _) -> "hb" + h.id }) { (h, p) -> HabitRow(h, p, habitCount(itemByKey[habitKey(h.id, today, p)]), false, null) }
+                val hidden = (todo.size - 3).coerceAtLeast(0) + (myChores.size - 3).coerceAtLeast(0)
+                if (hidden > 0) item { LinkRow("עוד $hidden משימות") { Nav.tab = 12 } }
+                if (!kidView && myHabits.isNotEmpty()) item {
+                    LinkRow("הרגלים: ${myHabits.count { (h, p) -> habitCount(itemByKey[habitKey(h.id, today, p)]) >= h.target }} מתוך ${myHabits.size} היום") { Nav.tab = 12 }
+                }
+                if (money && urgentDeliveries.isNotEmpty()) item { LinkRow("משלוחים שמחכים לאיסוף: ${urgentDeliveries.size}") { goTo(4) } }
+                if (money && expiring.isNotEmpty()) item { LinkRow("שוברים שעומדים לפוג: ${expiring.size}") { goTo(3) } }
+            }
+        } else {
+        if (!linked && members.isNotEmpty()) item {
+            Text("כדי לראות כאן את היום שלך: הגדרות ← התראות ← ״מי אני״", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         // My tasks first: things to do now, before the plans (everything else is in the schedule tab → משימות).
         val myTasks = openTasks.filter { it.open || it.mine(myName) }
         if (offset == 0 && openTasks.isNotEmpty()) {
@@ -399,6 +488,7 @@ fun HomeScreen(
                 val (bg, fg) = dueColors(c.expiry ?: nowMs)
                 AttentionRow(c.store, c.remaining?.let { "יתרה ${fmtMoney(it)}" } ?: "שובר עומד לפוג", dueText(c.expiry ?: nowMs), bg, fg, "השתמשתי") { onUse(c) }
             }
+        }
         }
     }
 

@@ -17,10 +17,11 @@ fun drivenRide(r: Ride) = r.driver != ALONE && r.driver != NONE && !r.walk && !r
 /** When the car should be there: a few minutes before the start, or at the end for a pickup. */
 fun arriveTarget(r: Ride) = if (r.pickup) r.time else r.time - DROP_EARLY
 
-fun leaveOf(r: Ride, travelSec: Int, delaySec: Int): Leave {
+fun leaveOf(r: Ride, travelSec: Int, delaySec: Int): Leave = leaveAt(arriveTarget(r), travelSec, delaySec)
+
+fun leaveAt(target: Int, travelSec: Int, delaySec: Int): Leave {
     val travel = (travelSec + 59) / 60
-    val t = arriveTarget(r)
-    return Leave(t - travel, travel, delaySec / 60, t)
+    return Leave(target - travel, travel, delaySec / 60, target)
 }
 
 /** TomTom Routing (calculateRoute v1) answer → travel seconds (with traffic) and the traffic delay in seconds. */

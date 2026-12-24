@@ -5,7 +5,8 @@ import android.location.Geocoder
 import il.family.hub.sched.Leave
 import il.family.hub.sched.Ride
 import il.family.hub.sched.arriveTarget
-import il.family.hub.sched.leaveOf
+import il.family.hub.sched.PlanStep
+import il.family.hub.sched.leaveAt
 import il.family.hub.sched.needsDrive
 import il.family.hub.sched.parseTomTom
 import kotlinx.coroutines.CancellationException
@@ -52,6 +53,15 @@ object Routes {
     /** Changes when the ride, its time, its place or the place's address change (then it is computed again). */
     fun id(day: Long, r: Ride) = "$day|${r.key}|${r.time}|${r.place.trim()}|" + (Places.book.value.find(r.place)?.let { "${it.lat},${it.lon}" } ?: "")
     fun leave(day: Long, r: Ride): Leave? = leaves.value[id(day, r)]
+
+    private fun spotId(place: String) = Places.book.value.find(place)?.let { "${it.lat},${it.lon}" } ?: ""
+    /** A drive in one person's plan. A ride from home shares the time already computed for that ride. */
+    fun id(day: Long, s: PlanStep): String =
+        if (s.ride != null && s.from.isBlank()) id(day, s.ride)
+        else "$day|step|${s.key}|${s.arrive}|${s.from.trim()}|${s.place.trim()}|${spotId(s.from)}|${spotId(s.place)}"
+
+    /** One drive to compute; [from] "" = home. */
+    private data class Want(val id: String, val from: String, val to: String, val target: Int)
 
     /** What this device already knows (no network). */
     fun load(ctx: Context) {
@@ -132,9 +142,10 @@ object Routes {
 
     /**
      * Computes the missing or stale leave times of a day's rides. Near rides (3 hours) are refreshed every 30 minutes
-     * for live traffic; others once. [nowMin] is -1 for another day. Safe to call often.
+     * for live traffic; others once. [nowMin] is -1 for another day. [steps] = the drives of this person's own plan
+     * (also from one place straight to the next). Safe to call often.
      */
-    suspend fun refresh(ctx: Context, day: Long, rides: List<Ride>, nowMin: Int) {
+    suspend fun refresh(ctx: Context, day: Long, rides: List<Ride>, nowMin: Int, steps: List<PlanStep> = emptyList()) {
         load(ctx)
         Places.load(ctx)
         val pr = p(ctx)
@@ -147,23 +158,26 @@ object Routes {
             val m = cache(ctx).toMutableMap()
             var calls = 0
             var changed = false
-            for (r in rides) {
-                if (!needsDrive(r) || calls >= 10) continue
-                val target = arriveTarget(r)
+            val wants = (steps.filter { it.goes }.map { Want(id(day, it), it.from, it.place, it.arrive) } +
+                rides.filter { needsDrive(it) }.map { Want(id(day, it), "", it.place, arriveTarget(it)) }).distinctBy { it.id }
+            for (w in wants) {
+                if (calls >= 10) break
+                val target = w.target
                 if (nowMin >= 0 && target <= nowMin) continue
-                val id = id(day, r)
+                val id = w.id
                 val old = m[id]
                 val age = old?.let { now - it.getLong(4) } ?: Long.MAX_VALUE
                 val soon = nowMin >= 0 && target - nowMin <= 180
                 if (old != null && !(soon && age > 30 * 60_000L) && age < 24 * 3_600_000L) continue
                 // Only places with an address a parent chose; never a guess from the activity's text.
-                val spot = Places.book.value.find(r.place) ?: continue
+                val spot = Places.book.value.find(w.to) ?: continue
+                val start = if (w.from.isBlank()) Pt(h.lat, h.lon, "") else Places.book.value.find(w.from)?.let { Pt(it.lat, it.lon, "") } ?: continue
                 val to = Pt(spot.lat, spot.lon, spot.address)
                 val at = LocalDate.ofEpochDay(day).atTime(target / 60, target % 60).atZone(ZoneId.systemDefault())
                 calls++
-                when (val res = route(k, Pt(h.lat, h.lon, ""), to, at.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))) {
+                when (val res = route(k, start, to, at.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))) {
                     is RouteResult.Ok -> {
-                        val l = leaveOf(r, res.travelSec, res.delaySec)
+                        val l = leaveAt(target, res.travelSec, res.delaySec)
                         m[id] = JSONArray(listOf(l.leaveMin, l.travelMin, l.delayMin, l.target, now))
                         changed = true
                         problem.value = ""

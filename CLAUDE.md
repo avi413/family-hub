@@ -30,7 +30,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `TaskInfoTest`, `TaskBoardTest`, `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`, `InviteTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `TaskInfoTest`, `TaskBoardTest`, `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`, `InviteTest`, `DayPlanTest`.
 - **Every release goes through a pull request (owner's rule, Dec 2026). Never push to `main` directly.**
   1. Work and commit on the `claude/...` branch.
   2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
@@ -149,7 +149,11 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - Nobody has to remember to turn it on (owner's concern): (1) a parent's "🆘 הפעלת מצב חירום אצל כל המשפחה" sends
   kind "start"; its chat text `Sos.START_TEXT` comes as an urgent (HIGH) push, and `PushService` starts the listener
   in full mode (Android allows a foreground service from a high-priority FCM message); a "start" heard in the chat or
-  over the mesh does the same. (2) Family standby (`config/emergency.standby`, a parent's switch): every phone runs
+  over the mesh does the same. (2) Family standby (`config/emergency.standby`, a parent's switch; on by default).
+  **With internet no service runs** (`Sos.needsService`; owner's battery report, Dec 2026: Android flagged the app and Play
+  services because standby kept Nearby and two Bluetooth scans on all day): the quiet ear (`Shout.watch`) and urgent
+  pushes wake the phone. Phones without extended advertising have no quiet ear, so with internet they do not hear a
+  neighbour that is offline. Without internet, or during an outing, a phone runs
   `SosService` in "standby" (Nearby low power = BLE only, no GPS), started from the UI, the 15-min worker (allowed in
   the background only with battery optimization off → `Sos.askUnrestricted`; else a daily "tap to turn on"
   notification), boot/app update (`SosBootReceiver`). A family message or 5 minutes without internet → "full" + a
@@ -294,6 +298,17 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   only when GitHub secrets CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID exist; creates KV `family-hub-mcp-oauth`;
   puts GOOGLE_CLIENT_ID/SECRET as Worker secrets; prints the URL in the job summary). No rules change was needed.
 
+## Home = my day (owner, Dec 2026: "I only see cubes, too much noise; show me what I have, where, when to go, what to take")
+- `HomeScreen` opens on "היום שלי": one list in time order from `dayPlan` (`sched/DayPlan.kt`, UI in `HomePlan.kt`): my own
+  activities, the children I bring or collect, my tasks with an hour. Each line: time, title, place, "לצאת ב-…" and from
+  where, what to take, rain. The next one is larger with a navigation button. Then "צריך להחליט" (rides without a driver, my
+  clashes), up to 3 tasks, and one-line links for the rest. "כל המשפחה" is the older full view (prefs `home_family`).
+  A child has only their own day. Keep this screen quiet: new things go behind a link, not as another card.
+- A parent's own activity with a place is a drive although it has no "ride" (NONE/NONE): `PlanStep.goes`. A drive starts at
+  the place before when there is under `STRAIGHT_GAP` (60) minutes between them, else from home. Times: `Routes.refresh(steps)`,
+  `Routes.id(day, step)`; the worker's "time to leave" notification uses the same plan.
+- What to take: `Activity.note` (weekly class), `Session.note` (that day), a task's notes, school equipment on a school ride.
+
 ## Tasks (owner, Dec 2026: "tasks are real activities, not reminders")
 - One idea, "משימות", in the schedule tab (`WeekScreen` mode 2, chip "📌 משימות", `ChoresScreen`; `Nav.tab = 12` opens it):
   mine, open (✋ anyone takes), with others (not for a child), repeating ("משימות קבועות" = the old chores; the word "מטלות" is gone). "משימה חדשה" asks:
@@ -319,7 +334,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
 - No in-app map for now (owner). If wanted: MapLibre + OpenFreeMap (no key), not Google Maps (needs billing).
 - Rota: a repeating task's `assignee` may hold several names ("a,b,c"); `turnOf` (sched/Chores.kt) picks whose turn it
   is per occurrence from a fixed start, so every phone agrees. No schema change.
-- Home starts with "המשימות שלי" (mine + open). Home widget lists up to 3 of my/open tasks and 2 of my repeating ones.
+- Home widget lists up to 3 of my/open tasks and 2 of my repeating ones.
 - Reminders (worker, phones, switch `Alerts.choresOn`): due → whoever has it; late → once in the evening (19-21);
   open for 2 h → everyone else, once. Each once per task (prefs `td_`/`tl_<day>`/`to_`).
 
