@@ -102,7 +102,7 @@ object Actions {
 
     suspend fun deleteCoupon(ctx: Context, c: Coupon) {
         val db = AppDb.get(ctx)
-        Sync.pushCoupon(ctx, c.copy(updatedAt = System.currentTimeMillis()), deleted = true)
+        Sync.pushCoupon(ctx, c.copy(updatedAt = System.currentTimeMillis()).logged(Sync.deviceName(ctx), "נמחק"), deleted = true)
         db.coupons().deleteUses(c.id)
         db.coupons().delete(c)
         updateWidgets(ctx)

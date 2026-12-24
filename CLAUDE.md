@@ -377,6 +377,8 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   canEdit = admin|parent; canSeeMoney = admin|parent|child. `invites/{code}`: one-time, 7 days.
 - `coupons`, `deliveries`: from `SmsParser`/AI; coupon `log` = tab-separated `time\twho\twhat` lines (history).
   Children see deliveries and mark pickup/use only.
+  Deleting by a swipe always asks first (`SwipeCard`). Deleted vouchers stay in Firestore (`deleted: true`) and a parent
+  restores them from "🗑 שוברים שנמחקו" at the bottom of the vouchers tab (`Sync.deletedCoupons` / `restoreCoupon`).
 - Who sees a voucher (owner, Dec 2026): parents see all; anyone else only what they added (`ownerUid`, set where a
   voucher is created: `Actions.addVoucher`, `newFromMessage`, `Ingest`) and what a parent shared (`viewers` = account
   ids or `ALL_VIEWERS` "*"; `Coupon.visibleTo`). A parent picks it on the voucher card ("👁 רואים … · מי רואה?",
