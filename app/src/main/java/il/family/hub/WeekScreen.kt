@@ -148,7 +148,7 @@ private fun OccDialog(
                 PersonPicker("מי מביא", drop, known, parents) { drop = it }
                 PersonPicker("מי אוסף", pickup, known, parents) { pickup = it }
                 OutlinedTextField(
-                    value = note, onValueChange = { note = it }, label = { Text("הערה") },
+                    value = note, onValueChange = { note = it }, label = { Text("מה לקחת / הערה ליום הזה") },
                     modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +185,7 @@ private fun OccDialog(
 @Composable
 private fun ActivityDialog(
     initial: Activity?, names: List<String>, known: List<String>, parents: List<String>, onDismiss: () -> Unit,
-    onCreate: (name: String, who: String, kind: Int, weekday: Int, start: Int, end: Int, place: String, drop: String, pickup: String, date: Long, walk: Boolean) -> Unit,
+    onCreate: (name: String, who: String, kind: Int, weekday: Int, start: Int, end: Int, place: String, drop: String, pickup: String, date: Long, walk: Boolean, note: String) -> Unit,
     onUpdate: (Activity) -> Unit, onDelete: (Activity) -> Unit
 ) {
     val ctx = LocalContext.current
@@ -202,6 +202,7 @@ private fun ActivityDialog(
     var pickup by remember { mutableStateOf(initial?.defPickup ?: "") }
     var date by remember { mutableStateOf(LocalDate.now().toEpochDay()) }
     var walk by remember { mutableStateOf(initial?.walk ?: false) }
+    var note by remember { mutableStateOf(initial?.note ?: "") }
     val editing = initial != null
     // A parent's own day (work, a workout) needs no ride unless somebody is asked: start from "no ride needed".
     val adults = parents.ifEmpty { listOf("אבא", "אמא") }
@@ -266,6 +267,14 @@ private fun ActivityDialog(
                     onPlace = { place = it }, onDrop = { drop = it; autoNone = false }, onPickup = { pickup = it; autoNone = false },
                     parentOnly = parentOnly, walk = walk, onWalk = { walk = it }, showTitle = false
                 )
+                // For a one-time event it belongs to that day ("שינוי ליום הזה בלבד"), for a weekly class to every week.
+                if (!editing || kind == FIXED) {
+                    Step("5", "מה לקחת?")
+                    OutlinedTextField(
+                        value = note, onValueChange = { note = it }, placeholder = { Text("לא חובה. למשל: נעלי ספורט, מים, מסמכים") },
+                        modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium
+                    )
+                }
                 if (editing) {
                     TextButton(onClick = { onDelete(initial!!) }) {
                         Text("מחיקת הפעילות וכל המופעים שלה", color = MaterialTheme.colorScheme.error)
@@ -281,11 +290,11 @@ private fun ActivityDialog(
                         onUpdate(
                             initial.copy(
                                 name = name.trim(), who = who.trim(), weekday = weekday, startMin = start,
-                                endMin = end, place = place.trim(), defDrop = drop, defPickup = pickup, walk = walk
+                                endMin = end, place = place.trim(), defDrop = drop, defPickup = pickup, walk = walk, note = note.trim()
                             )
                         )
                     } else {
-                        onCreate(name, who, kind, weekday, start, end, place, drop, pickup, date, walk)
+                        onCreate(name, who, kind, weekday, start, end, place, drop, pickup, date, walk, note)
                     }
                 }
             ) { Text("שמירה") }
@@ -637,9 +646,9 @@ fun WeekScreen(
         ActivityDialog(
             initial = editActivity, names = flexNames, known = familyNames, parents = parents,
             onDismiss = { editActivity = null; onAddDone() },
-            onCreate = { name, who, kind, weekday, start, end, place, drop, pickup, date, walk ->
+            onCreate = { name, who, kind, weekday, start, end, place, drop, pickup, date, walk, note ->
                 scope.launch(Dispatchers.IO) {
-                    ScheduleActions.addNew(ctx, name, who, kind, weekday, start, end, place, drop, pickup, date, walk)
+                    ScheduleActions.addNew(ctx, name, who, kind, weekday, start, end, place, drop, pickup, date, walk, note)
                 }
                 onAddDone()
             },

@@ -55,7 +55,7 @@ import kotlinx.coroutines.launch
  * Each suggestion says what it is based on and can be closed (it comes back only for another day).
  */
 @Composable
-fun WeatherBlock(board: DayBoard, offset: Int, nowMin: Int, canEdit: Boolean) {
+fun WeatherBlock(board: DayBoard, offset: Int, nowMin: Int, canEdit: Boolean, maxTips: Int = 3) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { WeatherRepo.refresh(ctx) }
     val wx by WeatherRepo.wx.collectAsState()
@@ -71,7 +71,7 @@ fun WeatherBlock(board: DayBoard, offset: Int, nowMin: Int, canEdit: Boolean) {
         return
     }
     val all = remember(w, board, offset, nowMin / 15) { tips(board, w, if (offset == 0) nowMin else -1) }
-    val shown = all.filter { it.key !in hidden }.take(3)
+    val shown = all.filter { it.key !in hidden }.take(maxTips)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (offset == 0) {

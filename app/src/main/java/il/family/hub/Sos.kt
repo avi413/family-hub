@@ -175,7 +175,7 @@ object Sos {
             outingUntil.value = 0L
             p(ctx).edit().putLong("outingUntil", 0L).apply()
             FamilyChat.send(ctx, OUTING_END_TEXT)
-            if (!standby.value && mode.value == "standby") stop(ctx)
+            if (online(ctx) && mode.value == "standby") stop(ctx)
             null
         } catch (e: CancellationException) { throw e } catch (e: Exception) { "השמירה נכשלה: ${e.message}" }
     }
@@ -247,10 +247,19 @@ object Sos {
         if (!start(ctx, full = false, bg = bg)) autoRun = false
     }
 
+    /**
+     * Standby no longer means a service that runs all day (owner's battery report, Dec 2026: Android flagged the app and
+     * Play services for heavy background use). With internet the Bluetooth chip listens alone ([Shout.watch]) and an
+     * urgent push wakes the phone; the service runs only without internet, or during a family outing.
+     */
+    fun needsService(ctx: Context) = !localOff(ctx) && (outing() || (standby.value && !online(ctx)))
+
     fun ensureStandby(ctx: Context, bg: Boolean = true) {
         load(ctx)
         if (!(standby.value || outing()) || localOff(ctx) || mode.value != "off" || Access.display(ctx)) return
         if (!meshAllowed(ctx)) { remind(ctx, "🛡 כוננות חירום: חסרות הרשאות", "לחצו ואשרו בלוטות' ומכשירים קרובים"); return }
+        // Only the internet is missing: the quiet automatic mode does it (no alarm, stops by itself).
+        if (!needsService(ctx) || (!outing() && autoOn(ctx))) { autoCheck(ctx, bg); return }
         if (!start(ctx, full = false, bg = bg)) remind(ctx, "🛡 כוננות חירום לא פעילה בטלפון הזה", "לחצו כדי להפעיל אותה")
     }
 
@@ -677,9 +686,9 @@ object Sos {
         mode.value = "off"
     }
 
-    /** Ends emergency mode on this phone: back to standby when the family is on standby, else off. */
+    /** Ends emergency mode on this phone: back to quiet listening when it is needed now ([needsService]), else off. */
     fun end(ctx: Context) {
-        if (standby.value && !localOff(ctx)) start(ctx, full = false, force = true) else stop(ctx)
+        if (needsService(ctx)) start(ctx, full = false, force = true) else stop(ctx)
     }
 }
 

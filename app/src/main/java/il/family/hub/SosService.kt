@@ -66,28 +66,28 @@ class SosService : Service() {
             scope.launch { Mesh.peers.collect { if (Sos.mode.value == "full") nm.notify(98_001, note(it.size)) } }
             // A call for help (or a family-wide start) wakes a phone on standby.
             scope.launch { Sos.wantFull.drop(1).collect { if (Sos.mode.value == "standby") upgrade("🆘 מישהו במשפחה צריך עזרה") } }
-            // On standby: 5 minutes without internet → emergency mode by itself.
+            // On standby without the quiet automatic mode: 5 minutes without internet → emergency mode, once.
             scope.launch {
                 var offline = 0
                 var online = 0
                 while (true) {
                     delay(60_000)
                     offline = if (Sos.online(this@SosService)) 0 else offline + 1
-                    if (Sos.mode.value == "standby" && offline >= 5 && Sos.standby.value) upgrade("🆘 אין אינטרנט כבר 5 דקות: מצב חירום הופעל")
+                    if (Sos.mode.value == "standby" && offline == 5 && Sos.standby.value && !Sos.autoRun && !Sos.outing()) upgrade("🆘 אין אינטרנט כבר 5 דקות: מצב חירום הופעל")
                     online = if (offline == 0) online + 1 else 0
                     // A family phone without internet is near: keep helping it.
                     if (Shout.nearRecently()) online = 0
                     // Full power with internet back for 10 minutes and nobody asked for help in the last hour: it is
                     // over, back to quiet (no phone should keep GPS and every radio on for nothing).
                     if (Sos.mode.value == "full" && online >= 10 && Sos.msgs.value.none { (it.kind == "help" || it.kind == "start") && System.currentTimeMillis() - it.at < 3_600_000L }) {
-                        Sos.end(this@SosService); if (!Sos.standby.value && !Sos.outing()) break else continue
+                        Sos.end(this@SosService); if (!Sos.outing()) break else continue
                     }
                     // Listening only because the internet went away: stop 10 minutes after it is back (in the
                     // meantime this phone also carries nearby phones' messages to the cloud).
                     // Without internet a phone keeps listening (also after Android restarted the service).
                     if (online < 10 && (Sos.autoRun || offline > 0)) continue
                     Sos.autoRun = false
-                    if (Sos.mode.value == "standby" && !Sos.standby.value && !Sos.outing()) { Sos.autoRun = false; Sos.stop(this@SosService); break }
+                    if (Sos.mode.value == "standby" && !Sos.outing()) { Sos.autoRun = false; Sos.stop(this@SosService); break }
                 }
             }
         }

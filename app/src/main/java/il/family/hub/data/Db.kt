@@ -107,7 +107,7 @@ data class Activity(
     val defPickup: String = "",
     /** The way there is on foot with an escort (no car, no drive time); the escort is the one in defDrop / defPickup */
     val walk: Boolean = false,
-    /** School lessons: equipment to bring */
+    /** What to take: school equipment of a lesson, or things for a weekly class */
     val note: String = "",
     val updatedAt: Long = 0,
     val owner: String = ""

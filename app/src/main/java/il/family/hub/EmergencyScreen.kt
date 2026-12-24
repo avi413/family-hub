@@ -457,7 +457,7 @@ fun EmergencyFamilyCard() {
     var msg by remember { mutableStateOf("") }
     SectionCard("כוננות משפחתית", "🛡") {
         Text(
-            "בתקופות מתוחות: כל טלפון במשפחה מקשיב ברקע בחיסכון בסוללה. כשמגיעה הודעת חירום, או אחרי 5 דקות בלי אינטרנט, הוא עובר לבד למצב חירום ומצפצף.",
+            "כל טלפון במשפחה מתחיל להקשיב לטלפונים קרובים כשאין לו אינטרנט, ומתעורר כשמגיעה קריאה לעזרה. כשיש אינטרנט הוא לא עובד ברקע, כדי לחסוך סוללה.",
             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -507,7 +507,7 @@ fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
         }
         Text(if (standbyOn) "🛡 הכוננות המשפחתית פעילה" else "הכוננות המשפחתית כבויה (המנהל מפעיל אותה)", fontSize = 13.sp)
         Text(
-            "הטלפון הזה: " + when (mode) { "full" -> "🆘 במצב חירום"; "standby" -> "🛡 בכוננות"; else -> if (standbyOn && !localOff) "❗ לא בכוננות" else "כבוי" },
+            "הטלפון הזה: " + when (mode) { "full" -> "🆘 במצב חירום"; "standby" -> "📡 מקשיב לטלפונים קרובים"; else -> if (Sos.autoOn(ctx) || (standbyOn && !localOff)) "✓ מוכן. יתחיל לעבוד לבד כשאין אינטרנט" else "כבוי" },
             fontSize = 14.sp
         )
         if (!allowed) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -522,7 +522,6 @@ fun EmergencyCard(canEdit: Boolean, onOpen: () -> Unit) {
             Text("כוננות בטלפון הזה", modifier = Modifier.weight(1f), fontSize = 13.sp)
             androidx.compose.material3.Switch(!localOff, { on -> localOff = !on; Sos.setLocalOff(ctx, !on) })
         }
-        if (standbyOn && !localOff && mode == "off" && allowed) Button(onClick = { Sos.ensureStandby(ctx, bg = false) }) { Text("🛡 הפעלת כוננות עכשיו") }
         Button(onClick = onOpen) { Text("פתיחת המסך (גם לתרגול)") }
         OutlinedButton(onClick = { rangeTest = true }) { Text("📡 בדיקת טווח בין טלפונים") }
     }
