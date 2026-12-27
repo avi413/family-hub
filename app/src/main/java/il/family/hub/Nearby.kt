@@ -145,7 +145,8 @@ object Nearby {
             pr.edit().putBoolean(k, true).apply()
             Notifier.show(
                 ctx, 95_000 + (id.hashCode() and 0xFFFF), "📦 עוברים ליד נקודת האיסוף",
-                listOfNotNull(d.carrier.ifBlank { null }, d.pickupCode?.let { "קוד $it" }, d.pickupPoint).joinToString(" · "),
+                listOfNotNull(d.carrier.ifBlank { null }, d.pickupCode?.let { "קוד $it" },
+                    il.family.hub.parse.SmsParser.pickupDetails(d.rawText, d.pickupCode).spot.ifBlank { null }, d.pickupPoint).joinToString(" · "),
                 openTab = 4
             )
         }

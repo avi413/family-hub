@@ -3,6 +3,8 @@ package il.family.hub
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import il.family.hub.data.Delivery
+import il.family.hub.parse.SmsParser
 
 @Composable
 fun DeliveriesScreen(list: List<Delivery>, onCollected: (Delivery) -> Unit, onDelete: (Delivery) -> Unit) {
@@ -72,6 +76,37 @@ fun DeliveriesScreen(list: List<Delivery>, onCollected: (Delivery) -> Unit, onDe
     }
 }
 
+/** Everything else needed at the pickup point: locker, shelf, numbers, opening hours, and the message itself. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PickupDetailsBlock(d: Delivery) {
+    val details = remember(d.rawText, d.pickupCode) { SmsParser.pickupDetails(d.rawText, d.pickupCode) }
+    var showMessage by remember(d.id) { mutableStateOf(false) }
+    val gray = MaterialTheme.colorScheme.onSurfaceVariant
+    if (details.numbers.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            details.numbers.forEach { (label, value) ->
+                Column {
+                    Text(label, fontSize = 12.sp, color = gray)
+                    Text(value, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+            }
+        }
+    }
+    if (details.hours.isNotBlank()) {
+        Spacer(Modifier.height(10.dp))
+        Text("שעות פתיחה", fontSize = 12.sp, color = gray)
+        Text(details.hours, fontSize = 14.sp)
+    }
+    if (d.rawText.isNotBlank()) {
+        TextButton(onClick = { showMessage = !showMessage }, contentPadding = PaddingValues(0.dp)) {
+            Text(if (showMessage) "הסתרת ההודעה" else "ההודעה המלאה")
+        }
+        if (showMessage) SelectionContainer { Text(d.rawText, fontSize = 14.sp) }
+    }
+}
+
 @Composable
 fun DeliveryCard(d: Delivery, onCollected: (Delivery) -> Unit) {
     Card(
@@ -100,6 +135,7 @@ fun DeliveryCard(d: Delivery, onCollected: (Delivery) -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 CodePill(it)
             }
+            PickupDetailsBlock(d)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (d.collected) {

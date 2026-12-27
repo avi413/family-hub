@@ -53,6 +53,25 @@ class SmsParserTest {
     }
 
     @Test
+    fun parcel_home_locker_shelf_and_hours() {
+        for (text in listOf(parcelHome, parcelHome.replace("\n", " "))) {
+            val d = SmsParser.pickupDetails(text, "5-3-1234-56")
+            assertEquals(
+                listOf("ארונית" to "5", "מדף" to "3", "חבילה" to "1234", "קוד אימות" to "56", "משלוח" to "DSVPH000000001"), d.numbers
+            )
+            assertEquals("ארונית 5, מדף 3", d.spot)
+            assertEquals("ראשון 14:00-19:00\nשני-חמישי 11:00-19:00\nשישי 10:00-13:00\nהמקום סגור במהלך החגים", d.hours)
+        }
+    }
+
+    @Test
+    fun a_message_without_details_has_none() {
+        val d = SmsParser.pickupDetails("החבילה שלך ממתינה לאיסוף בסופר דוד. קוד איסוף 482913. יש לאסוף תוך 5 ימים", "482913")
+        assertTrue(d.numbers.isEmpty())
+        assertEquals("", d.hours)
+    }
+
+    @Test
     fun business_days_skip_the_weekend() {
         val p = SmsParser.parseDelivery("ידני", parcelHome, at(24, 14, 0, 0))
         assertEquals(at(28, 23, 59, 59), p.deadline)

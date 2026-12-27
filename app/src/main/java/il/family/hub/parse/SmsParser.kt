@@ -6,6 +6,12 @@ import java.util.Calendar
 data class CouponParse(val store: String, val code: String?, val amount: Double?, val expiry: Long?, val codes: List<String> = listOfNotNull(code), val note: String = "")
 data class DeliveryParse(val carrier: String, val pickupPoint: String?, val code: String?, val deadline: Long?)
 
+/** What the clerk or the locker asks for: numbers (label to value) in the order of the message, and the opening hours. */
+data class PickupDetails(val numbers: List<Pair<String, String>>, val hours: String) {
+    /** "ארונית 4, מדף 2": where the parcel lies, for a notification. */
+    val spot: String get() = numbers.filter { it.first == "ארונית" || it.first == "מדף" }.joinToString(", ") { "${it.first} ${it.second}" }
+}
+
 /** Pure-Kotlin parsing of Hebrew/English SMS texts. No Android dependencies, so it is unit-testable. */
 object SmsParser {
     private const val DAY = 86_400_000L
@@ -163,6 +169,28 @@ object SmsParser {
             code = findCode(text),
             deadline = deadline
         )
+    }
+
+    private const val NUM = """[ *]*[:\-]?[ *]*([A-Za-z]{0,6}\d[A-Za-z0-9\-]{0,24})"""
+    private val detailRes = listOf(
+        "ארונית" to Regex("""(?<![א-ת])(?:מספר\s+)?(?:ארונית|לוקר|תא)(?:\s+מספר)?$NUM"""),
+        "מדף" to Regex("""(?<![א-ת])(?:מספר\s+)?מדף(?:\s+מספר)?$NUM"""),
+        "חבילה" to Regex("""(?<![א-ת])(?:מספר\s+חבילה|חבילה\s+מספר)$NUM"""),
+        "קוד אימות" to Regex("""(?<![א-ת])קוד\s+(?:ה?אימות)$NUM"""),
+        "משלוח" to Regex("""(?<![א-ת])(?:מספר\s+משלוח|משלוח\s+מספר)$NUM""")
+    )
+    private val hoursRe = Regex("""שעות\s+(?:ה?פתיחה|ה?פעילות)[ *]*:?[ *]*([^\n]{5,200}?)(?=\n|$|משלוח מספר|מספר משלוח|כתובת|תודה על)""")
+
+    /** Read from the saved message each time, so parcels saved by an older version show them too. */
+    fun pickupDetails(raw: String, code: String?): PickupDetails {
+        val text = norm(raw)
+        val numbers = detailRes.mapNotNull { (label, re) ->
+            re.find(text)?.groupValues?.get(1)?.trimEnd('-')?.takeIf { it != code }?.let { label to it }
+        }
+        // One line for each group of days: "ראשון 14:00-19:00", "שני-חמישי 11:00-19:00".
+        val hours = hoursRe.find(text)?.groupValues?.get(1).orEmpty()
+            .replace(Regex("""(\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2})[ ,;]+"""), "$1\n").trim()
+        return PickupDetails(numbers, hours)
     }
 
     private fun detectName(sender: String, text: String): String {
