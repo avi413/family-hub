@@ -30,6 +30,34 @@ class SmsParserTest {
         assertEquals(now + 5 * 86_400_000L, p.deadline)
     }
 
+    /** Made-up codes; the layout is a real Parcel Home message. */
+    private val parcelHome = "שלום, ישראל ישראלי \nבתאריך 27/12/2026,החבילה שלך הגיעה ל-Parcel Home, נא לאסוף את החבילה תוך 2 ימי עסקים \n" +
+        "קוד איסוף:5-3-1234-56 \n\u200B\n*מספר ארונית:5*\nמספר מדף:3\n מספר חבילה:1234\n קוד אימות:56\n כתובת: כיכר ויצמן 3 חולון\n" +
+        " שעות פתיחה:ראשון 14:00-19:00 שני-חמישי 11:00-19:00 שישי 10:00-13:00 המקום סגור במהלך החגים\n משלוח מספר:DSVPH000000001\n" +
+        " תודה על התמיכה,Parcel Home\n אין להשיב להודעה זו."
+
+    private fun at(d: Int, h: Int, min: Int, s: Int) = java.util.Calendar.getInstance().apply {
+        clear(); set(2026, java.util.Calendar.DECEMBER, d, h, min, s)
+    }.timeInMillis
+
+    @Test
+    fun parcel_home_address_code_and_business_days() {
+        for (text in listOf(parcelHome, parcelHome.replace("\n", " "))) {
+            assertEquals("delivery", SmsParser.classify(text))
+            val p = SmsParser.parseDelivery("ידני", text, at(27, 14, 0, 0))
+            assertEquals("Parcel Home", p.carrier)
+            assertEquals("כיכר ויצמן 3 חולון", p.pickupPoint)
+            assertEquals("5-3-1234-56", p.code)
+            assertEquals(at(29, 23, 59, 59), p.deadline)
+        }
+    }
+
+    @Test
+    fun business_days_skip_the_weekend() {
+        val p = SmsParser.parseDelivery("ידני", parcelHome, at(24, 14, 0, 0))
+        assertEquals(at(28, 23, 59, 59), p.deadline)
+    }
+
     @Test
     fun unrelated_text_is_ignored() {
         assertNull(SmsParser.classify("היי, מה נשמע? נתראה בערב"))

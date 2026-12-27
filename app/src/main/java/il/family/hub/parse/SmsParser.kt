@@ -41,7 +41,7 @@ object SmsParser {
         "זארה", "zara", "h&m", "איקאה", "ikea", "buyme", "ביי מי", "דרים קארד", "תו הזהב", "נופשונית",
         "דואר ישראל", "צ'יטה", "cheetah", "hfd", "בוקסיט", "boxit", "dhl", "fedex", "aliexpress",
         "amazon", "iherb", "temu", "shein", "שיין", "wolt", "וולט", "מקדונלדס", "ארומה", "קפה גרג", "גולברי",
-        "עזריאלי", "הום סנטר", "טרמינל x", "terminal x", "אושי אושי", "Love Card", "good pharm", "גוד פארם", "אופיס דיפו", "פאפא ג'ונס", "papa john", "סטימצקי", "צומת ספרים", "Swish", "סוויש"
+        "עזריאלי", "הום סנטר", "טרמינל x", "terminal x", "אושי אושי", "Love Card", "good pharm", "גוד פארם", "אופיס דיפו", "פאפא ג'ונס", "papa john", "סטימצקי", "צומת ספרים", "Swish", "סוויש", "Parcel Home"
     )
 
     private val amountAfter = Regex("""(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:₪|ש"ח|ש״ח|שח|שקלים|שקל|NIS)""", RegexOption.IGNORE_CASE)
@@ -78,6 +78,24 @@ object SmsParser {
         """(?:נקודת איסוף|נקודת החלוקה|לאיסוף (?:ב|מ)|(?:ממתין|ממתינה) (?:לך )?ב|pickup point|locker)[\s:\-]*([^\n.,]{3,40})""",
         RegexOption.IGNORE_CASE
     )
+
+    /** "כתובת: כיכר ויצמן 3 חולון" on a line of its own, or up to the opening hours when the message came as one line. */
+    private val addressRe = Regex(
+        """(?<![א-ת])כתובת(?:\s+(?:הנקודה|נקודת האיסוף|האיסוף|לאיסוף|החנות))?[ *]*:[ *]*([^\n]{3,80}?)[ *.,]*(?=\n|$|שעות|טלפון|משלוח מספר|https?:)"""
+    )
+    private val businessDaysRe = Regex("""(?:תוך|within)\s*(\d{1,2})\s*(?:ימי עסקים|ימי עבודה|business days?|working days?)""", RegexOption.IGNORE_CASE)
+
+    /** The end of the n-th business day (Sunday to Thursday) after [from]. Holidays are not known here. */
+    private fun addBusinessDays(from: Long, n: Int): Long = Calendar.getInstance().apply {
+        timeInMillis = from
+        var left = n
+        while (left > 0) {
+            add(Calendar.DAY_OF_MONTH, 1)
+            val d = get(Calendar.DAY_OF_WEEK)
+            if (d != Calendar.FRIDAY && d != Calendar.SATURDAY) left--
+        }
+        set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
 
     /** Returns "coupon", "delivery", or null when the text looks like neither. */
     fun classify(raw: String): String? {
@@ -135,7 +153,9 @@ object SmsParser {
             ?.replace(Regex("""^\s*נקודת איסוף[\s:\-]*"""), "")
             ?.trim()
             ?.takeIf { it.length >= 3 }
+            ?: addressRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.length >= 3 }
         val deadline = findExpiry(text, now)
+            ?: businessDaysRe.find(text)?.groupValues?.get(1)?.toIntOrNull()?.let { addBusinessDays(now, it) }
             ?: withinDaysRe.find(text)?.groupValues?.get(1)?.toIntOrNull()?.let { now + it * DAY }
         return DeliveryParse(
             carrier = detectName(sender, text),
