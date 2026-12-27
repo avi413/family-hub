@@ -207,7 +207,23 @@ object Ingest {
             updatedAt = System.currentTimeMillis(), owner = Sync.deviceName(ctx)
         )
         val id = db.deliveries().insert(delivery)
-        if (id == -1L) return Result.DUPLICATE
+        if (id == -1L) {
+            // Already stored: the same message shared again fills in what an older version could not read.
+            val saved = db.deliveries().byHash(delivery.hash)?.takeIf { !it.collected } ?: return Result.DUPLICATE
+            val fixed = saved.copy(
+                carrier = if (saved.carrier == "לא זוהה") p.carrier else saved.carrier,
+                pickupPoint = saved.pickupPoint ?: p.pickupPoint,
+                pickupCode = saved.pickupCode ?: p.code,
+                // "Within 2 days" counts from the day the message first came, not from today.
+                deadline = saved.deadline ?: SmsParser.parseDelivery("", body, saved.createdAt).deadline ?: p.deadline
+            )
+            if (fixed == saved) return Result.DUPLICATE
+            val logged = fixed.copy(updatedAt = System.currentTimeMillis())
+            db.deliveries().update(logged)
+            Sync.pushDelivery(ctx, logged)
+            updateWidgets(ctx)
+            return Result.UPDATED
+        }
         Sync.pushDelivery(ctx, delivery.copy(id = id))
         if (notify) {
             val where = p.pickupPoint?.let { " ב$it" } ?: ""
