@@ -228,7 +228,8 @@ object Ingest {
         if (notify) {
             val where = p.pickupPoint?.let { " ב$it" } ?: ""
             val code = p.code?.let { ", קוד $it" } ?: ""
-            Notifier.show(ctx, 20_000 + id.toInt(), "משלוח לאיסוף: ${p.carrier}", "חבילה מחכה$where$code")
+            val spot = SmsParser.pickupDetails(body).spot.let { if (it.isBlank()) "" else ", $it" }
+            Notifier.show(ctx, 20_000 + id.toInt(), "משלוח לאיסוף: ${p.carrier}", "חבילה מחכה$where$code$spot")
         }
         updateWidgets(ctx)
         return Result.DELIVERY

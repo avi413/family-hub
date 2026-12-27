@@ -70,7 +70,7 @@ object Nearby {
         val fences = mutableListOf<Geofence>()
         val now = System.currentTimeMillis()
         for (d in waiting) {
-            val pt = Routes.locate(ctx, d.pickupPoint!!) ?: continue
+            val pt = Routes.locate(ctx, il.family.hub.parse.pickupAddress(d.pickupPoint!!)) ?: continue
             val until = (d.deadline?.let { it + 86_400_000L } ?: (now + 14 * 86_400_000L)) - now
             if (until <= 0) continue
             fences += Geofence.Builder().setRequestId("dl:" + d.hash).setCircularRegion(pt.lat, pt.lon, RADIUS)
@@ -143,9 +143,12 @@ object Nearby {
             val k = "shown_${today}_$id"
             if (pr.getBoolean(k, false)) continue
             pr.edit().putBoolean(k, true).apply()
+            val details = il.family.hub.parse.SmsParser.pickupDetails(d.rawText)
+            val open = il.family.hub.parse.openNow(details.hours, java.time.LocalDateTime.now())?.text
             Notifier.show(
                 ctx, 95_000 + (id.hashCode() and 0xFFFF), "📦 עוברים ליד נקודת האיסוף",
-                listOfNotNull(d.carrier.ifBlank { null }, d.pickupCode?.let { "קוד $it" }, d.pickupPoint).joinToString(" · "),
+                listOfNotNull(open, d.carrier.ifBlank { null }, d.pickupCode?.let { "קוד $it" },
+                    details.spot.ifBlank { null }, d.pickupPoint).joinToString(" · "),
                 openTab = 4
             )
         }
