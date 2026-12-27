@@ -1,0 +1,62 @@
+package il.family.hub.parse
+
+import java.time.LocalDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PickupTest {
+    private val hours = "ראשון 14:00-19:00\nשני-חמישי 11:00-19:00\nשישי 10:00-13:00\nהמקום סגור במהלך החגים"
+    /** 27/12/2026 is a Sunday. */
+    private fun at(day: Int, h: Int, m: Int) = LocalDateTime.of(2026, 12, day, h, m)
+
+    @Test fun openAndClosed() {
+        assertEquals("פתוח עכשיו · עד 19:00", openNow(hours, at(27, 15, 6))!!.text)
+        assertEquals("סגור עכשיו · נפתח היום ב-14:00", openNow(hours, at(27, 9, 0))!!.text)
+        assertEquals("סגור עכשיו · נפתח מחר ב-11:00", openNow(hours, at(27, 19, 0))!!.text)
+        val soon = openNow(hours, at(28, 18, 20))!!
+        assertTrue(soon.open && soon.closingSoon)
+        assertEquals("פתוח עכשיו · נסגר בעוד 40 דקות (19:00)", soon.text)
+    }
+
+    @Test fun weekendWaitsForSunday() {
+        val s = openNow(hours, LocalDateTime.of(2027, 1, 1, 14, 0))!!
+        assertFalse(s.open)
+        assertEquals("סגור עכשיו · נפתח ביום ראשון ב-14:00", s.text)
+    }
+
+    @Test fun lettersAndSplitHours() {
+        val s = parseHours("ימים א'-ה' 9:00-13:00, 16:00-19:00, ו' 9:00-12:00")
+        assertEquals(11, s.size)
+        assertEquals(OpenSpan(0, 540, 780), s.first())
+        assertEquals(OpenSpan(5, 540, 720), s.last())
+    }
+
+    @Test fun noDaysNoGuess() {
+        assertNull(openNow("", at(27, 12, 0)))
+        assertNull(openNow("9:00-17:00", at(27, 12, 0)))
+    }
+
+    private val cheetah = "שלום ישראל ישראלי, איזה כיף :), משלוח CN100000001 (חבילה 90000001) ממתין  במדף 7001 בנקודת המסירה  " +
+        "צ'יטה שופס חולון,*כיכר וויצמן* 8 חולון. לשעות פתיחה ,פרטים ואישור איסוף לחץ  https://u.example.com/abc " +
+        "מומלץ לאסוף תוך 3 ימי עסקים *אין להשיב להודעה זו*"
+
+    @Test fun cheetahMessage() {
+        assertEquals("delivery", SmsParser.classify(cheetah))
+        val now = java.util.Calendar.getInstance().apply { clear(); set(2026, java.util.Calendar.DECEMBER, 27, 15, 0, 0) }
+        val p = SmsParser.parseDelivery("ידני", cheetah, now.timeInMillis)
+        assertEquals("צ'יטה", p.carrier)
+        assertEquals("צ'יטה שופס חולון, כיכר וויצמן 8 חולון", p.pickupPoint)
+        assertEquals("כיכר וויצמן 8 חולון", pickupAddress(p.pickupPoint!!))
+        now.set(2026, java.util.Calendar.DECEMBER, 30, 23, 59, 59)
+        assertEquals(now.timeInMillis, p.deadline)
+        val d = SmsParser.pickupDetails(cheetah)
+        assertEquals(listOf("מדף" to "7001", "חבילה" to "90000001", "משלוח" to "CN100000001"), d.numbers)
+        assertEquals("", d.hours)
+        assertEquals("https://u.example.com/abc", d.link)
+    }
+
+    @Test fun addressOfAPlainPoint() = assertEquals("כיכר ויצמן 3 חולון", pickupAddress("כיכר ויצמן 3 חולון"))
+}

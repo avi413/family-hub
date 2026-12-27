@@ -1,6 +1,7 @@
 package il.family.hub
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -22,21 +24,27 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import il.family.hub.data.Delivery
 import il.family.hub.parse.SmsParser
+import il.family.hub.parse.openNow
+import il.family.hub.parse.pickupAddress
 
 @Composable
 fun DeliveriesScreen(list: List<Delivery>, onCollected: (Delivery) -> Unit, onDelete: (Delivery) -> Unit) {
@@ -76,28 +84,82 @@ fun DeliveriesScreen(list: List<Delivery>, onCollected: (Delivery) -> Unit, onDe
     }
 }
 
-/** Everything else needed at the pickup point: locker, shelf, numbers, opening hours, and the message itself. */
+/** Re-reads the clock twice a minute, so "open now" stays true while the screen is open. */
+@Composable
+private fun rememberNow(): java.time.LocalDateTime {
+    val now by produceState(java.time.LocalDateTime.now()) {
+        while (true) { kotlinx.coroutines.delay(30_000); value = java.time.LocalDateTime.now() }
+    }
+    return now
+}
+
+/**
+ * What a person standing at the pickup point needs, with nothing to open (owner, Dec 2026): open or closed, where the
+ * parcel lies, the code, all opening hours, the way there and the message's own link.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PickupDetailsBlock(d: Delivery) {
-    val details = remember(d.rawText, d.pickupCode) { SmsParser.pickupDetails(d.rawText, d.pickupCode) }
+private fun PickupBlock(d: Delivery, point: String?) {
+    val ctx = LocalContext.current
+    val details = remember(d.rawText) { SmsParser.pickupDetails(d.rawText) }
+    val open = openNow(details.hours, rememberNow())
     var showMessage by remember(d.id) { mutableStateOf(false) }
     val gray = MaterialTheme.colorScheme.onSurfaceVariant
-    if (details.numbers.isNotEmpty()) {
+    if (!d.collected && open != null) {
+        val (bg, fg) = when {
+            !open.open -> Palette.UrgentBg to Palette.UrgentFg
+            open.closingSoon -> Palette.SoonBg to Palette.SoonFg
+            else -> Palette.OkBg to Palette.OkFg
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            open.text, color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 14.dp, vertical = 10.dp)
+        )
+    }
+    d.pickupCode?.let { code ->
+        Spacer(Modifier.height(12.dp))
+        // Some messages have no code, only the parcel's number: call it what it is.
+        CodePill(code, label = details.numbers.firstOrNull { it.second == code }?.first ?: "קוד איסוף")
+    }
+    val numbers = details.numbers.filter { it.second != d.pickupCode }
+    if (numbers.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            details.numbers.forEach { (label, value) ->
+            numbers.forEach { (label, value) ->
                 Column {
                     Text(label, fontSize = 12.sp, color = gray)
-                    Text(value, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(value, fontWeight = FontWeight.Bold, fontSize = if (label == "ארונית" || label == "מדף") 24.sp else 16.sp)
                 }
             }
         }
     }
     if (details.hours.isNotBlank()) {
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Text("שעות פתיחה", fontSize = 12.sp, color = gray)
         Text(details.hours, fontSize = 14.sp)
+    } else if (!d.collected) {
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "שעות הפתיחה לא כתובות בהודעה" + if (details.link != null) ", אפשר לבדוק בקישור" else "",
+            fontSize = 13.sp, color = gray
+        )
+    }
+    if (!d.collected && (point != null || details.link != null)) {
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (point != null) OutlinedButton(onClick = { navigateTo(ctx, pickupAddress(point)) }) { Text("ניווט") }
+            details.link?.let { link ->
+                OutlinedButton(onClick = {
+                    runCatching {
+                        ctx.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }) { Text("הקישור מההודעה") }
+            }
+        }
     }
     if (d.rawText.isNotBlank()) {
         TextButton(onClick = { showMessage = !showMessage }, contentPadding = PaddingValues(0.dp)) {
@@ -109,6 +171,8 @@ private fun PickupDetailsBlock(d: Delivery) {
 
 @Composable
 fun DeliveryCard(d: Delivery, onCollected: (Delivery) -> Unit) {
+    // A parcel saved by an older version may lack the point although its message has it.
+    val point = remember(d) { d.pickupPoint ?: SmsParser.parseDelivery("", d.rawText, d.createdAt).pickupPoint }
     Card(
         Modifier.fillMaxWidth().animateContentSize().alpha(if (d.collected) 0.6f else 1f),
         shape = MaterialTheme.shapes.large,
@@ -122,8 +186,8 @@ fun DeliveryCard(d: Delivery, onCollected: (Delivery) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(d.carrier, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     Text(
-                        "📍 " + (d.pickupPoint ?: "נקודת האיסוף לא זוהתה"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2
+                        "📍 " + (point ?: "נקודת האיסוף לא זוהתה"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, maxLines = 3
                     )
                 }
                 if (!d.collected && d.deadline != null) {
@@ -131,11 +195,7 @@ fun DeliveryCard(d: Delivery, onCollected: (Delivery) -> Unit) {
                     Pill(dueText(d.deadline), bg, fg)
                 }
             }
-            d.pickupCode?.let {
-                Spacer(Modifier.height(12.dp))
-                CodePill(it)
-            }
-            PickupDetailsBlock(d)
+            PickupBlock(d, point)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (d.collected) {

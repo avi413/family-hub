@@ -55,7 +55,7 @@ class SmsParserTest {
     @Test
     fun parcel_home_locker_shelf_and_hours() {
         for (text in listOf(parcelHome, parcelHome.replace("\n", " "))) {
-            val d = SmsParser.pickupDetails(text, "5-3-1234-56")
+            val d = SmsParser.pickupDetails(text)
             assertEquals(
                 listOf("ארונית" to "5", "מדף" to "3", "חבילה" to "1234", "קוד אימות" to "56", "משלוח" to "DSVPH000000001"), d.numbers
             )
@@ -66,7 +66,7 @@ class SmsParserTest {
 
     @Test
     fun a_message_without_details_has_none() {
-        val d = SmsParser.pickupDetails("החבילה שלך ממתינה לאיסוף בסופר דוד. קוד איסוף 482913. יש לאסוף תוך 5 ימים", "482913")
+        val d = SmsParser.pickupDetails("החבילה שלך ממתינה לאיסוף בסופר דוד. קוד איסוף 482913. יש לאסוף תוך 5 ימים")
         assertTrue(d.numbers.isEmpty())
         assertEquals("", d.hours)
     }

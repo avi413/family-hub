@@ -86,7 +86,7 @@ fun Pill(text: String, container: Color, content: Color, modifier: Modifier = Mo
 }
 
 @Composable
-fun CodePill(code: String, modifier: Modifier = Modifier) {
+fun CodePill(code: String, modifier: Modifier = Modifier, label: String = "קוד") {
     val clip = LocalClipboardManager.current
     val ctx = LocalContext.current
     Row(
@@ -100,7 +100,7 @@ fun CodePill(code: String, modifier: Modifier = Modifier) {
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("קוד", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         Text(code, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 16.sp, letterSpacing = 1.sp)
         Spacer(Modifier.width(10.dp))

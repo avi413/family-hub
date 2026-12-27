@@ -30,7 +30,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   The TV checks every 6 hours and shows an update dialog (`TvUpdate` in `TvActivity.kt`).
 - Check CI: `gh api "repos/avi413/family-hub/actions/runs?per_page=1"` (plain curl fails once the repo is private).
   Compiler errors appear as annotations: `.../check-runs/{job_id}/annotations` (the workflow greps `e: ` lines).
-- Unit tests run in CI (`testFullDebugUnitTest`): `TaskInfoTest`, `TaskBoardTest`, `SmsParserTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`, `InviteTest`, `DayPlanTest`.
+- Unit tests run in CI (`testFullDebugUnitTest`): `TaskInfoTest`, `TaskBoardTest`, `SmsParserTest`, `PickupTest`, `AiParseTest`, `BoardTest`, `ScheduleTest`, `TipsTest`, `LeaveTest`, `BriefTest`, `PlacesTest`, `SosTest`, `CalSyncTest`, `ShoutTest`, `ChoresTest`, `StatsTest`, `CouponAccessTest`, `InviteTest`, `DayPlanTest`.
 - **Every release goes through a pull request (owner's rule, Dec 2026). Never push to `main` directly.**
   1. Work and commit on the `claude/...` branch.
   2. Open a PR to `main` (`gh api repos/avi413/family-hub/pulls`), title and body in short plain Hebrew: what
@@ -377,8 +377,9 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   canEdit = admin|parent; canSeeMoney = admin|parent|child. `invites/{code}`: one-time, 7 days.
 - `coupons`, `deliveries`: from `SmsParser`/AI; coupon `log` = tab-separated `time\twho\twhat` lines (history).
   Children see deliveries and mark pickup/use only.
-  A delivery card also shows locker, shelf, numbers, opening hours and the full message: read from `rawText` on
-  display (`SmsParser.pickupDetails`), no extra fields.
+  A delivery card is made for someone standing at the pickup point (owner, Dec 2026: "everything in front of me"):
+  open/closed now, code, locker, shelf, hours, navigation, the message's link. Read from `rawText` on display
+  (`SmsParser.pickupDetails`, `parse/OpenHours.kt`), no extra fields; hours without days are never guessed.
   Deleting by a swipe always asks first (`SwipeCard`). Deleted vouchers stay in Firestore (`deleted: true`) and a parent
   restores them from "🗑 שוברים שנמחקו" at the bottom of the vouchers tab (`Sync.deletedCoupons` / `restoreCoupon`).
 - Who sees a voucher (owner, Dec 2026): parents see all; anyone else only what they added (`ownerUid`, set where a
