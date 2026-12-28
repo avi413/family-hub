@@ -304,6 +304,7 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   where, what to take, rain. The next one is larger with a navigation button. Then "צריך להחליט" (rides without a driver, my
   clashes), up to 3 tasks, and one-line links for the rest. "כל המשפחה" is the older full view (prefs `home_family`).
   A child has only their own day. Keep this screen quiet: new things go behind a link, not as another card.
+  The AI morning summary (`BriefBlock`) shows in both views: hiding it in "היום שלי" was a mistake the owner noticed.
 - A parent's own activity with a place is a drive although it has no "ride" (NONE/NONE): `PlanStep.goes`. A drive starts at
   the place before when there is under `STRAIGHT_GAP` (60) minutes between them, else from home. Times: `Routes.refresh(steps)`,
   `Routes.id(day, step)`; the worker's "time to leave" notification uses the same plan.

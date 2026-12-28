@@ -232,7 +232,7 @@ fun HomeScreen(
                 }
             }
         }
-        if (offset == 0 && !mine) item { BriefBlock() }
+        if (offset == 0) item { BriefBlock() }
         item { WeatherBlock(board, offset, nowMin, canEdit, maxTips = if (mine) 0 else 3) }
         if (Sync.familyCode(ctx) == null) {
             item {
