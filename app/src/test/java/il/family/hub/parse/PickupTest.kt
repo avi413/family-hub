@@ -59,4 +59,29 @@ class PickupTest {
     }
 
     @Test fun addressOfAPlainPoint() = assertEquals("כיכר ויצמן 3 חולון", pickupAddress("כיכר ויצמן 3 חולון"))
+
+    private val sim = "שלום ישראל ,\nבבקשה גש/י לחנות: סלולר1 א-ה 10:00-18:30 ו' 10:00-13:00\nבכתובת: הדוגמה  16\nב: חולון\n" +
+        "וקבל/י 1 כרטיסי סים. \nלאחר הקבלה נא ליצור קשר בטלפון 1-800-000-000 \nבברכה,\nמערכת 019 Mobile"
+
+    @Test fun simCardAtAShop() {
+        for (text in listOf(sim, sim.replace("\n", " "))) {
+            assertEquals("delivery", SmsParser.classify(text))
+            val p = SmsParser.parseDelivery("ידני", text, 1_798_400_000_000L)
+            assertEquals("019 Mobile", p.carrier)
+            assertEquals("סלולר1, הדוגמה 16 חולון", p.pickupPoint)
+            assertEquals("הדוגמה 16 חולון", pickupAddress(p.pickupPoint!!))
+            assertNull(p.code)
+            assertNull(p.deadline)
+            val d = SmsParser.pickupDetails(text)
+            assertEquals("א-ה 10:00-18:30\nו' 10:00-13:00", d.hours)
+            assertEquals("1 כרטיסי סים", d.item)
+            assertEquals("1-800-000-000", d.phone)
+            assertTrue(d.callAfter)
+            assertEquals("סגור עכשיו · נפתח היום ב-10:00", openNow(d.hours, at(28, 8, 3))!!.text)
+        }
+    }
+
+    @Test fun shopAdvertisementIsNotADelivery() {
+        assertNull(SmsParser.classify("גשו לסניף הקרוב וקבלו 20% הנחה על כל החנות"))
+    }
 }

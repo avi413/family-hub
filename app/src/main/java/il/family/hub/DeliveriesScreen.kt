@@ -117,6 +117,11 @@ private fun PickupBlock(d: Delivery, point: String?) {
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 14.dp, vertical = 10.dp)
         )
     }
+    if (details.item.isNotBlank()) {
+        Spacer(Modifier.height(12.dp))
+        Text("מה אוספים", fontSize = 12.sp, color = gray)
+        Text(details.item, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+    }
     d.pickupCode?.let { code ->
         Spacer(Modifier.height(12.dp))
         // Some messages have no code, only the parcel's number: call it what it is.
@@ -144,6 +149,19 @@ private fun PickupBlock(d: Delivery, point: String?) {
             "שעות הפתיחה לא כתובות בהודעה" + if (details.link != null) ", אפשר לבדוק בקישור" else "",
             fontSize = 13.sp, color = gray
         )
+    }
+    // Stays after "collected": that is when the call is needed.
+    details.phone?.let { phone ->
+        Spacer(Modifier.height(12.dp))
+        if (details.callAfter) Text("אחרי הקבלה צריך להתקשר", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        OutlinedButton(onClick = {
+            runCatching {
+                ctx.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", phone, null))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }) { Text("חיוג \u2066$phone\u2069") }
     }
     if (!d.collected && (point != null || details.link != null)) {
         Spacer(Modifier.height(12.dp))
