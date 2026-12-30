@@ -381,6 +381,8 @@ The owner is the family's admin. He is not a developer: he installs builds on th
   A delivery card is made for someone standing at the pickup point (owner, Dec 2026: "everything in front of me"):
   open/closed now, code, locker, shelf, hours, navigation, the message's link. Read from `rawText` on display
   (`SmsParser.pickupDetails`, `parse/OpenHours.kt`), no extra fields; hours without days are never guessed.
+  Israel Post's untitled "ג 6021" is `POST_NO` (shown large, like a shelf); its second link is `receivedLink`.
+  `IntakeLog` (Settings → message intake): when the last automatic message arrived and what became of it, never its text.
   Deleting by a swipe always asks first (`SwipeCard`). Deleted vouchers stay in Firestore (`deleted: true`) and a parent
   restores them from "🗑 שוברים שנמחקו" at the bottom of the vouchers tab (`Sync.deletedCoupons` / `restoreCoupon`).
 - Who sees a voucher (owner, Dec 2026): parents see all; anyone else only what they added (`ownerUid`, set where a

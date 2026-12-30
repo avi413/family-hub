@@ -203,6 +203,7 @@ private fun MessagesCard() {
                 fontSize = 14.sp
             )
         }
+        Text(remember { IntakeLog.line(ctx) }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

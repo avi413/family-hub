@@ -236,6 +236,33 @@ object Ingest {
     }
 }
 
+/**
+ * When the last message reached the app by itself, from where, and what became of it (never its text). Shown in the
+ * settings, so a missing message can be told apart: it never arrived, or it arrived and was not recognised.
+ */
+object IntakeLog {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
+
+    fun save(ctx: Context, source: String, r: Ingest.Result) =
+        prefs(ctx).edit().putLong("intake_at", System.currentTimeMillis()).putString("intake_text", "$source · ${label(r)}").apply()
+
+    fun line(ctx: Context): String {
+        val at = prefs(ctx).getLong("intake_at", 0L)
+        if (at == 0L) return "עוד לא הגיעה הודעה אוטומטית לטלפון הזה"
+        val time = SimpleDateFormat("dd/MM HH:mm", Locale("he", "IL")).format(Date(at))
+        return "הודעה אוטומטית אחרונה: $time · ${prefs(ctx).getString("intake_text", "")}"
+    }
+
+    private fun label(r: Ingest.Result) = when (r) {
+        Ingest.Result.COUPON -> "נשמרה כשובר"
+        Ingest.Result.DELIVERY -> "נשמרה כמשלוח"
+        Ingest.Result.UPDATED -> "עדכנה פריט קיים"
+        Ingest.Result.DUPLICATE -> "כבר הייתה שמורה"
+        Ingest.Result.SOS -> "הודעת חירום"
+        Ingest.Result.IGNORED -> "לא שובר ולא משלוח"
+    }
+}
+
 object InboxScan {
     /** Imports old SMS from the inbox. Returns number of new items, or -1 when SMS permission is missing. */
     suspend fun run(ctx: Context, days: Int = 90): Int {
