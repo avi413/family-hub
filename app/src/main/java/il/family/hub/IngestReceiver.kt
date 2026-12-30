@@ -20,7 +20,7 @@ class IngestReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                Ingest.handle(ctx, sender, text, notify = true)
+                IntakeLog.save(ctx, "אוטומציה", Ingest.handle(ctx, sender, text, notify = true))
             } finally {
                 pending.finish()
             }

@@ -9,11 +9,17 @@ data class DeliveryParse(val carrier: String, val pickupPoint: String?, val code
 /** What the clerk or the locker asks for: numbers (label to value) in the order of the message, the opening hours, and a link. */
 data class PickupDetails(val numbers: List<Pair<String, String>>, val hours: String, val link: String? = null,
     /** What to collect ("1 כרטיסי סים") and a number to call, when the message says so. */
-    val item: String = "", val phone: String? = null, val callAfter: Boolean = false
+    val item: String = "", val phone: String? = null, val callAfter: Boolean = false,
+    /** The link to press after collecting, and whether the message says to book a turn at a post office first. */
+    val receivedLink: String? = null, val bookFirst: Boolean = false
 ) {
     /** "ארונית 4, מדף 2": where the parcel lies, for a notification. */
-    val spot: String get() = numbers.filter { it.first == "ארונית" || it.first == "מדף" }.joinToString(", ") { "${it.first} ${it.second}" }
+    val spot: String get() = numbers.filter { it.first in SPOTS }.joinToString(", ") { "${it.first} ${it.second}" }
 }
+
+/** Numbers that say where the parcel lies: shown large. [POST_NO] is Israel Post's "ג 6021", written with no title. */
+const val POST_NO = "מספר לאיסוף"
+val SPOTS = setOf("ארונית", "מדף", POST_NO)
 
 /** Pure-Kotlin parsing of Hebrew/English SMS texts. No Android dependencies, so it is unit-testable. */
 object SmsParser {
@@ -94,6 +100,11 @@ object SmsParser {
     )
     /** "בנקודת המסירה צ'יטה שופס חולון,*כיכר וויצמן* 8 חולון. לשעות פתיחה": the shop's name and its address. */
     private val handoverRe = Regex("""נקודת ה?מסירה[\s:\-]+([^\n]{3,100}?)[ *.,]*(?=\n|$|\.\s|לשעות|שעות|https?:)""")
+    /** Israel Post: "ממתין בביט אחזקות (בית עסק) ראש פינה 5 חולון", sometimes with "כתובת:" before the street. */
+    private val businessRe = Regex(
+        """(?:ממתין|ממתינה)(?:\s+(?:לך|עבורך))?\s+ב([^\n]{2,60}?)\s*\(בית עסק\)[\s,]*(?:כתובת\s*:?\s*)?([^\n.]{3,60}?)\s*(?=[.\n]|למידע|https?:|$)"""
+    )
+    private val receivedLinkRe = Regex("""(?:לאחר|אחרי)\s+(?:קבלת|איסוף)\s+(?:המשלוח|החבילה)[^\n]{0,30}?(https?://[^\s*]+)""")
     /** "גש/י לחנות: <shop> א-ה 10:00-18:30 … בכתובת: <street> ב: <town> וקבל/י <item>": a parcel without the word parcel. */
     private val shopInviteRe = Regex("""(?:גש|גשי|גשו|לגשת)(?:/י)?\s+ל(?:חנות|סניף|נקוד)""")
     private const val DAY_WORD = """(?:[א-ו]['׳]?(?![א-ת])|ראשון|שני|שלישי|רביעי|חמישי|שישי)"""
@@ -183,7 +194,8 @@ object SmsParser {
         val text = norm(raw)
         val handover = handoverRe.find(text)?.groupValues?.get(1)?.replace("*", "")
             ?.replace(Regex("""\s*,\s*"""), ", ")?.replace(Regex("""\s+"""), " ")?.trim()?.takeIf { it.length >= 3 }
-        val point = handover ?: shopPoint(text) ?: pointRe.find(text)?.groupValues?.get(1)
+        val business = businessRe.find(text)?.let { "${it.groupValues[1].trim()}, ${it.groupValues[2].trim()}" }
+        val point = handover ?: business ?: shopPoint(text) ?: pointRe.find(text)?.groupValues?.get(1)
             ?.replace(Regex("""^\s*נקודת איסוף[\s:\-]*"""), "")
             ?.trim()
             ?.takeIf { it.length >= 3 }
@@ -201,6 +213,7 @@ object SmsParser {
 
     private const val NUM = """[ *]*[:\-]?[ *]*([A-Za-z]{0,6}\d[A-Za-z0-9\-]{0,24})"""
     private val detailRes = listOf(
+        POST_NO to Regex("""משלוח\s+[A-Z]{1,6}\d{6,20}[A-Z]{0,2}\s+([א-ת]['׳]?\s?\d{2,6})(?=\s+(?:שנשלח|ממתי|עדיין))"""),
         "ארונית" to Regex("""(?<![א-ת])ב?(?:מספר\s+)?(?:ארונית|לוקר|תא)(?:\s+מספר)?$NUM"""),
         "מדף" to Regex("""(?<![א-ת])ב?(?:מספר\s+)?מדף(?:\s+מספר)?$NUM"""),
         "חבילה" to Regex("""(?<![א-ת])(?:מספר\s+חבילה|חבילה\s+מספר)$NUM"""),
@@ -221,12 +234,16 @@ object SmsParser {
         val hours = hoursRe.find(text)?.groupValues?.get(1)?.takeIf { Regex("""\d:\d\d""").containsMatchIn(it) }
             .let { it ?: bareHoursRe.find(text)?.groupValues?.get(1) }.orEmpty()
             .replace(Regex("""(\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2})[ ,;]+"""), "$1\n").trim()
-        val link = Regex("""https?://[^\s*]+""").find(text)?.value?.trimEnd('.', ',', ')', ';')
+        fun clean(url: String) = url.trimEnd('.', ',', ')', ';')
+        val received = receivedLinkRe.find(text)?.groupValues?.get(1)?.let(::clean)
+        val link = Regex("""https?://[^\s*]+""").findAll(text).map { clean(it.value) }.firstOrNull { it != received }
         return PickupDetails(
             numbers, hours, link,
             item = if (isShopInvite(text)) itemRe.find(text)?.groupValues?.get(1).orEmpty() else "",
             phone = phoneRe.find(text)?.groupValues?.get(1),
-            callAfter = Regex("""לאחר הקבלה[^\n]{0,20}(?:קשר|להתקשר)""").containsMatchIn(text)
+            callAfter = Regex("""לאחר הקבלה[^\n]{0,20}(?:קשר|להתקשר)""").containsMatchIn(text),
+            receivedLink = received,
+            bookFirst = Regex("""לזמן\s+תור""").containsMatchIn(text)
         )
     }
 

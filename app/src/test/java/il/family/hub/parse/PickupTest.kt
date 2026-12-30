@@ -84,4 +84,33 @@ class PickupTest {
     @Test fun shopAdvertisementIsNotADelivery() {
         assertNull(SmsParser.classify("גשו לסניף הקרוב וקבלו 20% הנחה על כל החנות"))
     }
+
+    private val post = "שלום Israel Israeli,\nמשלוח RS1000000001Y\nג 6021\nשנשלח מחו\"ל ממתין בדוגמה אחזקות (בית עסק) הדוגמה 5 חולון.\n\n" +
+        "למידע נוסף:  https://sop1.example/t/AAA/ \n לתשומת לבך , ליחידות הדואר נדרש לזמן תור מראש\n" +
+        "לאחר קבלת המשלוח יש ללחוץ:  https://sop1.example/t/BBB/ \nתודה, דואר ישראל"
+
+    @Test fun israelPostAtABusiness() {
+        for (text in listOf(post, post.replace("\n", " "))) {
+            assertEquals("delivery", SmsParser.classify(text))
+            val p = SmsParser.parseDelivery("", text, 1_798_400_000_000L)
+            assertEquals("דואר ישראל", p.carrier)
+            assertEquals("דוגמה אחזקות, הדוגמה 5 חולון", p.pickupPoint)
+            assertEquals("הדוגמה 5 חולון", pickupAddress(p.pickupPoint!!))
+            val d = SmsParser.pickupDetails(text)
+            assertEquals(listOf(POST_NO to "ג 6021", "משלוח" to "RS1000000001Y"), d.numbers)
+            assertEquals("מספר לאיסוף ג 6021", d.spot)
+            assertEquals("https://sop1.example/t/AAA/", d.link)
+            assertEquals("https://sop1.example/t/BBB/", d.receivedLink)
+            assertTrue(d.bookFirst)
+        }
+    }
+
+    @Test fun addressOfAPointSavedByAnOlderVersion() =
+        assertEquals("הדוגמה 5 חולון", pickupAddress("דוגמה אחזקות (בית עסק) הדוגמה 5 חולון"))
+
+    @Test fun postReminderWithAnAddressTitle() {
+        val text = "להזכירך - משלוח LX100000001NL עדיין ממתין לך ביחידת הדואר הדוגמה (מרכז) (בית עסק) כתובת: הדוגמה 33 תל אביב-יפו. למידע נוסף: https://sop1.example/t/A"
+        assertEquals("יחידת הדואר הדוגמה (מרכז), הדוגמה 33 תל אביב-יפו", SmsParser.parseDelivery("", text, 0L).pickupPoint)
+        assertNull(SmsParser.pickupDetails(text).receivedLink)
+    }
 }

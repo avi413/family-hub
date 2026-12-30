@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import il.family.hub.data.Delivery
+import il.family.hub.parse.SPOTS
 import il.family.hub.parse.SmsParser
 import il.family.hub.parse.openNow
 import il.family.hub.parse.pickupAddress
@@ -93,6 +94,30 @@ private fun rememberNow(): java.time.LocalDateTime {
     return now
 }
 
+private fun openLink(ctx: android.content.Context, link: String) {
+    runCatching {
+        ctx.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NumbersRow(numbers: List<Pair<String, String>>, size: Int) {
+    if (numbers.isEmpty()) return
+    Spacer(Modifier.height(12.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        numbers.forEach { (label, value) ->
+            Column {
+                Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, fontWeight = FontWeight.Bold, fontSize = size.sp)
+            }
+        }
+    }
+}
+
 /**
  * What a person standing at the pickup point needs, with nothing to open (owner, Dec 2026): open or closed, where the
  * parcel lies, the code, all opening hours, the way there and the message's own link.
@@ -122,22 +147,20 @@ private fun PickupBlock(d: Delivery, point: String?) {
         Text("מה אוספים", fontSize = 12.sp, color = gray)
         Text(details.item, fontWeight = FontWeight.Bold, fontSize = 18.sp)
     }
-    d.pickupCode?.let { code ->
+    // Where it lies comes first: it is what the clerk asks for.
+    val (spots, others) = details.numbers.partition { it.first in SPOTS }
+    NumbersRow(spots.filter { it.second != d.pickupCode }, 24)
+    // With no code, the parcel's number is the one to show and copy.
+    val main = d.pickupCode ?: others.firstOrNull { it.first == "משלוח" }?.second
+    main?.let { code ->
         Spacer(Modifier.height(12.dp))
         // Some messages have no code, only the parcel's number: call it what it is.
         CodePill(code, label = details.numbers.firstOrNull { it.second == code }?.first ?: "קוד איסוף")
     }
-    val numbers = details.numbers.filter { it.second != d.pickupCode }
-    if (numbers.isNotEmpty()) {
+    NumbersRow(others.filter { it.second != main }, 16)
+    if (!d.collected && details.bookFirst) {
         Spacer(Modifier.height(12.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            numbers.forEach { (label, value) ->
-                Column {
-                    Text(label, fontSize = 12.sp, color = gray)
-                    Text(value, fontWeight = FontWeight.Bold, fontSize = if (label == "ארונית" || label == "מדף") 24.sp else 16.sp)
-                }
-            }
-        }
+        Text("בסניפי דואר צריך לזמן תור מראש", fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
     if (details.hours.isNotBlank()) {
         Spacer(Modifier.height(12.dp))
@@ -168,16 +191,16 @@ private fun PickupBlock(d: Delivery, point: String?) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (point != null) OutlinedButton(onClick = { navigateTo(ctx, pickupAddress(point)) }) { Text("ניווט") }
             details.link?.let { link ->
-                OutlinedButton(onClick = {
-                    runCatching {
-                        ctx.startActivity(
-                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
-                }) { Text("הקישור מההודעה") }
+                OutlinedButton(onClick = { openLink(ctx, link) }) {
+                    Text(if (details.receivedLink != null) "מידע נוסף" else "הקישור מההודעה")
+                }
             }
         }
+    }
+    // Pressed after collecting, so it stays on a collected parcel too.
+    details.receivedLink?.let { link ->
+        Spacer(Modifier.height(4.dp))
+        TextButton(onClick = { openLink(ctx, link) }, contentPadding = PaddingValues(0.dp)) { Text("אחרי האיסוף: אישור קבלה") }
     }
     if (d.rawText.isNotBlank()) {
         TextButton(onClick = { showMessage = !showMessage }, contentPadding = PaddingValues(0.dp)) {
@@ -190,7 +213,10 @@ private fun PickupBlock(d: Delivery, point: String?) {
 @Composable
 fun DeliveryCard(d: Delivery, onCollected: (Delivery) -> Unit) {
     // A parcel saved by an older version may lack the point although its message has it.
-    val point = remember(d) { d.pickupPoint ?: SmsParser.parseDelivery("", d.rawText, d.createdAt).pickupPoint }
+    // or keep the shop and the street as one piece ("(בית עסק)" in the middle).
+    val point = remember(d) {
+        d.pickupPoint?.takeIf { !it.contains("(בית עסק") } ?: SmsParser.parseDelivery("", d.rawText, d.createdAt).pickupPoint ?: d.pickupPoint
+    }
     Card(
         Modifier.fillMaxWidth().animateContentSize().alpha(if (d.collected) 0.6f else 1f),
         shape = MaterialTheme.shapes.large,

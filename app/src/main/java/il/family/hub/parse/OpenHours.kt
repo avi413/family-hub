@@ -74,4 +74,4 @@ fun openNow(hours: String, now: LocalDateTime): OpenNow? {
 
 /** The street part of a pickup point for the map: "צ'יטה שופס חולון, כיכר וויצמן 8 חולון" is found by its address. */
 fun pickupAddress(point: String): String =
-    point.split(',').map { it.trim() }.lastOrNull { Regex("""[א-תA-Za-z]\s+\d{1,4}(?:\s|$)""").containsMatchIn(it) } ?: point.trim()
+    point.replace("(בית עסק)", ",").split(',').map { it.trim() }.lastOrNull { Regex("""[א-תA-Za-z]\s+\d{1,4}(?:\s|$)""").containsMatchIn(it) } ?: point.trim()

@@ -19,7 +19,7 @@ class SmsReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                Ingest.handle(appCtx, sender, body)
+                IntakeLog.save(appCtx, "SMS", Ingest.handle(appCtx, sender, body))
             } finally {
                 pending.finish()
             }
