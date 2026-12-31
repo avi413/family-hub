@@ -30,4 +30,11 @@ class TaskInfoTest {
     @Test fun text_without_links_has_none() {
         assertTrue(taskLinks("להביא חלב ולחם").isEmpty())
     }
+
+    @Test fun a_link_is_marked_where_it_stands() {
+        val text = "פרטים: http://example.com/4ab .  תודה, www.example.org/x."
+        val s = linkSpans(text)
+        assertEquals(listOf("http://example.com/4ab", "www.example.org/x"), s.map { text.substring(it.first) })
+        assertEquals("https://www.example.org/x", s[1].second)
+    }
 }

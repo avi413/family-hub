@@ -108,6 +108,36 @@ fun CodePill(code: String, modifier: Modifier = Modifier, label: String = "קו�
     }
 }
 
+fun openUrl(ctx: android.content.Context, url: String) {
+    try {
+        ctx.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (_: Exception) { toast(ctx, "אין אפליקציה שפותחת את הקישור") }
+}
+
+/** [text] with every web link underlined and opened by a tap. Use it wherever a message's own words are shown. */
+fun withLinks(ctx: android.content.Context, text: AnnotatedString, color: Color): AnnotatedString =
+    AnnotatedString.Builder(text).apply {
+        for ((range, url) in il.family.hub.sched.linkSpans(text.text)) addLink(
+            androidx.compose.ui.text.LinkAnnotation.Clickable(
+                tag = url,
+                styles = androidx.compose.ui.text.TextLinkStyles(
+                    androidx.compose.ui.text.SpanStyle(color = color, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
+                )
+            ) { openUrl(ctx, url) },
+            range.first, range.last + 1
+        )
+    }.toAnnotatedString()
+
+@Composable
+fun linked(text: String): AnnotatedString {
+    val ctx = LocalContext.current
+    val color = MaterialTheme.colorScheme.primary
+    return androidx.compose.runtime.remember(text, color) { withLinks(ctx, AnnotatedString(text), color) }
+}
+
 @Composable
 fun ScreenTitle(title: String, subtitle: String) {
     Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {

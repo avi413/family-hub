@@ -113,4 +113,24 @@ class PickupTest {
         assertEquals("יחידת הדואר הדוגמה (מרכז), הדוגמה 33 תל אביב-יפו", SmsParser.parseDelivery("", text, 0L).pickupPoint)
         assertNull(SmsParser.pickupDetails(text).receivedLink)
     }
+
+    private val epost = "שלום Israel Israeli, משלוח Epost מספר Hfd010000001 ECSA0000002 100000003 מ- אנגליה ממתין לאיסופך מנקודת החלוקה חנות: מינימרקט הדוגמה . " +
+        "קוד לקבלת החבילה: 123456 לקבלת פרטי הנקודה ושעות הפעילות : http://example.com/4abcEE .  יש לשים לב להגיע בשעות הפעילות המצוינות בלינק. " +
+        "מומלץ לאסוף מנקודה מנקודת חלוקה תוך 3 ימי עסקים או מלוקר תוך 72 שעות טרם המשלוח יוחזר לספק.  תודה, Epost"
+
+    @Test fun epostAtAShop() {
+        assertEquals("delivery", SmsParser.classify(epost))
+        val p = SmsParser.parseDelivery("", epost, 1_798_400_000_000L)
+        assertEquals("Epost", p.carrier)
+        assertEquals("מינימרקט הדוגמה", p.pickupPoint)
+        assertFalse(hasStreet(p.pickupPoint!!))
+        assertTrue(hasStreet("דוגמה אחזקות, הדוגמה 5 חולון"))
+        assertEquals("123456", p.code)
+        assertTrue(p.deadline != null)
+        val d = SmsParser.pickupDetails(epost)
+        assertEquals(listOf("משלוח" to "Hfd010000001"), d.numbers)
+        assertEquals("http://example.com/4abcEE", d.link)
+        assertTrue(d.linkHasHours)
+        assertEquals("", d.hours)
+    }
 }

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import il.family.hub.data.Delivery
 import il.family.hub.parse.SPOTS
 import il.family.hub.parse.SmsParser
+import il.family.hub.parse.hasStreet
 import il.family.hub.parse.openNow
 import il.family.hub.parse.pickupAddress
 
@@ -92,15 +93,6 @@ private fun rememberNow(): java.time.LocalDateTime {
         while (true) { kotlinx.coroutines.delay(30_000); value = java.time.LocalDateTime.now() }
     }
     return now
-}
-
-private fun openLink(ctx: android.content.Context, link: String) {
-    runCatching {
-        ctx.startActivity(
-            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -189,10 +181,18 @@ private fun PickupBlock(d: Delivery, point: String?) {
     if (!d.collected && (point != null || details.link != null)) {
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (point != null) OutlinedButton(onClick = { navigateTo(ctx, pickupAddress(point)) }) { Text("ניווט") }
+            if (point != null) OutlinedButton(onClick = { navigateTo(ctx, pickupAddress(point)) }) {
+                Text(if (hasStreet(point)) "ניווט" else "חיפוש במפה")
+            }
             details.link?.let { link ->
-                OutlinedButton(onClick = { openLink(ctx, link) }) {
-                    Text(if (details.receivedLink != null) "מידע נוסף" else "הקישור מההודעה")
+                OutlinedButton(onClick = { openUrl(ctx, link) }) {
+                    Text(
+                        when {
+                            details.linkHasHours -> "שעות ופרטי הנקודה"
+                            details.receivedLink != null -> "מידע נוסף"
+                            else -> "הקישור מההודעה"
+                        }
+                    )
                 }
             }
         }
@@ -200,13 +200,13 @@ private fun PickupBlock(d: Delivery, point: String?) {
     // Pressed after collecting, so it stays on a collected parcel too.
     details.receivedLink?.let { link ->
         Spacer(Modifier.height(4.dp))
-        TextButton(onClick = { openLink(ctx, link) }, contentPadding = PaddingValues(0.dp)) { Text("אחרי האיסוף: אישור קבלה") }
+        TextButton(onClick = { openUrl(ctx, link) }, contentPadding = PaddingValues(0.dp)) { Text("אחרי האיסוף: אישור קבלה") }
     }
     if (d.rawText.isNotBlank()) {
         TextButton(onClick = { showMessage = !showMessage }, contentPadding = PaddingValues(0.dp)) {
             Text(if (showMessage) "הסתרת ההודעה" else "ההודעה המלאה")
         }
-        if (showMessage) SelectionContainer { Text(d.rawText, fontSize = 14.sp) }
+        if (showMessage) SelectionContainer { Text(linked(d.rawText), fontSize = 14.sp) }
     }
 }
 
@@ -214,9 +214,9 @@ private fun PickupBlock(d: Delivery, point: String?) {
 fun DeliveryCard(d: Delivery, onCollected: (Delivery) -> Unit) {
     // A parcel saved by an older version may lack the point although its message has it.
     // or keep the shop and the street as one piece ("(בית עסק)" in the middle).
-    val point = remember(d) {
-        d.pickupPoint?.takeIf { !it.contains("(בית עסק") } ?: SmsParser.parseDelivery("", d.rawText, d.createdAt).pickupPoint ?: d.pickupPoint
-    }
+    val fresh = remember(d) { SmsParser.parseDelivery("", d.rawText, d.createdAt) }
+    val point = d.pickupPoint?.takeIf { !it.contains("(בית עסק") && !it.startsWith("חנות:") } ?: fresh.pickupPoint ?: d.pickupPoint
+    val carrier = if (d.carrier == "hfd") fresh.carrier else d.carrier
     Card(
         Modifier.fillMaxWidth().animateContentSize().alpha(if (d.collected) 0.6f else 1f),
         shape = MaterialTheme.shapes.large,
@@ -225,10 +225,10 @@ fun DeliveryCard(d: Delivery, onCollected: (Delivery) -> Unit) {
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                StoreAvatar(d.carrier, 48.dp)
+                StoreAvatar(carrier, 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(d.carrier, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(carrier, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     Text(
                         "📍 " + (point ?: "נקודת האיסוף לא זוהתה"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, maxLines = 3
