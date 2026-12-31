@@ -11,7 +11,9 @@ data class PickupDetails(val numbers: List<Pair<String, String>>, val hours: Str
     /** What to collect ("1 כרטיסי סים") and a number to call, when the message says so. */
     val item: String = "", val phone: String? = null, val callAfter: Boolean = false,
     /** The link to press after collecting, and whether the message says to book a turn at a post office first. */
-    val receivedLink: String? = null, val bookFirst: Boolean = false
+    val receivedLink: String? = null, val bookFirst: Boolean = false,
+    /** The message says that [link] shows the opening hours. */
+    val linkHasHours: Boolean = false
 ) {
     /** "ארונית 4, מדף 2": where the parcel lies, for a notification. */
     val spot: String get() = numbers.filter { it.first in SPOTS }.joinToString(", ") { "${it.first} ${it.second}" }
@@ -27,7 +29,7 @@ object SmsParser {
 
     private val strongDelivery = listOf(
         "חבילה", "חבילתך", "איסוף", "לוקר", "פיקאפ", "ממתינה לך",
-        "parcel", "package", "locker", "pickup", "pick-up", "pick up", "ממתין ב", "ממתין לאיסוף",
+        "parcel", "package", "locker", "pickup", "pick-up", "pick up", "ממתין ב", "ממתין לאיסוף", "לאיסופ",
         "ממתין לך", "ממתין עבורך", "ביחידת הדואר", "יחידת הדואר"
     )
     /** Texts that merely confirm a purchase or announce a later notice; the actionable SMS arrives separately. */
@@ -54,7 +56,7 @@ object SmsParser {
     private val knownNames = listOf(
         "שופרסל", "רמי לוי", "ויקטורי", "יוחננוף", "סופר-פארם", "סופר פארם", "super-pharm", "קסטרו", "פוקס",
         "זארה", "zara", "h&m", "איקאה", "ikea", "buyme", "ביי מי", "דרים קארד", "תו הזהב", "נופשונית",
-        "דואר ישראל", "צ'יטה", "cheetah", "hfd", "בוקסיט", "boxit", "dhl", "fedex", "aliexpress",
+        "דואר ישראל", "צ'יטה", "cheetah", "Epost", "HFD", "בוקסיט", "boxit", "dhl", "fedex", "aliexpress",
         "amazon", "iherb", "temu", "shein", "שיין", "wolt", "וולט", "מקדונלדס", "ארומה", "קפה גרג", "גולברי",
         "עזריאלי", "הום סנטר", "טרמינל x", "terminal x", "אושי אושי", "Love Card", "good pharm", "גוד פארם", "אופיס דיפו", "פאפא ג'ונס", "papa john", "סטימצקי", "צומת ספרים", "Swish", "סוויש", "Parcel Home", "019 Mobile"
     )
@@ -197,6 +199,7 @@ object SmsParser {
         val business = businessRe.find(text)?.let { "${it.groupValues[1].trim()}, ${it.groupValues[2].trim()}" }
         val point = handover ?: business ?: shopPoint(text) ?: pointRe.find(text)?.groupValues?.get(1)
             ?.replace(Regex("""^\s*נקודת איסוף[\s:\-]*"""), "")
+            ?.replace(Regex("""^\s*(?:חנות|סניף|לוקר)\s*:\s*"""), "")
             ?.trim()
             ?.takeIf { it.length >= 3 }
             ?: addressRe.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.length >= 3 }
@@ -220,7 +223,9 @@ object SmsParser {
         "חבילה" to Regex("""(?<![א-ת])חבילה\s+(\d{5,20})"""),
         "קוד אימות" to Regex("""(?<![א-ת])קוד\s+(?:ה?אימות)$NUM"""),
         "משלוח" to Regex("""(?<![א-ת])(?:מספר\s+משלוח|משלוח\s+מספר)$NUM"""),
-        "משלוח" to Regex("""(?<![א-ת])משלוח\s+([A-Z]{0,6}\d{6,20}[A-Z]{0,2})""")
+        "משלוח" to Regex("""(?<![א-ת])משלוח\s+([A-Z]{0,6}\d{6,20}[A-Z]{0,2})"""),
+        // "משלוח Epost מספר Hfd010000000": the company's name stands between the words.
+        "משלוח" to Regex("""(?<![א-ת])משלוח\s+[A-Za-z]{2,15}\s+מספר$NUM""")
     )
     private val hoursRe = Regex("""(?<![א-ת])שעות\s+(?:ה?פתיחה|ה?פעילות)[ *]*:?[ *]*([^\n]{5,200}?)(?=\n|$|משלוח מספר|מספר משלוח|כתובת|תודה על)""")
 
@@ -243,7 +248,8 @@ object SmsParser {
             phone = phoneRe.find(text)?.groupValues?.get(1),
             callAfter = Regex("""לאחר הקבלה[^\n]{0,20}(?:קשר|להתקשר)""").containsMatchIn(text),
             receivedLink = received,
-            bookFirst = Regex("""לזמן\s+תור""").containsMatchIn(text)
+            bookFirst = Regex("""לזמן\s+תור""").containsMatchIn(text),
+            linkHasHours = Regex("""שעות\s+(?:ה?פתיחה|ה?פעילות)[^\n\d]{0,40}https?:""").containsMatchIn(text)
         )
     }
 

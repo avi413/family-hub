@@ -72,6 +72,9 @@ fun openNow(hours: String, now: LocalDateTime): OpenNow? {
     return null
 }
 
+/** True when the pickup point has a street and a number; a shop's name alone can only be searched for. */
+fun hasStreet(point: String): Boolean = Regex("""[א-תA-Za-z]\s+\d{1,4}(?:\s|,|$)""").containsMatchIn(point)
+
 /** The street part of a pickup point for the map: "צ'יטה שופס חולון, כיכר וויצמן 8 חולון" is found by its address. */
 fun pickupAddress(point: String): String =
     point.replace("(בית עסק)", ",").split(',').map { it.trim() }.lastOrNull { Regex("""[א-תA-Za-z]\s+\d{1,4}(?:\s|$)""").containsMatchIn(it) } ?: point.trim()

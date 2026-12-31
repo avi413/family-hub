@@ -1,8 +1,5 @@
 package il.family.hub
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,10 +31,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private fun openUrl(ctx: Context, url: String) {
-    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { toast(ctx, "אין אפליקציה שפותחת את הקישור") }
-}
-
 /** Everything about one task: the full text, notes, place (navigate), links (zoom, sites) and what can be done with it. */
 @Composable
 fun TaskDetailDialog(t: ChatMsg, me: String, parent: Boolean, onDismiss: () -> Unit) {
@@ -59,10 +52,10 @@ fun TaskDetailDialog(t: ChatMsg, me: String, parent: Boolean, onDismiss: () -> U
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SelectionContainer { Text(t.text, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+                SelectionContainer { Text(linked(t.text), fontWeight = FontWeight.Bold, fontSize = 17.sp) }
                 if (t.photoId.isNotBlank()) PhotoView(t.photoId)
                 if (t.voiceId.isNotBlank()) VoiceRow(t.voiceId, t.voiceSec, MaterialTheme.colorScheme.primary)
-                if (t.notes.isNotBlank()) SelectionContainer { Text(t.notes, fontSize = 15.sp) }
+                if (t.notes.isNotBlank()) SelectionContainer { Text(linked(t.notes), fontSize = 15.sp) }
                 Text(
                     listOfNotNull(
                         taskState(t),

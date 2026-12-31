@@ -375,14 +375,14 @@ private fun Bubble(m: ChatMsg, me: String, onQuote: (String) -> Unit = {}, onMak
                 }
                 if (m.photoId.isNotBlank()) {
                     PhotoView(m.photoId)
-                    if (m.text != "📷 תמונה") Text(m.text, color = fg, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+                    if (m.text != "📷 תמונה") Text(linked(m.text), color = fg, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
                 }
                 else if (m.isVoice) {
                     // An emergency recording: who said it (it may have been uploaded by another phone).
                     if (m.sos != null) Text(m.text, fontSize = 12.sp, color = fg)
                     VoiceRow(m.voiceId, m.voiceSec, MaterialTheme.colorScheme.primary)
                 }
-                else Text(withMentions(m.text, MaterialTheme.colorScheme.primary), color = fg, fontSize = if (task) 16.sp else 15.sp, fontWeight = if (task) FontWeight.SemiBold else FontWeight.Normal)
+                else Text(withLinks(ctx, withMentions(m.text, MaterialTheme.colorScheme.primary), MaterialTheme.colorScheme.primary), color = fg, fontSize = if (task) 16.sp else 15.sp, fontWeight = if (task) FontWeight.SemiBold else FontWeight.Normal)
                 if (task && m.voiceId.isNotBlank()) VoiceRow(m.voiceId, m.voiceSec, fg)
                 if (m.fileId.isNotBlank()) TextButton(onClick = { bgScope.launch(kotlinx.coroutines.Dispatchers.Main) { TaskFiles.open(ctx, m.fileId, m.fileName, m.fileMime)?.let { toast(ctx, it) } } }) { Text("📎 " + m.fileName, color = fg) }
                 if (task) {

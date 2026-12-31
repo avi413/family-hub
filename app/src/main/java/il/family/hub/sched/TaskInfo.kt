@@ -19,15 +19,22 @@ fun linkLabel(url: String): String {
     }
 }
 
+/** Where each web link stands in [text] and what it opens (a trailing dot or bracket is not part of it). */
+fun linkSpans(text: String): List<Pair<IntRange, String>> {
+    val out = mutableListOf<Pair<IntRange, String>>()
+    for (m in (urlRe.findAll(text) + bareRe.findAll(text)).sortedBy { it.range.first }) {
+        val u = m.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '\'')
+        if (u.length < 8 || out.any { m.range.first <= it.first.last }) continue
+        out += (m.range.first until m.range.first + u.length) to if (u.startsWith("http", ignoreCase = true)) u else "https://$u"
+    }
+    return out
+}
+
 /** Every web link in the given texts, in order, without repeats (a trailing dot or bracket is not part of it). */
 fun taskLinks(vararg texts: String): List<TaskLink> {
     val seen = LinkedHashMap<String, TaskLink>()
     for (t in texts) {
-        val found = (urlRe.findAll(t) + bareRe.findAll(t)).sortedBy { it.range.first }
-        for (m in found) {
-            var u = m.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '\'')
-            if (u.length < 8) continue
-            if (!u.startsWith("http", ignoreCase = true)) u = "https://$u"
+        for ((_, u) in linkSpans(t)) {
             val key = u.lowercase().trimEnd('/')
             if (key !in seen) seen[key] = TaskLink(u, linkLabel(u))
         }
